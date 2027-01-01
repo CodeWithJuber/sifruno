@@ -1,8 +1,9 @@
-// The panel in Roman Urdu and Hindi, run by `proof.sh translations` against a
+// The panel in Roman Urdu, Hindi and Arabic, run by `proof.sh translations` against a
 // panel in the dev VM that runs as sifpanel with the real broker: two PHP
 // websites and a customer login for them. The admin chooses Roman Urdu on the
 // account page, reloads, signs out and reads the sign-in screen; the customer
-// chooses Hindi. Each translated screen is searched for English that has a
+// chooses Hindi. Then both choose Arabic, which runs from right to left. Each
+// translated screen is searched for English that has a
 // translation, at 1440 and 390 px, light and dark. It reads the panel state's
 // operator key for first-run setup and prints no key, link, password or code.
 //   node translations.qa.mjs <origin> <key-file> <out-dir> <make:DOMAIN> [chrome-executable] [https-origin]
@@ -18,7 +19,7 @@ const key = readFileSync(keyFile, "utf8").trim();
 // taken; customers sign in over HTTPS when the proof has it.
 const base = httpsOrigin || origin;
 const catalog = (code) => JSON.parse(readFileSync(new URL(`../../../web/src/locales/${code}.json`, import.meta.url), "utf8"));
-const catalogs = { "ur-Latn": catalog("ur-Latn"), hi: catalog("hi") };
+const catalogs = { "ur-Latn": catalog("ur-Latn"), hi: catalog("hi"), ar: catalog("ar") };
 const customer = `lang${Date.now().toString(36).slice(-5)}`;
 const adminPassword = `qa admin ${randomBytes(12).toString("hex")}`;
 const customerPassword = `qa customer ${randomBytes(12).toString("hex")}`;
@@ -102,6 +103,34 @@ const held = async (page, lang, who) => {
   await page.getByTestId("language-select").waitFor({ timeout: 120_000 });
   check(`${who}: ${lang} is still chosen after a reload`, await page.evaluate(() => document.documentElement.lang) === lang && (await words(page)).includes(catalogs[lang].Language));
 };
+// The page's direction, and that the layout follows it: the menu is on the side
+// the text starts from. A reload may not draw the other direction first.
+async function direction(page, dir, who) {
+  await page.addInitScript(() => {
+    window.directionsSeen = [];
+    const look = () => {
+      if (document.querySelector("#root")?.childElementCount) window.directionsSeen.push(document.documentElement.dir || "ltr");
+      if (window.directionsSeen.length < 120) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.reload();
+  await page.getByTestId("language-select").waitFor({ timeout: 120_000 });
+  const seen = await page.evaluate(() => ({ now: document.documentElement.dir || "ltr", drawn: [...new Set(window.directionsSeen)] }));
+  check(`${who}: the page runs ${dir}, from its first drawing`, seen.now === dir && seen.drawn.every((d) => d === dir), JSON.stringify(seen));
+  const menu = await page.locator("[data-slot=sidebar-container]").boundingBox();
+  const middle = await page.evaluate(() => innerWidth / 2);
+  check(`${who}: the menu is on the ${dir === "rtl" ? "right" : "left"}`, Boolean(menu) && (menu.x > middle) === (dir === "rtl"), JSON.stringify(menu));
+}
+// The next tab is where the arrow points: to the left in Arabic.
+async function arrowKeys(page, who) {
+  await page.goto(new URL("/activity", page.url()).href);
+  const tabs = page.getByRole("tab");
+  await tabs.first().waitFor({ timeout: 120_000 });
+  await tabs.first().focus();
+  await page.keyboard.press("ArrowLeft");
+  check(`${who}: the left arrow key goes to the next tab`, await tabs.nth(1).evaluate((tab) => tab === document.activeElement));
+}
 async function palette(page, query, who) {
   await page.keyboard.press("Control+k");
   const input = page.getByRole("combobox").last();
@@ -157,10 +186,32 @@ try {
   await palette(admin, "website banao", "admin, Roman Urdu");
   await palette(admin, "वेबसाइट बनाओ", "admin, Roman Urdu");
   await palette(admin, "New website", "admin, Roman Urdu");
+
+  console.log("## Admin: Arabic");
+  await choose(admin, "ar", origin);
+  await held(admin, "ar", "admin");
+  await direction(admin, "rtl", "admin, Arabic");
+  await screen(admin, "ar", "admin-account-menu", accountParts);
+  await admin.goto(origin + "/websites");
+  await admin.getByTestId("websites-table").waitFor({ timeout: 120_000 });
+  await screen(admin, "ar", "admin-websites");
+  await admin.getByTestId("website-actions").first().click();
+  await screen(admin, "ar", "admin-row-menu");
+  await admin.keyboard.press("Escape");
+  await palette(admin, "انشاء موقع", "admin, Arabic");
+  await palette(admin, "New website", "admin, Arabic");
+  await arrowKeys(admin, "admin, Arabic");
+  await choose(admin, "ur-Latn", origin);
+  await direction(admin, "ltr", "admin, back to Roman Urdu");
+
   await admin.getByRole("button", { name: catalogs["ur-Latn"]["Sign out"] }).click();
   await admin.getByTestId("language-select").waitFor({ state: "detached" });
   await admin.locator("#sign-in-username").waitFor({ timeout: 120_000 });
   await screen(admin, "ur-Latn", "sign-in");
+  await admin.evaluate(() => localStorage.setItem("sifruno-language", "ar"));
+  await admin.reload();
+  await admin.locator("#sign-in-username").waitFor({ timeout: 120_000 });
+  await screen(admin, "ar", "sign-in");
 
   console.log("## Customer: Hindi");
   const own = await open();
@@ -179,9 +230,22 @@ try {
   await own.getByTestId("websites-table").waitFor({ timeout: 120_000 });
   await screen(own, "hi", "customer-websites");
   await palette(own, "backup wapas", "customer, Hindi");
+
+  console.log("## Customer: Arabic");
+  await choose(own, "ar");
+  await held(own, "ar", "customer");
+  await direction(own, "rtl", "customer, Arabic");
+  await screen(own, "ar", "customer-account-menu", accountParts);
+  await own.goto(base + "/");
+  await own.getByTestId("customer-home").waitFor({ timeout: 120_000 });
+  await screen(own, "ar", "customer-home");
+  await own.goto(base + "/websites");
+  await own.getByTestId("websites-table").waitFor({ timeout: 120_000 });
+  await screen(own, "ar", "customer-websites");
+  await palette(own, "استعادة نسخة", "customer, Arabic");
   await choose(own, "en");
   const english = await words(own);
-  check("back to English restores the words", english.includes("Language") && !english.includes(catalogs.hi.Language));
+  check("back to English restores the words", english.includes("Language") && !english.includes(catalogs.ar.Language));
   await own.evaluate(() => localStorage.setItem("sifruno-language", "xx"));
   await own.reload();
   await own.getByTestId("language-select").waitFor({ timeout: 120_000 });

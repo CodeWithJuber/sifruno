@@ -480,11 +480,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 process holds the memory is refused in plain words. The
                 Protection and Security pages at 1440 and 390 px, light and
                 dark, both directions.
-  translations  The panel in Roman Urdu and Hindi, on customer-login's panel
-                and broker. In a browser an admin chooses Roman Urdu and a
-                customer Hindi, each on the account page; the choice holds
+  translations  The panel in Roman Urdu, Hindi and Arabic, on
+                customer-login's panel and broker. In a browser an admin
+                chooses Roman Urdu and then Arabic, and a customer Hindi and
+                then Arabic, each on the account page; the choice holds
                 over a reload, and the translated screens show no English at
-                1440 and 390 px, light and dark. From outside, each catalog is
+                1440 and 390 px, light and dark. In Arabic the page runs from
+                right to left, with the menu on the right and the arrow keys
+                turned round, from the first drawing after a reload, and back
+                to left to right in English. From outside, each catalog is
                 its own file and a visitor is refused the website list.
   own-certificate
                 A website uses its own certificate, on customer-login's panel

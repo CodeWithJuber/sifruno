@@ -148,8 +148,17 @@ func (c *client) DisconnectGit(ctx context.Context, id, actor string) (GitStatus
 	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitDisconnect})
 }
 
+func (c *client) GitPulls(ctx context.Context, id, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitPulls})
+}
+
+func (c *client) PackGit(ctx context.Context, id, branch, actor string) (GitStatus, error) {
+	return c.gitCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpGitPack, Branch: branch})
+}
+
 // maxGitAnswer holds a status and a deploy's twenty names, each of up to
-// 2 KiB that JSON can write six times as long.
+// 2 KiB that JSON can write six times as long, or the
+// pull requests of a repository.
 const maxGitAnswer = 512 << 10
 
 func (c *client) gitCall(ctx context.Context, id, actor string, req sitefiles.Request) (GitStatus, error) {
@@ -191,7 +200,10 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 		case "url":
 			in[k] = req.Git.URL
 		case "branch":
-			in[k] = req.Git.Branch
+			in[k] = req.Branch
+			if req.Git != nil {
+				in[k] = req.Git.Branch
+			}
 		case "folder":
 			in[k] = req.Git.Folder
 		case "into":

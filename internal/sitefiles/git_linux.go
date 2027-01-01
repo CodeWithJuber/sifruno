@@ -143,7 +143,7 @@ func (s *server) runGit(req Request) (*GitStatus, error) {
 	j := &gitJob{home: home, dir: filepath.Join(home, GitFolder)}
 	defer j.close()
 	if err := j.open(req.Op == OpGitConnect); errors.Is(err, fs.ErrNotExist) {
-		if req.Op == OpGitDeploy {
+		if req.Op == OpGitDeploy || req.Op == OpGitPulls || req.Op == OpGitPack {
 			return nil, gitRefuse(ErrGitNotConnected)
 		}
 		return &GitStatus{}, nil
@@ -170,6 +170,10 @@ func (s *server) runGit(req Request) (*GitStatus, error) {
 		return &GitStatus{}, nil
 	case OpGitDeploy:
 		return j.deploy(s, req.Replace, req.Unless)
+	case OpGitPulls:
+		return j.pulls()
+	case OpGitPack:
+		return j.pack(req.Branch)
 	}
 	saved, err := j.settings()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -998,10 +1002,10 @@ func (j *gitJob) arriving() int64 {
 	return total
 }
 
-// fetch gets the branch's newest commit. It is stopped when it would fill
+// fetch gets the branch's newest commit, as ref. It is stopped when it would fill
 // the disk, or brings more than a deploy takes: only then is it known how
 // much a Git host sends.
-func (j *gitJob) fetch(ctx context.Context, command string, source GitSource) error {
+func (j *gitJob) fetch(ctx context.Context, command string, source GitSource, ref string) error {
 	if err := j.room(0); err != nil {
 		return err
 	}
@@ -1028,7 +1032,7 @@ func (j *gitJob) fetch(ctx context.Context, command string, source GitSource) er
 		}
 	}()
 	_, err := j.run(watched, "", command, "fetch", "--quiet", "--no-tags", "--force", "--depth=1", "--no-recurse-submodules", "--",
-		gitRemote(source.URL), "+refs/heads/"+source.Branch+":"+gitRef)
+		gitRemote(source.URL), "+refs/heads/"+source.Branch+":"+ref)
 	why := context.Cause(watched)
 	stop(nil)
 	<-ended
@@ -1105,10 +1109,10 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 			return j.answer(saved, &GitRun{Commit: unless, Same: true})
 		}
 	}
-	if err := j.fetch(ctx, command, source); err != nil {
+	if err := j.fetch(ctx, command, source, gitRef); err != nil {
 		return nil, hostRefusal(err, host, port)
 	}
-	last, tree, err := j.commit(ctx, source)
+	last, tree, err := j.commit(ctx, source, gitRef)
 	if err != nil {
 		return nil, err
 	}
@@ -1291,7 +1295,7 @@ const gitPacks = "repo.git/objects/pack"
 // its lock files, for this job holds the only lock that counts, and the pack
 // that did not arrive whole, which can be large.
 func (j *gitJob) tidy() error {
-	stale := []string{"index.lock", "placing.index", "placing.index.lock", "kept.index", "kept.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock"}
+	stale := []string{"index.lock", "placing.index", "placing.index.lock", "kept.index", "kept.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock", gitPreview + ".lock"}
 	for i, name := range stale {
 		stale[i] = "repo.git/" + name
 	}
@@ -1333,9 +1337,9 @@ func (j *gitJob) repository(ctx context.Context) error {
 	return err
 }
 
-// commit reads the commit that was fetched, and finds the tree to deploy.
-func (j *gitJob) commit(ctx context.Context, source GitSource) (*GitDeploy, string, error) {
-	raw, err := j.run(ctx, "", "", "show", "-s", "--no-show-signature", "--format=%H%x00%ct%x00%an%x00%s", gitRef)
+// commit reads the commit that was fetched as ref, and finds the tree to deploy.
+func (j *gitJob) commit(ctx context.Context, source GitSource, ref string) (*GitDeploy, string, error) {
+	raw, err := j.run(ctx, "", "", "show", "-s", "--no-show-signature", "--format=%H%x00%ct%x00%an%x00%s", ref)
 	if err != nil {
 		return nil, "", err
 	}

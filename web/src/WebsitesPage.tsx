@@ -188,9 +188,13 @@ export function useAddressFilter<F>(read: (search: Readonly<Record<string, unkno
     changedAt.current = Date.now();
     setFilter(next);
     window.clearTimeout(timer.current);
+    // The list this change was made on. A change that waited while the person
+    // opened another page must not land in that page's address.
+    const from = latest.current.pathname;
     const send = () => {
-      const { navigate: go, pathname: to, write: toSearch } = latest.current;
-      void go({ to, search: (prev: Record<string, unknown>) => ({ ...prev, ...toSearch(next) }), replace: true, resetScroll: false });
+      const { navigate: go, pathname: now, write: toSearch } = latest.current;
+      if (now !== from) return;
+      void go({ to: from, search: (prev: Record<string, unknown>) => ({ ...prev, ...toSearch(next) }), replace: true, resetScroll: false });
     };
     if (typing) timer.current = window.setTimeout(send, typingPauseMs); else send();
   }, []);

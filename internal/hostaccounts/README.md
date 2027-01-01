@@ -2284,7 +2284,7 @@ send text or a path.
 
 `POST /v1/accounts/{id}/files/{op}` works on files in an account's home:
 `list`, `read`, `write`, `upload`, `download`, `mkdir`, `rename`, `delete`,
-`mode`, `extract`, `compress` and `copy`, and the four of Deploy from Git
+`mode`, `extract`, `compress` and `copy`, and the six of Deploy from Git
 (below). Root never opens a path inside the home for it.
 
 - Every operation runs `/usr/local/lib/sifruno/bin/sifruno-files`
@@ -2427,6 +2427,23 @@ and reads nothing that a repository holds. Proof on the dev VM:
   written is only the beginning of what the commit has, as one is that the
   owner cut short: an automatic deploy asks about it, and one by hand does
   when there are several.
+- `git_pulls` and `git_pack` are for previews of pull requests
+  (`internal/gitpreviews`), and change nothing of the website's. `git_pulls`
+  asks the Git server for its branches and its pull requests
+  (`git ls-remote`: `refs/heads/*`, `refs/pull/N/head` and
+  `refs/merge-requests/N/head`) and answers with the pull requests whose commit
+  is the newest of a branch there, at most 200. A fork's commit is on no such
+  branch. The website's own branch, and one at the same commit, are left out.
+- `git_pack` fetches one branch by its name, `refs/heads/NAME` and nothing else,
+  and leaves its files as `.sifruno-git/preview.zip`, at most 512 MiB of files
+  and 64 MiB packed. The panel downloads it, puts it into the preview's account
+  with the operations for files above, and deletes it. So the key that opens the
+  repository never leaves the website, and there is no operation that puts one
+  account's files into another's. Needs a helper of the same release.
+
+A preview's account is made with the operations any website's is made with:
+create, plan, web, a password for the whole website (`/`, under Protected
+folders), files, and delete.
 
 ## Terminal
 

@@ -110,7 +110,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
-- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
+- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit. Pull requests of that repository can each have a preview behind a password.
 - **An app in a container** (`--containers`): an app in Node.js, Python, Go or another language, from a Docker image, answers at a PHP website's domain as that website's own Linux user.
 - **Terminal**, off until an admin turns it on: a command line in the browser as the website's own user, for admins only.
 - **Cron jobs, logs and use:** disk and traffic by day and by month, and CPU and memory beside the website's limits.

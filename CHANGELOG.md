@@ -27,6 +27,14 @@
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **Previews of pull requests.** For a website that takes its files from Git, an
+  admin can turn on previews under **Files**, **Deploy from Git**. Each pull
+  request from a branch of the same repository then gets its files at an address
+  of its own, behind a password, with no DNS record to make. It follows the
+  branch, and goes when the branch is deleted or after 14 days without a commit.
+  A pull request from a fork never gets one. A preview has its own Linux user
+  and cannot read the website's files; it has no database. Before going back to
+  an older release, turn previews off.
 
 ### Fixed
 

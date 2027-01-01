@@ -53,7 +53,7 @@ Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
 - **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, a test copy of one into a new website, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
-- **Files:** the file manager, deploy from Git, both as the website's own user.
+- **Files:** the file manager, deploy from Git, both as the website's own user. A preview of a pull request is a hosting account of its own, with its own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
 - **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
@@ -148,7 +148,7 @@ The jobs a website goes through after that have pictures of their own: [moving o
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens), `php-limits/`, `terminals/` (one switch), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `git-previews/` (the previews of pull requests there are, and the password that opens each website's), `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
@@ -173,6 +173,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Remove old backups, and restore one website as a test | Once a week, after a complete night |
 | Certificates of websites, the panel and the mail server | Looked at twice a day, renewed 30 days before they end |
 | Deploy new Git commits, where a website has that on | Every 5 minutes, less often after a failure |
+| Make, update and remove previews of pull requests, where a website has them on | Every 5 minutes, less often after a failure |
 | CPU and memory of each website | Every minute |
 | Disk use and traffic of each website, written down by day and by month | Every 15 minutes |
 | Alerts | Every 5 minutes |
@@ -205,7 +206,7 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/olsweb`, `htaccess` | OpenLiteSpeed's configuration from typed values; `.htaccess` turned into it |
 | `internal/wizard`, `acme`, `panelcert` | The New website and move jobs; websites' certificates; the panel's own |
 | `internal/dbhost`, `phpmyadmin` | Databases; one-click sign-in to phpMyAdmin |
-| `internal/sitefiles`, `gitauto` | The file helper, with Git; automatic deploys |
+| `internal/sitefiles`, `gitauto`, `gitpreviews` | The file helper, with Git; automatic deploys; previews of pull requests |
 | `internal/siteterminal`, `termwire` | Open terminals and their switch; the frames between browser, panel and broker |
 | `internal/sitebackups`, `panelstate` | When backups run; the copy of the panel's state |
 | `internal/cpsource`, `whmsource`, `cpmove`, `dabackup`, `cyberbackup`, `pleskbackup`, `sitesource`, `sitemodel`, `migrateverify`, `keyinstall` | Moves: reading a cPanel server, its WHM, a cPanel, DirectAdmin, CyberPanel or Plesk backup file, another Linux server; the model they share; the comparison before the switch; the move's key |

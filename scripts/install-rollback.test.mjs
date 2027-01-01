@@ -47,6 +47,7 @@ if [[ $1 == --rebind-state ]]; then : > "$2/rebound"; fi
   };
   const scratch = name => read(new URL(`install/${name}`, import.meta.url))
     .replaceAll("/run/sifruno-broker/control.sock", root + "/control.sock")
+    .replaceAll("/home/.sifruno-quarantine", root + "/home/.sifruno-quarantine")
     .replaceAll(/\/(var\/lib|usr\/local\/lib)\/sif|\/etc\/(systemd\/system|sifruno)/g, path => root + path)
     .replaceAll(/\/usr\/(bin|sbin)\/(systemctl|curl|restorecon|selinuxenabled|df|du|cp|sleep)\b/g, (_, dir, tool) => `${root}/${tool}`)
     .replaceAll("$EUID", "0").replaceAll("0:0:700", `${process.getuid()}:${process.getgid()}:700`);
@@ -222,6 +223,32 @@ linux("refuse unknown names, an active update and a non-root caller", t => {
   const path = "/bin/sifruno-rollback";
   write(path, read(root + path).replace("0 -ne 0", "1 -ne 0"));
   assert.match(rollback([], false), /root/);
+});
+
+linux("a release from before malware scanning is refused while the quarantine folder is in /home, before anything stops", t => {
+  const { root, store, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  const [name] = names();
+  install("v2.0.0");
+  rollback([name]);
+  assert.equal(read(root + ui), "v1.0.0", "no quarantine folder: it goes back as before");
+  install("v2.0.0");
+  keep();
+  const kept = names().at(-1);
+  // The kept release's broker does not know the quarantine folder.
+  mkdirSync(root + "/home/.sifruno-quarantine", { recursive: true });
+  const stopped = read(root + "/calls");
+  const refused = rollback(["--dry-run", kept], false) + rollback([kept], false);
+  assert.match(refused, /cannot start on this server, so nothing changed/);
+  assert.match(refused, /Move that folder out of \/home/);
+  assert.equal(read(root + "/calls"), stopped, "nothing was stopped or changed");
+  assert.equal(read(root + ui), "v2.0.0");
+  // A kept release whose broker knows it goes back.
+  const keptBroker = join(store, kept, "bin", "hostbroker");
+  writeFileSync(keptBroker, read(keptBroker) + "# .sifruno-quarantine\n");
+  rollback([kept]);
+  assert.equal(read(root + ui), "v2.0.0");
 });
 
 linux("a staging failure puts the current programs back and resumes services", t => {

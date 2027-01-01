@@ -52,7 +52,11 @@ async function open(name, base, key) {
   check(`${name}: the admin is set up`, (await call("POST", "/api/v1/session/setup/admin", { username: "admin", password: `proof ${randomBytes(12).toString("hex")}`, totp_code: totp(secret) })).status < 300);
   return { context, page, call, base };
 }
+// Every website this run may have made, noted before it is asked for, so that
+// a run that stops leaves none behind: its ID is looked up at the end.
+const made = [];
 async function website(panel, domain) {
+  made.push([panel, domain]);
   let job = (await panel.call("POST", "/api/v1/websites/php", { domain, php_version: "8.3", database: "none" })).value.job;
   for (const since = Date.now(); job && !["succeeded", "failed"].includes(job.state) && Date.now() - since < 15 * 60_000;) { await sleep(3000); job = (await panel.call("GET", `/api/v1/websites/jobs/${job.id}`)).value.job; }
   check(`the website ${domain} is made`, job?.state === "succeeded");
@@ -74,17 +78,13 @@ async function shoot(page, name) {
   check(`${name}: nothing runs out at the side at 1440 and 390 px, light and dark, both directions`, wide.length === 0, wide.join(", "));
 }
 
-const made = [];
 try {
   step("1. Two panels, each with an admin and a website of its own");
   const here = await open("here", origin, keyFile);
   const there = await open("there", otherOrigin, otherKeyFile);
   const mine = `here${stamp}.proof.test`, theirs = `there${stamp}.proof.test`;
-  for (const [panel, domain] of [[here, mine], [there, theirs]]) {
-    const site = await website(panel, domain);
-    if (site) made.push([panel, site.account_id, domain]);
-  }
-  const theirSite = made.find(([panel]) => panel === there)?.[1];
+  await website(here, mine);
+  const theirSite = (await website(there, theirs))?.account_id;
   check("each panel lists only its own", (await here.call("GET", "/api/v1/websites/sites")).value.sites?.every((s) => s.domain !== theirs) === true);
 
   step("2. On the other server: a Look only token, which opens one reading");
@@ -159,12 +159,17 @@ try {
   await add(off, `sfr_${"o".repeat(43)}`);
   await card(off).getByTestId("server-problem").waitFor();
   check("the one that is off says it could not be reached", /could not be reached/.test(await card(off).textContent()));
-  const counted = () => card(otherHTTPS).getByTestId("server-websites").textContent({ timeout: 30_000 }).then((t) => t.startsWith("1"), () => false);
-  for (let tries = 0; tries < 20 && !await counted(); tries++) {
-    await page.waitForTimeout(3000);
-    await page.reload();
-    await card(otherHTTPS).waitFor();
-  }
+  // That server's reading may come back without its websites, as in step 2, and
+  // is kept here for a minute: the page is loaded again until it has them.
+  const until = async (ready) => {
+    for (let tries = 0; tries < 25 && !await ready(); tries++) {
+      await page.waitForTimeout(3000);
+      await page.reload();
+      await card(otherHTTPS).waitFor();
+    }
+  };
+  const seen = (locator) => until(() => locator.waitFor({ timeout: 10_000 }).then(() => true, () => false));
+  await until(() => card(otherHTTPS).getByTestId("server-websites").textContent({ timeout: 30_000 }).then((t) => t.startsWith("1"), () => false));
   const shown = await card(otherHTTPS).textContent();
   check("the other one is still shown, with disk, memory and one website", /Answering/.test(shown) && /GB of/.test(shown) && await card(otherHTTPS).getByTestId("server-websites").textContent().then((t) => t.startsWith("1")));
   const runs = (place) => place.getByTestId("server-offers").textContent({ timeout: 30_000 }).catch(() => "");
@@ -221,6 +226,7 @@ try {
   const visitors = async () => (await fetch(`http://${theirs}/`, { redirect: "manual" }).catch(() => undefined))?.status;
   const state = async () => (await there.call("GET", account)).value;
   const ask = async () => {
+    await seen(row(theirs).getByTestId("website-actions"));
     await row(theirs).getByTestId("website-actions").click();
     await page.getByTestId("website-state").click();
     await page.locator('[data-testid="server-state-form"][data-wanted]').waitFor();
@@ -232,7 +238,8 @@ try {
   await page.getByTestId("server-state-form").waitFor({ state: "detached" });
   const suspended = await state();
   check("the website is suspended on its own server, with the reason", suspended.state === "suspended" && JSON.stringify(suspended).includes("Invoice 1042 is unpaid"), suspended.state);
-  await row(theirs).getByText("Suspended").waitFor();
+  await seen(row(theirs).getByText("Suspended"));
+  check("the list shows it as suspended", await row(theirs).getByText("Suspended").count() === 1);
   console.log(`      a visitor gets ${await visitors() ?? "no answer (the name does not lead here from this computer)"}`);
   await ask();
   await page.getByTestId("server-state-confirm").click();
@@ -247,18 +254,20 @@ try {
   await create(theirs);
   check("a domain it already has is refused there, in its own words", /That server refused it/.test(await page.getByTestId("server-create-domain-error").textContent()));
   await page.keyboard.press("Escape");
+  made.push([there, fresh]);
   await create(fresh);
   await page.getByTestId("server-job").waitFor();
   await shoot(page, "making");
   await page.locator('[data-testid="server-job"]:is([data-state="succeeded"], [data-state="failed"])').waitFor({ timeout: 15 * 60_000 });
   const freshSite = (await there.call("GET", "/api/v1/websites/sites")).value.sites?.filter((s) => s.domain === fresh) ?? [];
-  if (freshSite[0]) made.push([there, freshSite[0].account_id, fresh]);
   check("a WordPress website is made there, once, and followed to its end", await page.getByTestId("server-job").getAttribute("data-state") === "succeeded" && freshSite.length === 1, await page.getByTestId("server-job").textContent());
   await page.getByTestId("server-job-close").click();
-  await row(fresh).waitFor();
+  await seen(row(fresh));
+  check("the list has the new website", await row(fresh).count() === 1);
   const theirRecord = JSON.stringify((await there.call("GET", "/api/v1/activity")).value);
   check("the other server's Activity has the changes, by that token", ["set-website-state", "create-wordpress-website"].every((op) => theirRecord.includes(op)) && theirRecord.includes("Head office websites"));
   check("the token is revoked there", (await there.call("POST", `/api/v1/session/tokens/${second.id}/revoke`)).status < 300);
+  await seen(row(theirs).getByTestId("website-actions"));
   await row(theirs).getByTestId("website-actions").click();
   await page.getByTestId("website-state").click();
   check("and from then on this panel changes nothing there", /refused the token/.test(await page.getByTestId("server-state-look-problem").textContent()));
@@ -290,8 +299,14 @@ try {
   failed++;
   console.log(`FAIL  the run stopped: ${error.message.split("\n")[0]}`);
 } finally {
-  for (const [panel, id, domain] of made) {
+  for (const [panel, domain] of made) {
     try {
+      // A website may still be being made when the run stops.
+      const going = async () => (await panel.call("GET", "/api/v1/websites/jobs")).value.jobs?.some((j) => j.domain === domain && j.state === "running");
+      for (const since = Date.now(); Date.now() - since < 15 * 60_000 && await going();) await sleep(5000);
+      const { sites } = (await panel.call("GET", "/api/v1/websites/sites")).value;
+      const id = sites.find((s) => s.domain === domain)?.account_id;
+      if (!id) { console.log(`      ${domain} was not made, so there is nothing to delete`); continue; }
       const { revision } = (await panel.call("GET", `/api/v1/websites/sites/${id}`)).value;
       check(`the website ${domain} is deleted again`, (await panel.call("POST", `/api/v1/websites/sites/${id}/delete`, { expected_revision: revision, confirm_domain: domain })).status < 300);
     } catch { check(`the website ${domain} is deleted again`, false); }

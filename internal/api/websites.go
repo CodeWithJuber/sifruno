@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
-	"sifruno/internal/acme"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/olsweb"
 	"sifruno/internal/sitebackups"
@@ -121,7 +120,10 @@ type WebsiteLimits struct {
 type WebsiteHTTPS struct {
 	On       bool   `json:"on"`
 	NotAfter string `json:"not_after"`
-	Source   string `json:"source,omitempty" doc:"copied: the certificate in force is the one copied from the old server when the website was moved here; the panel replaces it with a Let's Encrypt certificate before it runs out, once the domain points here. Left out otherwise."`
+	Source   string `json:"source,omitempty" enum:"copied,own" doc:"copied: the certificate in force is the one copied from the old server when the website was moved here; the panel replaces it with a Let's Encrypt certificate before it runs out, once the domain points here. own: the website's own certificate, installed on its Domains and SSL page; the panel neither renews nor replaces it (see own). Left out otherwise."`
+	// Own comes from the panel's record of own certificates
+	// (own_certificate.go).
+	Own *WebsiteOwnCertificate `json:"own,omitempty" doc:"The website's own certificate, while it is the one in force. Left out otherwise."`
 	// Temporary comes from the broker's account list; on stays false.
 	Temporary bool `json:"temporary,omitempty" doc:"The website has no certificate and answers https with a temporary self-signed one, which browsers warn about. A real certificate replaces it once the domain points here, when certificates are set up on this server. Left out otherwise."`
 }
@@ -280,7 +282,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|protection|firewall|sign-in-link|customer-login|note|copy)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|own-certificate|free-certificate|protection|firewall|sign-in-link|customer-login|note|copy)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
@@ -499,7 +501,7 @@ func registerWebsites(a huma.API, o Options) {
 			return nil, websiteChangeError(err, rejected)
 		}
 		site.State, site.Revision = changed.State, changed.Revision
-		refreshResumed(ctx, o.Certificates, account, changed)
+		refreshResumed(ctx, o, account, changed)
 		// The state changed; from here the answer says so whatever happens
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)
@@ -674,12 +676,12 @@ func websiteRemoveError(err error) error {
 // account as the account list showed it at the revision the change expected,
 // changed the change's answer. That answer does not say whether the site
 // folder changed, so before says it; a resume does not change it.
-func refreshResumed(ctx context.Context, certs SiteCertificates, before, changed hostaccounts.Account) {
-	if certs == nil || before.State == "active" || changed.State != "active" {
+func refreshResumed(ctx context.Context, o Options, before, changed hostaccounts.Account) {
+	if o.Certificates == nil || before.State == "active" || changed.State != "active" {
 		return
 	}
 	changed.SiteFolderChanged = before.SiteFolderChanged
-	refreshCertificate(ctx, certs, changed)
+	refreshCertificate(ctx, o, changed)
 }
 
 // refreshCertificate asks the certificate manager in the background, as a
@@ -690,17 +692,17 @@ func refreshResumed(ctx context.Context, certs SiteCertificates, before, changed
 // account service recorded it): the account service refuses a certificate
 // for any other site, and that refusal holds the site back a week. The
 // renewal check asks once the site is served.
-func refreshCertificate(ctx context.Context, certs SiteCertificates, a hostaccounts.Account) {
-	if a.State != "active" || a.Web.PHPVersion == "" || a.SiteFolderChanged {
+func refreshCertificate(ctx context.Context, o Options, a hostaccounts.Account) {
+	certs := o.Certificates
+	if certs == nil || a.State != "active" || a.Web.PHPVersion == "" || a.SiteFolderChanged {
 		return
 	}
-	site := acme.Site{AccountID: a.ID, Domain: a.Domain, Covered: certificateNames(a.Certificate), Revision: a.Revision, Active: true, Live: true}
-	if a.SiteDomains != nil {
-		site.Aliases = slices.Clone(a.SiteDomains.Aliases)
+	own, known := ownRecords(o)
+	if !known {
+		return
 	}
-	if a.Certificate.NotAfter > 0 {
-		site.NotAfter = time.Unix(a.Certificate.NotAfter, 0)
-	}
+	site := certificateSiteOf(a)
+	ownSite(&site, a.Certificate.Fingerprint, own[a.ID])
 	go func() {
 		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateRefreshLimit)
 		defer cancel()
@@ -728,6 +730,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 	sites := []Website{}
 	listed := map[string]bool{}
 	jobs := o.Wizard.Succeeded()
+	own, _ := ownRecords(o)
 	for _, j := range jobs {
 		id := j.Result.AccountID
 		if listed[id] {
@@ -735,6 +738,7 @@ func listWebsites(ctx context.Context, o Options) ([]Website, error) {
 		}
 		if a, ok := byID[id]; ok {
 			site := website(a, j, o.Certificates)
+			addOwnCertificate(&site, a, own[id])
 			// The move is the admin's: a customer's list never shows it.
 			if mayNameOthers(ctx) {
 				site.Move = websiteMove(j)
@@ -814,6 +818,8 @@ func findWebsite(ctx context.Context, o Options, id string) (Website, hostaccoun
 		for _, a := range accounts {
 			if a.ID == id {
 				one := []Website{website(a, j, o.Certificates)}
+				own, _ := ownRecords(o)
+				addOwnCertificate(&one[0], a, own[id])
 				addCopies(ctx, jobs, accounts, one)
 				site := one[0]
 				site.Suspension = websiteSuspension(ctx, o, site)
@@ -889,16 +895,7 @@ func websiteMove(j wizard.Job) *WebsiteMove {
 }
 
 func website(a hostaccounts.Account, j wizard.Job, certs SiteCertificates) Website {
-	https := WebsiteHTTPS{On: a.Certificate != (hostaccounts.CertificateState{}), Temporary: a.TemporaryHTTPS}
-	if a.Certificate.NotAfter > 0 {
-		https.NotAfter = time.Unix(a.Certificate.NotAfter, 0).UTC().Format(time.RFC3339)
-		// Copied only while the certificate in force is the copied one.
-		if certs != nil {
-			if until, ok := certs.CopiedUntil(a.ID); ok && until.Unix() == a.Certificate.NotAfter {
-				https.Source = "copied"
-			}
-		}
-	}
+	https := websiteHTTPS(a, certs)
 	site := Website{
 		AccountID: a.ID, Username: a.Username, Domain: a.Domain, Kind: siteKind(j), App: websiteApp(j), State: a.State, HTTPS: https, AlwaysHTTPS: !a.PlainHTTP,
 		PHPVersion: a.Web.PHPVersion, WordPressVersion: j.Result.WordPressVersion, URL: j.Result.URL, AdminURL: j.Result.AdminURL, CreatedAt: j.CreatedAt, Revision: a.Revision,

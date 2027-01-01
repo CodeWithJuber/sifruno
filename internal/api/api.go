@@ -28,6 +28,7 @@ import (
 	"sifruno/internal/mailmove"
 	"sifruno/internal/operator"
 	"sifruno/internal/outmail"
+	"sifruno/internal/owncert"
 	"sifruno/internal/phplimits"
 	"sifruno/internal/plans"
 	"sifruno/internal/platform"
@@ -77,6 +78,9 @@ type Options struct {
 	// Certificates brings a website's certificate up to date after its
 	// domains change; nil when website certificates are not set up.
 	Certificates SiteCertificates
+	// OwnCertificates keeps which installed certificate is a website's
+	// own (own_certificate.go). Nil answers 503 on its routes.
+	OwnCertificates *owncert.Store
 	// PanelHosts are the panel's own --panel-host names, which no website
 	// may take as a domain.
 	PanelHosts []string
@@ -232,6 +236,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerServers(api, o)
 	registerPanelAddress(api, o)
 	registerWebsiteDomains(api, o)
+	registerOwnCertificate(api, o)
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteProtection(api, o)

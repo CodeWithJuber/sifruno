@@ -38,7 +38,7 @@ type SiteCertificates interface {
 // WebsiteDomain is one of a website's other domains.
 type WebsiteDomain struct {
 	Name  string `json:"name"`
-	HTTPS string `json:"https" enum:"on,waiting_for_dns,pending,off" doc:"on: the site's certificate covers it. waiting_for_dns: the last certificate request left it out because it does not reach this server yet; it needs the same DNS record as the site's domain. pending: no certificate covers it yet; the panel asks for one after a change and when its renewal check runs. off: website certificates are not set up on this server."`
+	HTTPS string `json:"https" enum:"on,waiting_for_dns,pending,off,not_in_certificate" doc:"on: the site's certificate covers it. waiting_for_dns: the last certificate request left it out because it does not reach this server yet; it needs the same DNS record as the site's domain. pending: no certificate covers it yet; the panel asks for one after a change and when its renewal check runs. off: website certificates are not set up on this server. not_in_certificate: the website uses its own certificate, which does not name this domain, so it is served over http until a certificate that names it is installed."`
 }
 
 // WebsitePointTo is the DNS record a website's domains need to reach this
@@ -436,11 +436,16 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 		rejected := "The web server's configuration test failed with this change, so nothing changed. Ask whoever runs this server to check the web server."
 		return nil, websiteChangeError(err, rejected)
 	}
-	if domainChange && o.Certificates != nil {
+	records, known := ownRecords(o)
+	own := records[res.Account.ID]
+	if domainChange && o.Certificates != nil && known {
 		site := acme.Site{AccountID: res.Account.ID, Domain: res.Account.Domain, Aliases: res.Domains.Aliases, Covered: certificateNames(res.Account.Certificate), Revision: res.Account.Revision, Active: res.Account.State == "active"}
 		if res.Account.Certificate.NotAfter > 0 {
 			site.NotAfter = time.Unix(res.Account.Certificate.NotAfter, 0)
 		}
+		// A website's own certificate stays: a new domain it does not name
+		// is served over http until the owner installs one that does.
+		ownSite(&site, res.Account.Certificate.Fingerprint, own)
 		certs := o.Certificates
 		go func() {
 			refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), certificateRefreshLimit)
@@ -454,6 +459,8 @@ func applyDomains(ctx context.Context, o Options, t domainsTargetSite, next host
 	updated := t.site
 	updated.Revision = account.Revision
 	updated.Aliases, updated.RedirectCount = websiteAliases(account, o.Certificates)
+	updated.HTTPS = websiteHTTPS(account, o.Certificates)
+	addOwnCertificate(&updated, account, own)
 	redirects := []WebsiteRedirect{}
 	for _, r := range res.Domains.Redirects {
 		redirects = append(redirects, apiRedirect(r))

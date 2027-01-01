@@ -2,6 +2,7 @@ package hostaccounts
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,7 +66,7 @@ func (b *serviceOutput) Write(p []byte) (int, error) {
 // serviceStatesCommand, serviceResetCommand, serviceRestartCommand,
 // serviceTestCommand and serviceJournalCommand are the commands, exactly.
 func serviceStatesCommand(ctx context.Context, services []hostService) *exec.Cmd {
-	args := []string{"show", "--timestamp=unix", "--property=Id,LoadState,ActiveState,UnitFileState,ActiveEnterTimestamp", "--"}
+	args := []string{"show", "--timestamp=unix", "--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,MainPID", "--"}
 	for _, s := range services {
 		args = append(args, s.unit)
 	}
@@ -92,8 +93,8 @@ func serviceJournalCommand(ctx context.Context, s hostService, problems bool) *e
 	if problems {
 		args = append(args, "--priority=warning")
 	}
-	if s.unit != "" {
-		args = append(args, "--unit="+s.unit)
+	if unit := cmp.Or(s.journal, s.unit); unit != "" {
+		args = append(args, "--unit="+unit)
 	}
 	return updateCommand(ctx, journalctl, args...)
 }
@@ -134,7 +135,7 @@ func readUnitStates(out []byte, n int) ([]unitState, error) {
 		}
 		s := unitState{id: v["Id"]}
 		if v["LoadState"] == "loaded" {
-			state, ok := serviceState(v["ActiveState"])
+			state, ok := serviceState(v["ActiveState"], v["SubState"])
 			if !ok || !validUnitName(s.id) {
 				return nil, ErrUnavailable
 			}
@@ -142,6 +143,9 @@ func readUnitStates(out []byte, n int) ([]unitState, error) {
 			s.present = state != "stopped" || v["UnitFileState"] == "enabled" || v["UnitFileState"] == "enabled-runtime"
 			if at, e := strconv.ParseInt(strings.TrimPrefix(v["ActiveEnterTimestamp"], "@"), 10, 64); e == nil && at > 0 && state == "running" {
 				s.since = time.Unix(at, 0).UTC()
+			}
+			if pid, e := strconv.Atoi(v["MainPID"]); e == nil && pid > 0 && state == "running" {
+				s.pid = pid
 			}
 		}
 		states = append(states, s)
@@ -182,10 +186,18 @@ func (l *linuxServices) TestWeb(ctx context.Context) error {
 
 // Restart starts the unit again and looks once more after settle. The
 // reset clears systemd's count of failed starts, past which it refuses one
-// a person asks for too; that the unit has none is no error.
+// a person asks for too; that the unit has none is no error. OpenLiteSpeed
+// is told to hand over to a new process, and its script answers that all is
+// well also when the old one hangs and does not: that is looked at too.
 func (l *linuxServices) Restart(ctx context.Context, s hostService) error {
 	if ctx == nil || !s.restart || !rootProgram(systemctl) {
 		return ErrUnavailable
+	}
+	var before unitState
+	if s.id == "web" {
+		if states, err := l.States(ctx, []hostService{s}); err == nil {
+			before = states[0]
+		}
 	}
 	_ = serviceResetCommand(ctx, s).Run()
 	out := &tailBuffer{}
@@ -205,13 +217,29 @@ func (l *linuxServices) Restart(ctx context.Context, s hostService) error {
 	after, cancel := context.WithTimeout(context.WithoutCancel(ctx), serviceReadTimeout)
 	defer cancel()
 	states, err := l.States(after, []hostService{s})
+	for range 5 {
+		if err != nil || !sameProcess(before, states[0]) {
+			break
+		}
+		time.Sleep(l.settle)
+		states, err = l.States(after, []hostService{s})
+	}
 	if err != nil {
 		return &ServiceRestartError{Step: "after", Detail: "The state of " + s.unit + " could not be read after its restart."}
 	}
 	if states[0].state != "running" {
 		return &ServiceRestartError{Step: "after", Detail: s.unit + " started, and was " + states[0].state + " " + l.settle.String() + " later."}
 	}
+	if sameProcess(before, states[0]) {
+		return &ServiceRestartError{Step: "kept", Detail: states[0].id + " had the main process " + strconv.Itoa(before.pid) + " before the restart and has it still. To end it: /usr/local/lsws/bin/lswsctrl stop"}
+	}
 	return nil
+}
+
+// sameProcess says that a service which ran before its restart runs on with
+// the same main process.
+func sameProcess(before, after unitState) bool {
+	return before.pid > 0 && after.state == "running" && after.pid == before.pid
 }
 
 // Log reads the service's own log file where it writes one, else its

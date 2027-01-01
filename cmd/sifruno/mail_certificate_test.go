@@ -46,7 +46,7 @@ func (i *mailIssuer) Issue(_ context.Context, domains []string) (acme.Certificat
 func newMailFixture(t *testing.T, b *mailBroker, host string) (*acme.Manager, *mailIssuer, *bytes.Buffer) {
 	t.Helper()
 	issuer, log := &mailIssuer{}, &bytes.Buffer{}
-	websites, err := acme.NewManager(issuer, brokerInstaller{}, brokerSites{b}, filepath.Join(t.TempDir(), "acme"))
+	websites, err := acme.NewManager(issuer, brokerInstaller{}, brokerSites{Service: b}, filepath.Join(t.TempDir(), "acme"))
 	if err != nil {
 		t.Fatal(err)
 	}

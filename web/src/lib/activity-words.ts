@@ -67,6 +67,8 @@ export const sentences: Readonly<Record<string, string>> = {
   "add-website-redirect": "Added a redirect to a website",
   "remove-website-redirect": "Removed a redirect from a website",
   "set-website-always-https": "Changed Always use HTTPS on a website",
+  "install-website-own-certificate": "Installed a website's own certificate",
+  "free-website-certificate": "Asked for a free certificate for a website",
   "change-website-protection": "Changed the protected folders or blocked addresses of a website",
   "set-website-firewall": "Changed the web application firewall of a website",
   "set-firewall": "Changed the web application firewall for the server",

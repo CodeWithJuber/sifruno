@@ -170,7 +170,7 @@ func registerAccounts(a huma.API, o Options) {
 		}
 		switch {
 		case known:
-			refreshResumed(ctx, o.Certificates, before, v)
+			refreshResumed(ctx, o, before, v)
 		case beforeErr != nil:
 			log.Printf("certificates: account %s is active; its certificate was not asked for now because the account list could not be read before the change (%v); the renewal check asks for it when it is due", in.ID, beforeErr)
 		}
@@ -269,6 +269,7 @@ func registerAccounts(a huma.API, o Options) {
 func forgetWebsite(o Options, accountID string) {
 	forgetMailCopy(o, accountID)
 	forgetNote(o, accountID)
+	forgetOwnCertificate(o, accountID)
 	if o.Operator == nil {
 		return
 	}

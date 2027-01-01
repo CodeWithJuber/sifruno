@@ -145,6 +145,16 @@ type Site struct {
 	// certificate, the first or a renewal, only for a live site.
 	Live     bool
 	NotAfter time.Time
+	// Own says the installed certificate is one the site's owner installed
+	// themselves (internal/owncert): the panel neither renews nor replaces
+	// it, even once it has expired, and asks for no certificate when the
+	// site's domains change. The site's page and the server's alerts say
+	// when it ends.
+	Own bool
+	// Replace says the owner asked to go back to a free certificate for
+	// their own certificate installed now: it is due at once, whatever its
+	// expiry, until a certificate from the authority replaces it.
+	Replace bool
 }
 
 // Sites lists the hosting accounts.
@@ -317,17 +327,24 @@ func (m *Manager) secure(ctx context.Context, accountID string, names []string, 
 //
 // The loop remembers a refused site in memory only (record.Again): after a
 // restart of the panel it comes back after the loop's own 6 hours.
+//
+// A site that uses its owner's own certificate (Site.Own) gets nothing; one
+// whose owner asked to go back to a free certificate (Site.Replace) gets
+// one at once, as if it had none.
 func (m *Manager) Refresh(ctx context.Context, s Site) error {
 	if s.AccountID == "" || s.Domain == "" {
 		return errors.New("acme: an account and a domain are needed")
 	}
-	if !s.Active {
+	if !s.Active || s.Own {
 		return nil
 	}
 	notAfter := s.NotAfter
 	if notAfter.IsZero() {
 		r, _ := m.records.get(s.AccountID)
 		notAfter = r.NotAfter
+	}
+	if s.Replace {
+		notAfter = time.Time{}
 	}
 	return m.renew(ctx, s, due(notAfter, time.Time{}, m.now()), byRefresh, time.Time{})
 }
@@ -739,7 +756,9 @@ func (m *Manager) Run(ctx context.Context) {
 // is live again asks. A certificate copied from a moved site's old server
 // (Copied) is due as any other, and replaced once the site's domain reaches
 // this server. A site whose Refresh was refused is looked at once the
-// refresh's own wait is over, without the 6 hours.
+// refresh's own wait is over, without the 6 hours. A site that uses its
+// owner's own certificate (Site.Own) is left alone, and one whose owner
+// asked to go back to a free certificate (Site.Replace) is due at once.
 func (m *Manager) check(ctx context.Context) time.Duration {
 	// Read before the sites: a site refused after that may have a domain
 	// this list does not name yet.
@@ -783,7 +802,9 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 		if again {
 			m.records.again(s.AccountID, false)
 		}
-		if !s.Active {
+		// The owner's own certificate is theirs to renew: the site's page
+		// and the alerts say when it ends.
+		if !s.Active || s.Own {
 			continue
 		}
 		if !known && s.NotAfter.IsZero() {
@@ -811,6 +832,10 @@ func (m *Manager) check(ctx context.Context) time.Duration {
 		notAfter := s.NotAfter
 		if notAfter.IsZero() {
 			notAfter = r.NotAfter
+		}
+		// Going back to a free certificate: due as if the site had none.
+		if s.Replace {
+			notAfter = time.Time{}
 		}
 		retryAt := r.LastAttempt.Add(retryWait(r))
 		// A site with aliases is looked at too when its certificate is not

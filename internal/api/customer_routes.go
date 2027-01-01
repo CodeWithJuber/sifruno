@@ -18,7 +18,8 @@ import (
 // without a decision, or an entry names a route that does not exist.
 //
 // A customer may list and open its websites, change their domains,
-// redirects, Always use HTTPS, protected folders and blocked addresses,
+// redirects, Always use HTTPS, their own certificate (or go back to a free
+// one), protected folders and blocked addresses,
 // databases (phpMyAdmin included), open its WordPress admin signed in
 // (website_wordpress_login.go), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
@@ -180,9 +181,14 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/redirect-add":    ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/redirect-remove": ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/always-https":    ownWebsite,
-	"GET /api/v1/websites/sites/{account_id}/protection":       ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/protection":      ownWebsite,
-	"GET /api/v1/websites/sites/{account_id}/dns-check":        ownWebsite,
+	// A website's own certificate and going back to a free one
+	// (own_certificate.go): the customer's certificate for its own
+	// website. Its key reaches the Panel helper only.
+	"POST /api/v1/websites/sites/{account_id}/own-certificate":  ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/free-certificate": ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/protection":        ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/protection":       ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/dns-check":         ownWebsite,
 	// The web application firewall (firewall.go): a customer turns it off
 	// for its own website, leaves rules out and sees what it matched there.
 	// The server's setting and every website's matched requests are the

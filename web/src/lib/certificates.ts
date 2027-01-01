@@ -29,6 +29,9 @@ export interface CertificateLine {
   daysLeft?: number;
   // The certificate came along from the old server.
   copied: boolean;
+  // The website's own certificate, installed on its Domains and SSL page:
+  // the panel neither renews nor replaces it (lib/own-certificate.ts).
+  own: boolean;
   // The website's other domains, and which of them the certificate does not
   // cover: not reached by the last check, or for another reason. Both are
   // empty while there is no certificate at all.
@@ -52,6 +55,7 @@ const renewsFromDays = 30;
 // The words of the Websites list (stateFact in website-view.ts).
 const stoppedWords: Record<string, string> = { suspended: "Suspended", recovery_required: "Needs review" };
 const folderCause: Words = ["The website's folder was changed from inside the hosting account, so the panel cannot install a new certificate."];
+const ownCause: Words = ["It is the website's own certificate, which the panel does not renew. Install a new one, or go back to a free certificate, on its Domains and SSL page."];
 
 const inForce = (line: Pick<CertificateLine, "state">) => line.state === "valid" || line.state === "ending";
 
@@ -74,7 +78,8 @@ export function certificateLine(site: Website, now: Date, certificatesOff: boole
   const unreached = names((https) => https === "waiting_for_dns"), uncovered = names((https) => https !== "on" && https !== "waiting_for_dns");
   const daysLeft = left === undefined ? undefined : Math.ceil(left / dayMs);
   const copied = https.kind !== "off" && site.https.source === "copied";
-  const notice = state === "ending" || state === "expired"
+  const own = https.kind !== "off" && site.https.source === "own";
+  const notice = !own && (state === "ending" || state === "expired")
     ? renewalNotice({ domain: site.domain, day: "", daysLeft: daysLeft ?? 0, copied, canCheck: false, address: { state: "unknown" }, admin: true, certificatesOff, folderChanged: site.site_folder_changed, state: site.state }) : undefined;
   // In a list the likely cause is enough: the website's own page says that
   // the panel does not know it for sure, and has the check.
@@ -82,10 +87,10 @@ export function certificateLine(site: Website, now: Date, certificatesOff: boole
   // While the folder is changed the panel neither renews nor adds a domain,
   // also where the certificate itself is still in force.
   const blocked = site.site_folder_changed && (unreached.length + uncovered.length > 0 || (left !== undefined && left <= renewsFromDays * dayMs));
-  const why = certificatesOff ? undefined : state !== "valid" ? cause ?? noneYet(site) : blocked && runs ? folderCause : undefined;
+  const why = own ? state !== "valid" ? ownCause : undefined : certificatesOff ? undefined : state !== "valid" ? cause ?? noneYet(site) : blocked && runs ? folderCause : undefined;
   const settings = why !== undefined && (!runs || site.site_folder_changed);
   return {
-    account_id: site.account_id, domain: site.domain, runs, stopped: runs || why ? "" : stoppedWords[site.state] ?? "Not running", state, ...(known ? { until: known, daysLeft } : {}), copied,
+    account_id: site.account_id, domain: site.domain, runs, stopped: runs || why ? "" : stoppedWords[site.state] ?? "Not running", state, ...(known ? { until: known, daysLeft } : {}), copied, own,
     others: site.aliases.map((alias) => alias.name), unreached: blocked ? [] : unreached, uncovered: blocked ? [...unreached, ...uncovered] : uncovered,
     ...(site.always_https === false ? { forced: false } : inForce({ state }) ? { forced: true } : {}),
     needs: runs && (state !== "valid" || unreached.length > 0 || blocked), ...(why ? { why } : {}), fix: settings ? "settings" : "domains",
@@ -105,10 +110,11 @@ export function certificateLines(sites: readonly Website[], now: Date = new Date
 
 // ---- Words ------------------------------------------------------------------
 
-export function stateWords(line: Pick<CertificateLine, "state">, off: boolean): { tone: "success" | "warning" | "danger"; label: string } {
+export function stateWords(line: Pick<CertificateLine, "state"> & { own?: boolean }, off: boolean): { tone: "success" | "warning" | "danger"; label: string } {
   switch (line.state) {
     case "valid": return { tone: "success", label: "Valid" };
-    case "ending": return { tone: "warning", label: "Not renewed" };
+    // The panel does not renew the website's own certificate: it ends.
+    case "ending": return { tone: "warning", label: line.own ? "Ends soon" : "Not renewed" };
     case "expired": return { tone: "danger", label: "Expired" };
     default: return { tone: "warning", label: off ? "None" : "None yet" };
   }
@@ -130,7 +136,7 @@ export function namesWords(names: readonly string[], most = 2): Words {
 
 // ---- Search and filter, kept in the address -----------------------------------
 
-export type CertificateShow = "all" | "attention" | "none" | "http";
+export type CertificateShow = "all" | "attention" | "none" | "http" | "own";
 export interface CertificateFilter { query: string; show: CertificateShow }
 export const noCertificateFilter: CertificateFilter = { query: "", show: "all" };
 export const certificateShowOptions: readonly { value: CertificateShow; label: string }[] = [
@@ -138,6 +144,7 @@ export const certificateShowOptions: readonly { value: CertificateShow; label: s
   { value: "attention", label: "Needs attention" },
   { value: "none", label: "No valid certificate" },
   { value: "http", label: "Always use HTTPS is off" },
+  { value: "own", label: "Uses its own certificate" },
 ];
 
 export function certificateFilterFrom(search: Readonly<Record<string, unknown>>): CertificateFilter {
@@ -152,7 +159,7 @@ export const certificateFilterActive = (filter: CertificateFilter): boolean => f
 export function filterCertificates(lines: readonly CertificateLine[], filter: CertificateFilter): CertificateLine[] {
   const terms = filter.query.toLowerCase().split(/\s+/).filter(Boolean);
   return lines.filter((line) => terms.every((term) => [line.domain, ...line.others].some((name) => name.toLowerCase().includes(term)))
-    && (filter.show === "all" || (filter.show === "attention" ? line.needs : filter.show === "none" ? !inForce(line) : line.forced === false)));
+    && (filter.show === "all" || (filter.show === "attention" ? line.needs : filter.show === "none" ? !inForce(line) : filter.show === "own" ? line.own : line.forced === false)));
 }
 
 // One line over the list: how many of the websites that run have a

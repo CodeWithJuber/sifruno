@@ -29,6 +29,7 @@ import { usePlanRoom, usePlanToolsOff } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
 import type { Announcer, Problem } from "@/websites/state";
 import { DnsZoneSection } from "@/websites/DnsZoneSection";
+import { OwnCertificate } from "@/websites/OwnCertificate";
 import { useSiteDomains } from "@/websites/use-site-domains";
 import { BusyButton, Outcome, StatusLight } from "./WebsitesPage";
 
@@ -289,6 +290,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   const hostName = useHostName();
   // A login that may not change the switch does not see it.
   const canHttps = viewer.can("POST /api/v1/websites/sites/{account_id}/always-https");
+  const canOwn = viewer.can("POST /api/v1/websites/sites/{account_id}/own-certificate");
   const canCheckDns = viewer.can("GET /api/v1/websites/sites/{account_id}/dns-check");
   const toolsOff = usePlanToolsOff();
   const canZone = viewer.can("GET /api/v1/websites/sites/{account_id}/dns") && !toolsOff.includes("dns");
@@ -333,7 +335,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
   // The Main domain's card says "Point …" while something about its names is
   // not fine: no certificate, a copied, temporary or unrenewed one, or an own
   // name (www) that is not on HTTPS. Otherwise it is there to check the DNS.
-  const mainNeedsRecord = !site.https.on || Boolean(site.https.temporary) || Boolean(renewalMissed(site.https))
+  const mainNeedsRecord = !site.https.on || Boolean(site.https.temporary) || (site.https.source !== "own" && Boolean(renewalMissed(site.https)))
     || startsOpen(site, mainNames, new Date(), certificatesNotSetUp(site))
     || site.aliases.some((alias) => mainNames.includes(alias.name) && alias.https !== "on");
   // A count is said aloud always and shown only near the limit.
@@ -357,7 +359,8 @@ export function SiteDomains({ accountId }: { accountId: string }) {
         : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
     </Alert>}
     {/* Home lists certificates of live websites only, as here. */}
-    {live && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
+    {/* The panel renews no certificate of the website's own: its card says when it ends. */}
+    {live && site.https.source !== "own" && <RenewalMissed site={site} admin={!viewer.restricted} hostName={hostName} canCheck={canCheckDns} canFiles={canFiles} />}
 
     <section id="domain-list" className={`${panel} scroll-mt-20`} aria-labelledby="domains-list-heading" data-testid="domains-section">
       <div className={headPad}>
@@ -391,7 +394,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
               <Trash2 aria-hidden="true" /><span className="sr-only">Remove {alias.name}</span>
             </Button>}
           </div>
-          {alias.https === "off" && <p className="text-sm text-muted-foreground" data-testid="domain-https-note">{aliasHttps(alias.https, !viewer.restricted, hostName).detail}</p>}
+          {(alias.https === "off" || alias.https === "not_in_certificate") && <p className="text-sm text-muted-foreground" data-testid="domain-https-note">{aliasHttps(alias.https, !viewer.restricted, hostName).detail}</p>}
           {/* The Main domain's card below covers its www. */}
           {astray.includes(alias) && <AliasRecord open={openAstray} name={alias.name}>
             <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} accountId={site.account_id} />
@@ -408,6 +411,10 @@ export function SiteDomains({ accountId }: { accountId: string }) {
 
     {canHttps && <AlwaysHttpsSection site={site} admin={!viewer.restricted} canFiles={canFiles} locked={Boolean(d.busy)} saving={d.busy === "always-https" ? d.httpsTarget : undefined}
       status={d.busy === undefined ? d.said("always-https") : ""} failure={d.failed("always-https")} onChange={(on) => void d.setHttps(on)} />}
+
+    {canOwn && <OwnCertificate site={site} admin={!viewer.restricted} locked={Boolean(d.busy)} busy={d.busy === "own-certificate" || d.busy === "free-certificate" ? d.busy : undefined}
+      status={d.busy === undefined ? d.said((name) => name === "own-certificate" || name === "free-certificate") : ""} failure={d.failed("own-certificate") ?? d.failed("free-certificate")}
+      onInstall={d.installOwn} onFree={d.goFree} />}
 
     {(mayChange || site.redirect_count > 0) && <section id="redirects" className={`${panel} scroll-mt-20`} aria-labelledby="redirects-list-heading" data-testid="redirects-section">
       <div className={headPad}>

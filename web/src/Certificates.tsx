@@ -128,8 +128,9 @@ function CertificateRow({ line, off }: { line: CertificateLine; off: boolean }) 
         <StatusLight tone={state.tone} label={state.label} />
         {line.why && <span className="max-w-prose text-xs text-muted-foreground wrap-anywhere" data-testid="certificate-why"><DnsWords words={line.why} /></span>}
         {line.copied && line.state === "valid" && <span className="text-xs text-muted-foreground">Copied from the old server</span>}
+        {line.own && <span className="text-xs text-muted-foreground" data-testid="certificate-own">The website's own certificate</span>}
         {line.unreached.length > 0 && <StatusLight tone="warning" label={<>Check the DNS of <DnsWords words={namesWords(line.unreached)} /></>} />}
-        {line.uncovered.length > 0 && <StatusLight tone="neutral" label={<>{off ? "Not for " : "Not yet for "}<DnsWords words={namesWords(line.uncovered)} /></>} />}
+        {line.uncovered.length > 0 && <StatusLight tone="neutral" label={<>{line.own ? "Not named in it: " : off ? "Not for " : "Not yet for "}<DnsWords words={namesWords(line.uncovered)} /></>} />}
       </span>
     </TableCell>
     <TableCell className={`align-top whitespace-nowrap tabular-nums @max-[46rem]:whitespace-normal ${narrow} ${end ? "" : "@max-[46rem]:hidden"}`} data-testid="certificate-end">{end
@@ -140,7 +141,7 @@ function CertificateRow({ line, off }: { line: CertificateLine; off: boolean }) 
     <TableCell className={`text-end align-top ${narrow} @max-[46rem]:basis-full @max-[46rem]:pt-2 @max-[46rem]:text-start`}>
       {line.fix === "settings"
         ? <Link to="/websites/sites/$accountId/settings" params={{ accountId: line.account_id }} className={linkButton("outline", "", "sm")} data-testid="certificate-open">Open Settings<span className="sr-only">: <bdi translate="no">{line.domain}</bdi></span></Link>
-        : <Link to="/websites/sites/$accountId/domains" params={{ accountId: line.account_id }} hash={line.needs && !off ? undefined : "certificate"} className={linkButton("outline", "", "sm")} data-testid="certificate-open">Open<span className="sr-only">: <bdi translate="no">{line.domain}</bdi></span></Link>}
+        : <Link to="/websites/sites/$accountId/domains" params={{ accountId: line.account_id }} hash={line.own ? "own-certificate" : line.needs && !off ? undefined : "certificate"} className={linkButton("outline", "", "sm")} data-testid="certificate-open">Open<span className="sr-only">: <bdi translate="no">{line.domain}</bdi></span></Link>}
     </TableCell>
   </TableRow>;
 }

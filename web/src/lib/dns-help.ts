@@ -162,10 +162,11 @@ export function dnsHelp({ domain, names, address, admin, hostName }: { domain: s
 // (certificatesNotSetUp in site-domains-api.ts), so pointing the domain
 // does not renew a missed or ended one; the tab's notice says what does,
 // and the card starts closed for that.
-export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date(), certificatesOff = false): boolean {
+export function startsOpen(site: { https: { on: boolean; not_after: string; source?: "copied" | "own" }; aliases: readonly { name: string; https: string }[] }, names: readonly string[], now: Date = new Date(), certificatesOff = false): boolean {
   if (!site.https.on || site.https.source === "copied") return true;
   const left = msLeft(site.https, now);
-  if (!certificatesOff && left !== undefined && left <= renewalOverdueDays * dayMs) return true;
+  // The website's own certificate is not renewed here, whatever the DNS.
+  if (!certificatesOff && site.https.source !== "own" && left !== undefined && left <= renewalOverdueDays * dayMs) return true;
   return site.aliases.some((alias) => alias.https === "waiting_for_dns" && names.includes(alias.name));
 }
 

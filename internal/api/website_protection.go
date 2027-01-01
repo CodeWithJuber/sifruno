@@ -123,8 +123,9 @@ func websiteProtection(ctx context.Context, v hostaccounts.ProtectionView) Websi
 }
 
 // protectionRefusal is the sentence for a change the account service cannot
-// make on this website, and the field of the form it is about.
-func protectionRefusal(why *hostaccounts.ProtectionError, in hostaccounts.ProtectionInput) error {
+// make on this website, and the field of the form it is about. A customer is
+// not told which address of the server it is.
+func protectionRefusal(ctx context.Context, why *hostaccounts.ProtectionError, in hostaccounts.ProtectionInput) error {
 	folder, at := strings.Trim(in.Folder, "/"), why.At
 	field, text := "folder", ""
 	switch why.Code {
@@ -159,7 +160,11 @@ func protectionRefusal(why *hostaccounts.ProtectionError, in hostaccounts.Protec
 	case hostaccounts.RefusedContainer:
 		text = "An app in a container answers for this website, so a visitor never reaches its folders. Set a password in the app itself."
 	case hostaccounts.RefusedServerAddress:
-		field, text = "address", "This would block "+at+", an address of this server itself. The website's own cron jobs open it from there. Block a smaller network, or single addresses."
+		own := "one of this server's own addresses"
+		if mayNameOthers(ctx) {
+			own = at + ", an address of this server itself"
+		}
+		field, text = "address", "This would block "+own+". The website's own cron jobs open it from there. Block a smaller network, or single addresses."
 	case hostaccounts.RefusedBlocked:
 		field, text = "address", shortNetwork(in.Address)+" is blocked already."
 		if at != in.Address {
@@ -268,7 +273,7 @@ func registerWebsiteProtection(a huma.API, o Options) {
 			// The account service knows the addresses this server has; behind
 			// a router its public one is known only here.
 			if own, err := netip.ParseAddr(strings.TrimSpace(o.ServerAddress)); err == nil && network.Contains(own.Unmap()) {
-				return nil, protectionRefusal(&hostaccounts.ProtectionError{Code: hostaccounts.RefusedServerAddress, At: own.Unmap().String()}, change)
+				return nil, protectionRefusal(ctx, &hostaccounts.ProtectionError{Code: hostaccounts.RefusedServerAddress, At: own.Unmap().String()}, change)
 			}
 			if you := visitorAddress(ctx); you.IsValid() && network.Contains(you) && !in.Body.ConfirmOwnAddress {
 				text := "This would block " + you.String() + ", the address you are using now, and you could not open the website from here."
@@ -283,7 +288,7 @@ func registerWebsiteProtection(a huma.API, o Options) {
 		var why *hostaccounts.ProtectionError
 		switch {
 		case errors.As(err, &why):
-			return nil, protectionRefusal(why, change)
+			return nil, protectionRefusal(ctx, why, change)
 		case err != nil:
 			return nil, websiteChangeError(err, protectionRejected)
 		}

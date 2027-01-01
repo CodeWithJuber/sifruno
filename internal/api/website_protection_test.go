@@ -286,6 +286,17 @@ func TestWebsiteProtectionAsksBeforeLockingYouOut(t *testing.T) {
 	if got := protectionAnswer(t, w); len(got.Blocked) != 1 || b.actors[0] != "customer:anna" {
 		t.Fatalf("confirmed %+v by %q", got, b.actors)
 	}
+	// Which address is the server's own, a customer is not told: neither the
+	// public one, known here, nor one the account service finds.
+	w = over("POST", sitePath(site, "protection"), map[string]any{"change": "block_address", "address": "203.0.113.0/24", "expected_revision": site.Revision + 1}, cookie, csrf)
+	b.refuse = &hostaccounts.ProtectionError{Code: hostaccounts.RefusedServerAddress, At: "192.0.2.77"}
+	found := over("POST", sitePath(site, "protection"), map[string]any{"change": "block_address", "address": "192.0.2.0/24", "expected_revision": site.Revision + 1}, cookie, csrf)
+	for _, w := range []*httptest.ResponseRecorder{w, found} {
+		if detail, fields := fieldProblems(t, w); w.Code != 409 || !slices.Equal(fields, []string{"body.address"}) || !strings.Contains(detail, "block one of this server's own addresses.") || strings.Contains(w.Body.String(), "203.0.113.50") || strings.Contains(w.Body.String(), "192.0.2.77") {
+			t.Fatalf("the server's own address: %d %s", w.Code, w.Body)
+		}
+	}
+	b.refuse = nil
 	// Over IPv6 there is no address to compare.
 	six := func(r *http.Request) { r.RemoteAddr = "[2001:db8::7]:51234" }
 	if got := protectionAnswer(t, remoteRequest(remote, "GET", sitePath(site, "protection"), nil, cookie, "", six)); got.YourAddress != "" {

@@ -82,6 +82,13 @@
 //     migrated site's root .htaccess (moved.go) follow the https rules in
 //     the rewrite block and are errorPage blocks. A suspended site renders
 //     none of them.
+//   - The web application firewall (waf.go), while Server.WAF is set: a
+//     "module mod_security" block in conf/sifruno.conf with the engine's
+//     mode and the installer's WAFConfigFile, and in the vhconf.conf of a
+//     site that is not suspended, after the cache module, a module block of
+//     its own when its WAF is off ("modsecurity off") or it leaves rules out
+//     (one SecRuleRemoveById line, WAFWordPressRule first for a WordPress
+//     website). Without Server.WAF nothing of it is rendered.
 //
 // # Certificates
 //

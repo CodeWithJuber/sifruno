@@ -420,6 +420,8 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
+  // A security check's id, such as signin_blocking, in words.
+  if (e.ids.check) out.push({ kind: "named", label: "Check", value: e.ids.check.replaceAll("_", " ") });
   for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain"]) {
     const value = e.ids[key];
     if (!value) continue;

@@ -92,7 +92,7 @@ func TestMailQueueIsForAdminsOnly(t *testing.T) {
 			}
 		}
 		for name, token := range tokens {
-			if w := tokenRequest(rig.handler, c.method, mailQueuePath+c.path, token); w.Code != 403 && w.Code != 401 {
+			if w := tokenRequest(rig.handler, c.method, mailQueuePath+c.path, token); w.Code != 403 {
 				t.Errorf("token %s %v: %d %s", name, c, w.Code, w.Body)
 			}
 		}

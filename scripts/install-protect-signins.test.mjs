@@ -5,7 +5,9 @@
 // the programs it runs replaced by shell functions that log their
 // arguments. Nothing is installed or started; it runs as any user.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { cleanBash } from "./clean-bash.mjs";
@@ -13,12 +15,29 @@ import { cleanBash } from "./clean-bash.mjs";
 const installer = fileURLToPath(new URL("./install/install.sh", import.meta.url));
 const updater = readFileSync(fileURLToPath(new URL("./install/sifruno-update", import.meta.url)), "utf8");
 
-function sh(script, args = []) {
+function sh(script, args = [], path = installer) {
   const result = cleanBash(["-c", `source "$INSTALLER"\n${script}`, "install-protect", ...args], {
     encoding: "utf8",
-    env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer },
+    env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: path },
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+// step_firewall first checks that firewalld's client is an executable file
+// at its fixed path, which a machine running these tests need not have. This
+// copy of the installer names an executable stand-in in a temporary folder
+// instead, and a shell function of that name hands the call to the
+// /usr/bin/firewall-cmd stand-in below.
+const firewallDir = mkdtempSync(join(tmpdir(), "install-protect-"));
+const firewallCmd = join(firewallDir, "firewall-cmd");
+writeFileSync(firewallCmd, "#!/bin/sh\nexit 97\n");
+chmodSync(firewallCmd, 0o755);
+const firewallInstaller = join(firewallDir, "install.sh");
+const installerText = readFileSync(installer, "utf8");
+assert.ok(installerText.includes("readonly FIREWALL_CMD=/usr/bin/firewall-cmd\n"));
+writeFileSync(firewallInstaller, installerText.replace("readonly FIREWALL_CMD=/usr/bin/firewall-cmd\n", `readonly FIREWALL_CMD=${firewallCmd}\n`));
+function shFirewall(script) {
+  return sh(`${firewallCmd}() { /usr/bin/firewall-cmd "$@"; }\n${script}`, [], firewallInstaller);
 }
 
 // Stand-ins, which log their calls on stderr (the installer sends the
@@ -137,17 +156,17 @@ test("a firewalld that will not stop again is not reported as stopped", () => {
 // step_firewall reloads, a running fail2ban restarts, which blocks again
 // what its database holds.
 test("a firewalld reload is followed by a restart of a running fail2ban", () => {
-  const out = sh(`${stubs}\nRUNNING=yes OPEN="" F2B=yes; step_firewall`);
+  const out = shFirewall(`${stubs}\nRUNNING=yes OPEN="" F2B=yes; step_firewall`);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stderr, /CALL firewall-cmd --reload\n(.*\n)*CALL systemctl try-restart fail2ban.service/);
-  const off = sh(`${stubs}\nRUNNING=yes OPEN=""; step_firewall`);
+  const off = shFirewall(`${stubs}\nRUNNING=yes OPEN=""; step_firewall`);
   assert.equal(off.status, 0, off.stderr);
   assert.doesNotMatch(off.stderr, /try-restart/);
-  const fails = sh(`${stubs}\nRUNNING=yes OPEN="" F2B=fails; step_firewall`);
+  const fails = shFirewall(`${stubs}\nRUNNING=yes OPEN="" F2B=fails; step_firewall`);
   assert.equal(fails.status, 0, fails.stderr);
   assert.match(fails.stderr + fails.stdout, /fail2ban did not restart after firewalld reloaded/);
   // Nothing missing: no reload, no restart.
-  const none = sh(`${stubs}\nRUNNING=yes RELOADED=yes F2B=yes; step_firewall`);
+  const none = shFirewall(`${stubs}\nRUNNING=yes RELOADED=yes F2B=yes; step_firewall`);
   assert.doesNotMatch(none.stderr, /--reload|try-restart/);
 });
 

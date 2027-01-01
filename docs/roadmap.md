@@ -69,6 +69,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A DNS page for the server: its name servers, and every website's zone in one list | Built, not yet run on the dev VM |
 | An admin's own note of a website, which no customer or reseller is sent | Built, not yet run on the dev VM |
 | A plan says which tools its websites' customers can use | Built, not yet run on the dev VM |
+| A notice from the admin that every customer reads in its panel, with an end | Built, not yet run on the dev VM |
 
 ## Phase 3: tools for developers
 

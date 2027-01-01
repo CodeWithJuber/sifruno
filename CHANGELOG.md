@@ -35,6 +35,11 @@
   The list shows it under the name, its search finds it, and the CSV file has it.
   Every admin of the panel sees it; customers and resellers never do, not even
   with **View as customer**.
+- **A notice to every customer**, such as planned maintenance or a holiday. Write
+  it on Settings, under **Notice to customers**, and choose how long it stays: a
+  day, three days, a week, 30 days or until you take it down. Customers and
+  resellers read it at the top of their Home and of each website's Overview. It
+  is shown in the panel only; no email is sent.
 - **A plan says what its customers can use.** Untick Files and SFTP, Deploy from
   Git, Backups, more domains and redirects, DNS records, Email, Databases, Cron
   jobs or Logs in the plan's form, and its websites' customers no longer find them

@@ -82,7 +82,7 @@ Server
   Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
-  Settings    your business, the panel's address, alerts, what customers may change, terminals, AI help
+  Settings    your business, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -111,6 +111,7 @@ Account       at the foot
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
+| Tell every customer something, such as planned maintenance | Settings, **Notice to customers**. They read it in their own panels until the time you choose, or until you take it down |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |

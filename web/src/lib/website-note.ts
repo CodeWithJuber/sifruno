@@ -46,12 +46,13 @@ const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\
 const hidden = new RegExp("(?![\\t\\n])\\p{Cc}", "u");
 
 // What is wrong with a note, in the server's words; "" when it can be sent.
-export function noteProblem(raw: string): string {
-  if (loneSurrogate.test(raw)) return "The note is not valid text. Nothing changed.";
+// The notice to customers has the same rules (customer-notice.ts).
+export function noteProblem(raw: string, what = "The note"): string {
+  if (loneSurrogate.test(raw)) return `${what} is not valid text. Nothing changed.`;
   const note = cleanNote(raw);
-  if (hidden.test(note)) return "The note has a hidden control character. Write it again without it. Nothing changed.";
+  if (hidden.test(note)) return `${what} has a hidden control character. Write it again without it. Nothing changed.`;
   const n = letters(note);
-  if (n > noteLimit) return `The note is ${n} letters long; it can be at most ${noteLimit}. Shorten it. Nothing changed.`;
+  if (n > noteLimit) return `${what} is ${n} letters long; it can be at most ${noteLimit}. Shorten it. Nothing changed.`;
   return "";
 }
 

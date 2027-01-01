@@ -303,7 +303,9 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 authenticator code, signs in, sees only its site, and is
                 refused the other by address and by API; it is not offered
                 New website, Static sites, PHP, suspend, delete or a backup
-                now, which the admin is; it spoils a page of its website and
+                now, which the admin is; it reads the admin's notice to every
+                customer, which it cannot write, until the notice ends;
+                it spoils a page of its website and
                 restores it from a backup (a backup of the website as it is
                 is made first, and restoring that one puts the page
                 back), but not

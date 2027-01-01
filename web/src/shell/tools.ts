@@ -251,7 +251,7 @@ export function websiteToolGroups(input: ToolListInput): ToolTileGroup[] {
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "customer-notice" | "alerts" | "ai-help" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -268,6 +268,7 @@ export interface SettingsSection {
 
 export const settingsSections: readonly SettingsSection[] = [
   { id: "your-business", label: "Your business", heading: "your-business-heading", keywords: "host name support email phone contact page help what customers see" },
+  { id: "customer-notice", label: "Notice to customers", heading: "customer-notice-heading", keywords: "message all customers announcement maintenance holiday banner email all users tell everyone", needs: "POST /api/v1/customer-notice" },
   { id: "alerts", label: "Alerts", heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
   { id: "ai-help", label: "AI help", heading: "ai-help-heading", keywords: "ai help explain error log claude anthropic model", needs: "GET /api/v1/ai-help" },
   { id: "customers-php", label: "What customers may change", heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },

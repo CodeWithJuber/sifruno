@@ -34,6 +34,7 @@ import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { noteSaved } from "@/lib/website-note";
 import { useShell } from "@/shell/context";
+import { CustomerNotice } from "@/shell/CustomerNotice";
 import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
 import { LoadingState } from "@/shell/views";
@@ -379,6 +380,7 @@ export function WebsiteOverviewTab() {
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   return <TabBody testId="website-overview">
     <h2 className="sr-only">Overview</h2>
+    <CustomerNotice />
     {attention.length > 0 && <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-attention`} data-testid="site-health">
       <h3 id={`${ids}-attention`}>{attention.length === 1 ? "1 thing needs a look" : `${attention.length} things need a look`}</h3>
       <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">

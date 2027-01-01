@@ -19,6 +19,7 @@ import { AIHelpSettings } from "@/shell/AIHelp";
 import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
+import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
@@ -195,6 +196,7 @@ export function SettingsView() {
     <SettingsNav sections={sections} current={current} />
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
+      <CustomerNoticeSettings />
       <AlertsSettings />
       <AIHelpSettings />
       <CustomersPhp />

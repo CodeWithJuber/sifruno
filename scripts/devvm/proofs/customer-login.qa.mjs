@@ -276,6 +276,48 @@ try {
   for (const [name, n] of Object.entries(offered)) check(`the customer is not offered ${name}`, n === 0, String(n));
   await cust.screenshot({ path: join(outDir, "1440-customer-backups.png"), fullPage: true });
 
+  console.log("## The admin's notice to every customer");
+  {
+    const notice = "/api/v1/customer-notice";
+    const text = "We move to faster disks on Saturday night.\nYour website stays online.";
+    const overview = async () => { await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}`); await shows(cust, "website-tools"); };
+    const readBy = async (page) => JSON.parse((await call(page, "GET", notice)).text);
+    await overview();
+    check("without a notice the customer's Overview has none", (await cust.getByTestId("customer-notice").count()) === 0 && (await readBy(cust)).text === "");
+    await admin.goto(origin + "/settings#customer-notice");
+    await shows(admin, "customer-notice-state");
+    check("Settings says there is none", (await admin.getByTestId("customer-notice-state").innerText()) === "There is none now.");
+    await admin.getByTestId("customer-notice-change").click();
+    await admin.getByTestId("customer-notice-field").fill(text);
+    await admin.getByTestId("customer-notice-save").click();
+    await admin.getByTestId("customer-notice-preview").waitFor({ timeout: 60_000 });
+    const kept = await readBy(admin);
+    const days = (Date.parse(kept.until) - Date.parse(kept.changed_at)) / 86_400_000;
+    check("the admin writes one that stays three days", kept.text === text && kept.shown === true && kept.changed_by === "admin" && Math.abs(days - 3) < 0.1, JSON.stringify(kept));
+    await admin.screenshot({ path: join(outDir, "1440-admin-notice.png"), fullPage: true });
+    await overview();
+    await cust.getByTestId("customer-notice").waitFor({ timeout: 60_000 });
+    check("the customer reads it on its website's Overview, with its lines", (await cust.getByTestId("customer-notice-text").innerText()).replace(/\n+/g, "\n") === text);
+    await cust.screenshot({ path: join(outDir, "1440-customer-notice.png"), fullPage: true });
+    const seen = await readBy(cust);
+    check("the customer is not told who wrote it", seen.text === text && !("changed_by" in seen) && seen.revision === 0, JSON.stringify(seen));
+    const tried = await call(cust, "POST", notice, { text: "Mine", until: "", expected_revision: kept.revision });
+    check("the customer cannot write one", tried.status === 403 && (await readBy(admin)).text === text, `HTTP ${tried.status}`);
+    // Its end passes by the server's own clock.
+    const until = new Date(Date.parse(kept.changed_at) + 1000 * Math.ceil((Date.now() - Date.parse(kept.changed_at)) / 1000) + 30_000).toISOString().replace(/\.\d+Z$/, "Z");
+    const short = await call(admin, "POST", notice, { text, until, expected_revision: kept.revision });
+    check("the admin gives it an end 30 seconds from now", short.status === 200, `HTTP ${short.status} ${short.text.slice(0, 300)}`);
+    for (let tries = 0; tries < 40 && (await readBy(cust)).text !== ""; tries++) await sleep(3000);
+    await overview();
+    check("after its end the customer no longer sees it, and the admin still does", (await readBy(cust)).text === "" && (await cust.getByTestId("customer-notice").count()) === 0 && (await readBy(admin)).text === text);
+    await admin.goto(origin + "/settings#customer-notice");
+    await shows(admin, "customer-notice-state");
+    check("Settings says it has ended", (await admin.getByTestId("customer-notice-state").innerText()).startsWith("It ended on "));
+    await admin.getByTestId("customer-notice-remove").click();
+    await admin.getByTestId("customer-notice-state").filter({ hasText: "There is none now." }).waitFor({ timeout: 60_000 });
+    check("the admin removes it", (await readBy(admin)).text === "");
+  }
+
   if (guestCommand) {
     console.log("## Customer: restores its own website from a backup");
     const storage = JSON.parse((await call(admin, "GET", "/api/v1/websites/backup-storage")).text);

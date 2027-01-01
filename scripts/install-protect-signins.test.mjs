@@ -1,0 +1,94 @@
+// install.sh's --protect-signins: firewalld and fail2ban, the SSH ports
+// opened before firewalld starts, and the broker's --protect-signins. Each
+// case runs bash on the installer's own functions
+// (SIFRUNO_INSTALL_FUNCTIONS_ONLY=1, so main does not run by itself), with
+// the programs it runs replaced by shell functions that log their
+// arguments. Nothing is installed or started; it runs as any user.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { cleanBash } from "./clean-bash.mjs";
+
+const installer = fileURLToPath(new URL("./install/install.sh", import.meta.url));
+const updater = readFileSync(fileURLToPath(new URL("./install/sifruno-update", import.meta.url)), "utf8");
+
+function sh(script, args = []) {
+  const result = cleanBash(["-c", `source "$INSTALLER"\n${script}`, "install-protect", ...args], {
+    encoding: "utf8",
+    env: { SIFRUNO_INSTALL_FUNCTIONS_ONLY: "1", INSTALLER: installer },
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+// Stand-ins, which log their calls on stderr (the installer sends the
+// programs' output to /dev/null): rpm finds nothing installed, sshd -T
+// prints the ports in $SSHD_PORTS, firewalld's clients log and answer.
+const stubs = `
+log_call() { echo "CALL $*" >&2; }
+rpm() { return 1; }
+dnf() { log_call dnf "$@"; }
+/usr/sbin/sshd() { [ -n "$SSHD_PORTS" ] || return 1; for p in $SSHD_PORTS; do echo "port $p"; done; echo "permitrootlogin no"; }
+/usr/bin/firewall-offline-cmd() { case "$1" in --get-default-zone) echo public ;; *) log_call offline "$@" ;; esac; }
+/usr/bin/firewall-cmd() { local last="\${*: -1}"; case "$*" in --get-default-zone) echo public ;; *--query-*) case " $OPEN " in *" \${last##*=} "*) return 0 ;; *) return 1 ;; esac ;; *) log_call firewall-cmd "$@" ;; esac; }
+systemctl() { case "$*" in "is-active --quiet firewalld") [ "$RUNNING" = yes ] ;; *) log_call systemctl "$@" ;; esac; }
+`;
+
+test("--protect-signins is refused with --no-firewall, and is off by default", () => {
+  assert.equal(sh('parse_args "$@"; echo "$PROTECT_SIGNINS"').stdout, "no\n");
+  assert.equal(sh('parse_args "$@"; echo "$PROTECT_SIGNINS"', ["--protect-signins"]).stdout, "yes\n");
+  const both = sh('parse_args "$@"', ["--protect-signins", "--no-firewall"]);
+  assert.equal(both.status, 1);
+  assert.match(both.stderr, /--protect-signins and --no-firewall were both given\.\n  Why: .*firewalld.*\n  What to do: Leave out one of them/);
+});
+
+test("the broker gets --protect-signins only when it was given, and an update never passes it", () => {
+  const unit = (args) => sh('parse_args "$@"; broker_unit 990 nobody | grep ^ExecStart=', args).stdout;
+  assert.match(unit(["--protect-signins"]), / --protect-signins\n$/);
+  assert.doesNotMatch(unit([]), /protect-signins/);
+  assert.doesNotMatch(sh('parse_args "$@"; install_options_text', ["--protect-signins"]).stdout, /protect/);
+  assert.doesNotMatch(updater, /protect/, "sifruno-update has no way to pass it");
+});
+
+test("the SSH ports come from sshd -T, and none refuses the option", () => {
+  assert.equal(sh(`${stubs}\nSSHD_PORTS="2222 22 2222" ssh_ports`).stdout, "22\n2222\n");
+  const none = sh(`${stubs}\nid() { echo 0; }\nSSHD_PORTS="" PROTECT_SIGNINS=yes preflight_protect_signins; echo "refusals=$REFUSALS"`);
+  assert.match(none.stderr, /REFUSED: --protect-signins: the installer could not read which ports SSH listens on\./);
+  assert.match(none.stdout, /refusals=1/);
+  const ok = sh(`${stubs}\nid() { echo 0; }\nSSHD_PORTS="22 2222" PROTECT_SIGNINS=yes preflight_protect_signins; echo "refusals=$REFUSALS"`);
+  assert.match(ok.stdout, /SSH on TCP 22 and 2222/);
+  assert.match(ok.stdout, /refusals=0/);
+});
+
+test("with firewalld off, every port and SSH's are opened before firewalld starts", () => {
+  const out = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no OPEN="2222/tcp" PANEL_HOST=panel.example.com; step_protect_signins; printf '%s\\n' "\${CHANGES[@]}"`);
+  assert.equal(out.status, 0, out.stderr);
+  const calls = out.stderr.split("\n").filter((line) => line.startsWith("CALL "));
+  assert.deepEqual(calls, [
+    "CALL dnf -y -q install firewalld fail2ban-server fail2ban-firewalld",
+    "CALL offline --zone=public --add-service=http",
+    "CALL offline --zone=public --add-service=https",
+    "CALL offline --zone=public --add-port=8443/tcp",
+    "CALL offline --zone=public --add-port=2222/tcp",
+    "CALL systemctl enable --now firewalld.service",
+  ]);
+  assert.match(out.stdout, /firewalld: http, https and 8443\/tcp and SSH's TCP 2222 opened in zone public, then firewalld enabled and started/);
+});
+
+test("a firewalld that starts without letting SSH in is stopped again", () => {
+  const out = sh(`${stubs}\nSSHD_PORTS=2222 RUNNING=no OPEN=""; step_protect_signins`);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /CALL systemctl disable --now firewalld.service/);
+  assert.match(out.stderr, /firewalld started without letting SSH in on port 2222, so the installer stopped it again\./);
+});
+
+test("with firewalld on, only SSH's missing ports are added, saved and running", () => {
+  const out = sh(`${stubs}\nSSHD_PORTS="22 2222" RUNNING=yes OPEN="22/tcp"; step_protect_signins`);
+  assert.equal(out.status, 0, out.stderr);
+  const calls = out.stderr.split("\n").filter((line) => line.startsWith("CALL "));
+  assert.deepEqual(calls, [
+    "CALL dnf -y -q install firewalld fail2ban-server fail2ban-firewalld",
+    "CALL firewall-cmd --permanent --zone=public --add-port=2222/tcp",
+    "CALL firewall-cmd --zone=public --add-port=2222/tcp",
+  ]);
+});

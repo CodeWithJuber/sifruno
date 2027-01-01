@@ -2,13 +2,13 @@
 # Sifruno's installer for a fresh AlmaLinux 9 server (x86_64). Run it as root
 # from the extracted release, where it sits next to bin/, ui/ and SHA256SUMS:
 #
-#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--dns] [--no-start] [--no-firewall] [--dry-run]
+#   ./install.sh [--panel-host NAME] [--acme-email ADDR] [--dns] [--no-start] [--no-firewall] [--protect-signins] [--dry-run]
 #
 # It checks the server first and changes nothing when a check fails. Running
 # it again keeps a recovery copy of the installed release. It never changes the
 # SELinux mode. When firewalld runs, it opens the web ports in it
-# (--no-firewall leaves firewalld alone); it never installs or starts a
-# firewall. The dev VM's provisioning (scripts/devvm/provision.sh) runs this
+# (--no-firewall leaves firewalld alone); it installs and starts a firewall
+# only with --protect-signins, which also turns sign-in blocking on. The dev VM's provisioning (scripts/devvm/provision.sh) runs this
 # same file.
 set -euo pipefail
 umask 022
@@ -164,6 +164,13 @@ readonly PANEL_RUN=/run/sifruno-panel
 # firewalld's own client, run by this path with fixed arguments, and only
 # while firewalld runs.
 readonly FIREWALL_CMD=/usr/bin/firewall-cmd
+# With --protect-signins: firewalld and fail2ban (EPEL's fail2ban-server and
+# its firewalld action, without the fail2ban package, which pulls in
+# sendmail), firewalld's offline client to open ports before it starts, and
+# sshd to read the ports SSH listens on.
+readonly FIREWALL_OFFLINE_CMD=/usr/bin/firewall-offline-cmd
+readonly SSHD_BIN=/usr/sbin/sshd
+readonly PROTECT_PACKAGES=(firewalld fail2ban-server fail2ban-firewalld)
 # With --dns: PowerDNS Authoritative 5.1 from PowerDNS's own repository
 # (EL9 has no PowerDNS of its own), its zones in LMDB, and its HTTP API on
 # loopback only. The API key goes to root's 0600 file for the broker, and
@@ -241,6 +248,7 @@ OLS_ADMIN_BACKUP=""
 MARIADB_BACKUP=""
 MARIADB_CHANGE=unchanged
 FIREWALL=yes
+PROTECT_SIGNINS=no
 DNS=no
 DNS_NS1=""
 DNS_NS2=""
@@ -263,7 +271,7 @@ FIREWALL_CHANGE=unchanged
 
 usage() {
   cat <<'USAGE'
-usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--containers] [--no-start] [--no-firewall] [--dry-run]
+usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--dns [--dns-ns1 NAME --dns-ns2 NAME [--dns-second ADDR]]] [--email --mail-host NAME] [--containers] [--no-start] [--no-firewall] [--protect-signins] [--dry-run]
   --panel-host NAME   also serve the panel over HTTPS on 0.0.0.0:8443 for this
                       host name or IP (several: comma-separated), and
                       phpMyAdmin on 0.0.0.0:8444. Without it the panel
@@ -315,6 +323,13 @@ usage: install.sh [--panel-host NAME] [--acme-email ADDR] [--public-ip ADDR] [--
                       runs, the installer opens http and https (TCP 80 and
                       443) in its default zone, and with --panel-host the
                       panel's port 8443, for good, then reloads firewalld.
+  --protect-signins   block an address for an hour after 5 failed sign-ins to
+                      SSH or the panel within 10 minutes. Installs firewalld
+                      and fail2ban, opens the ports above and the ports SSH
+                      listens on, starts firewalld if it does not run, and
+                      the Panel helper turns sign-in blocking on at its
+                      first start. Not with --no-firewall. It is not
+                      recorded for updates: an update never turns it on.
   --dry-run           check the server and print the plan; change nothing.
 USAGE
 }
@@ -369,6 +384,7 @@ parse_args() {
         ;;
       --no-start) START=no; shift ;;
       --no-firewall) FIREWALL=no; shift ;;
+      --protect-signins) PROTECT_SIGNINS=yes; shift ;;
       --dns) DNS=yes; shift ;;
       --dns-ns1 | --dns-ns2)
         [ $# -ge 2 ] || { usage >&2; exit 2; }
@@ -403,6 +419,11 @@ parse_args() {
       *) usage >&2; exit 2 ;;
     esac
   done
+  if [ "$PROTECT_SIGNINS" = yes ] && [ "$FIREWALL" = no ]; then
+    die "--protect-signins and --no-firewall were both given." \
+      "Sign-in blocking works through firewalld, which --no-firewall tells the installer to leave alone." \
+      "Leave out one of them: --protect-signins to install and start firewalld and block repeated failed sign-ins, or --no-firewall to keep your own firewall."
+  fi
   # Both values go into a unit file, so they admit only the characters a
   # host name, an IP address or an email address needs.
   if [ -n "$PANEL_HOST" ] && ! [[ "$PANEL_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?(,[A-Za-z0-9]([A-Za-z0-9.:-]*[A-Za-z0-9])?)*$ ]]; then
@@ -916,6 +937,7 @@ preflight() {
   preflight_dns
   preflight_containers
   preflight_email
+  preflight_protect_signins
   preflight_firewall
   preflight_panel_host
   preflight_public_ip
@@ -953,6 +975,35 @@ preflight_firewall() {
     FIREWALL_STATE=off
     echo "firewalld does not run; the installer opens no ports and does not start it"
   fi
+}
+
+# ssh_ports prints the TCP ports sshd listens on, one a line, as sshd
+# itself reads its config and the files it includes (sshd -T), and fails
+# when it names none: opening the firewall without them could lock the
+# admin out.
+ssh_ports() {
+  local ports
+  ports="$("$SSHD_BIN" -T 2>/dev/null | awk '$1 == "port" && $2 ~ /^[0-9]+$/ && $2 >= 1 && $2 <= 65535 { print $2 }' | sort -un)" || return 1
+  [ -n "$ports" ] || return 1
+  printf '%s\n' "$ports"
+}
+
+# Says what --protect-signins will do, and refuses when the SSH ports
+# cannot be read; changes nothing.
+preflight_protect_signins() {
+  local ports
+  [ "$PROTECT_SIGNINS" = yes ] || return 0
+  if [ "$(id -u)" -ne 0 ]; then
+    echo "sign-in blocking (--protect-signins): not checked without root: the ports SSH listens on"
+    return 0
+  fi
+  if ! ports="$(ssh_ports)"; then
+    refuse "--protect-signins: the installer could not read which ports SSH listens on." \
+      "It runs $SSHD_BIN -T to read them, and it opens them before it starts firewalld, so that you keep your way in." \
+      "Run $SSHD_BIN -t and put right what it reports, then run this again; or leave out --protect-signins."
+    return 0
+  fi
+  echo "sign-in blocking (--protect-signins): installs ${PROTECT_PACKAGES[*]}; opens $(firewall_words) and SSH on TCP $(printf '%s\n' "$ports" | join_words); starts firewalld if it does not run; the Panel helper turns blocking on at its first start"
 }
 
 # preflight_containers refuses a kernel set to give nobody a user namespace,
@@ -4046,6 +4097,9 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
     panel="$panel --dns-second $DNS_SECOND --dns-second-name $DNS_NS2"
   fi
   [ "$CONTAINERS" = no ] || panel="$panel --containers"
+  # Sign-in blocking turns on at the broker's first start with it, once:
+  # the broker keeps the choice, and a later run without it changes nothing.
+  [ "$PROTECT_SIGNINS" = no ] || panel="$panel --protect-signins"
   cat <<UNIT
 # Written by the Sifruno installer (install.sh); a new run rewrites it.
 [Unit]
@@ -4348,6 +4402,67 @@ step_firewall() {
   services="$("$FIREWALL_CMD" --zone="$zone" --list-services)" || services="(not listed)"
   ports="$("$FIREWALL_CMD" --zone="$zone" --list-ports)" || ports="(not listed)"
   echo "firewalld zone $zone admits: services ${services:-none}; ports ${ports:-none}"
+}
+
+# With --protect-signins, before the broker starts: installs firewalld and
+# fail2ban, and when firewalld does not run, opens the ports the server
+# needs (firewall_wanted) and the ports SSH listens on in its default zone
+# with the offline client, then starts it, and checks it lets SSH in; when
+# it does not, firewalld is stopped again and the install stops. When
+# firewalld runs already, the SSH ports are added to its saved and running
+# rules. fail2ban is started by the broker when it turns blocking on.
+step_protect_signins() {
+  local package ports port zone kind name missing=() added=()
+  for package in "${PROTECT_PACKAGES[@]}"; do
+    rpm -q "$package" >/dev/null 2>&1 || missing+=("$package")
+  done
+  if [ "${#missing[@]}" -gt 0 ]; then
+    dnf -y -q install "${missing[@]}"
+    changed "packages installed: ${missing[*]}"
+  fi
+  ports="$(ssh_ports)" || die "The installer could not read which ports SSH listens on." \
+    "It opens them in firewalld before it starts it, so that you keep your way in; $SSHD_BIN -T named none." \
+    "Run $SSHD_BIN -t and put right what it reports, then run this again; or run it without --protect-signins."
+  if systemctl is-active --quiet firewalld; then
+    zone="$("$FIREWALL_CMD" --get-default-zone)" || die "firewalld did not name its default zone." \
+      "The installer opens SSH's ports in that zone." \
+      "Check firewall-cmd --state and firewall-cmd --get-default-zone, then run this again."
+    while read -r port; do
+      if ! "$FIREWALL_CMD" --permanent --zone="$zone" --query-port="$port/tcp" >/dev/null; then
+        { "$FIREWALL_CMD" --permanent --zone="$zone" --add-port="$port/tcp" >/dev/null &&
+          "$FIREWALL_CMD" --zone="$zone" --add-port="$port/tcp" >/dev/null; } ||
+          die "firewalld did not open SSH's port $port/tcp in zone $zone." \
+            "The installer adds it with firewall-cmd --permanent --zone=$zone --add-port=$port/tcp, which failed (its message is above)." \
+            "Put right what firewall-cmd reports, then run this again."
+        added+=("$port/tcp")
+      fi
+    done <<< "$ports"
+    [ "${#added[@]}" -eq 0 ] || changed "firewalld: SSH's $(printf '%s\n' "${added[@]}" | join_words) opened in zone $zone"
+    echo "firewalld runs and lets SSH in on TCP $(printf '%s\n' "$ports" | join_words)"
+    return 0
+  fi
+  if ! zone="$("$FIREWALL_OFFLINE_CMD" --get-default-zone)" || ! [[ "$zone" =~ ^[A-Za-z0-9_-]+$ ]]; then
+    die "firewalld's offline client did not name the default zone." \
+      "The installer opens the ports in that zone before it starts firewalld." \
+      "Check $FIREWALL_OFFLINE_CMD --get-default-zone, then run this again; or run it without --protect-signins."
+  fi
+  while read -r kind name; do
+    "$FIREWALL_OFFLINE_CMD" --zone="$zone" "--add-$kind=$name" >/dev/null ||
+      die "firewalld's offline client did not open $name in zone $zone." \
+        "The installer opens each port the server needs before it starts firewalld; this one failed (its message is above). firewalld was not started." \
+        "Put right what firewall-offline-cmd reports, then run this again; or run it without --protect-signins."
+  done < <(firewall_wanted; while read -r port; do printf 'port %s/tcp\n' "$port"; done <<< "$ports")
+  systemctl enable --now firewalld.service
+  while read -r port; do
+    if ! "$FIREWALL_CMD" --zone="$zone" --query-port="$port/tcp" >/dev/null && ! { [ "$port" = 22 ] && "$FIREWALL_CMD" --zone="$zone" --query-service=ssh >/dev/null; }; then
+      systemctl disable --now firewalld.service || true
+      die "firewalld started without letting SSH in on port $port, so the installer stopped it again." \
+        "The port was opened in zone $zone before the start, yet the running rules leave it out, and keeping firewalld on could lock you out." \
+        "Check firewall-cmd --zone=$zone --list-all and firewall-cmd --get-active-zones, then run this again; or run it without --protect-signins."
+    fi
+  done <<< "$ports"
+  FIREWALL_CHANGE=opened
+  changed "firewalld: $(firewall_words) and SSH's TCP $(printf '%s\n' "$ports" | join_words) opened in zone $zone, then firewalld enabled and started"
 }
 
 # ------------------------------------------------------------------ summary
@@ -4854,6 +4969,9 @@ main() {
   step "Write $BROKER_UNIT and $PANEL_UNIT in $UNIT_DIR, and this run's options in $INSTALL_OPTIONS for updates from the panel" step_units
   # Before the units start: the panel asks Let's Encrypt for its
   # certificate over port 80 soon after it starts.
+  if [ "$PROTECT_SIGNINS" = yes ]; then
+    step "Install firewalld and fail2ban, open $(firewall_words) and the ports SSH listens on, and start firewalld if it does not run (--protect-signins)" step_protect_signins
+  fi
   if [ "$FIREWALL" = yes ]; then
     step "When firewalld runs, open $(firewall_words) in its default zone (--permanent, then a reload); otherwise change nothing" step_firewall
   elif [ "$DRY_RUN" = yes ]; then

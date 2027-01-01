@@ -13,6 +13,8 @@ import { AuthError, beginPasskeyLogin, beginSetup, finishPasskeyLogin, finishSet
 import type { AuthSession, PasskeyStatus, SetupSecret } from "@/lib/auth-api";
 import { credentialJSON, passkeyBrowserProblem, passkeySupport, requestOptions, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
+import { useLanguage } from "@/hooks/use-language";
+import { t } from "@/lib/i18n";
 
 // Shown in place of a private page until someone is signed in. With no admin
 // yet it walks through first-run setup: the server's access key proves the
@@ -34,7 +36,7 @@ interface Failure { why: string; code: string; technical: string }
 
 function failure(e: unknown): Failure {
   if (e instanceof AuthError) return { why: e.message, code: e.code, technical: `HTTP ${e.status || "none"}${e.code ? ` (${e.code})` : ""}` };
-  return { why: "Something unexpected went wrong in the panel.", code: "", technical: e instanceof Error ? e.name : "unknown error" };
+  return { why: t("Something unexpected went wrong in the panel."), code: "", technical: e instanceof Error ? e.name : "unknown error" };
 }
 
 // A refusal that is about the whole form (too many tries, no connection, a
@@ -44,8 +46,8 @@ function Problem({ error, what, next }: { error?: Failure; what: string; next: s
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error) box.current?.focus(); }, [error]);
   if (!error) return null;
-  const step = error.code === "rate_limited" ? "Wait a minute, then try again."
-    : error.code === "connection_failed" ? "Check that this computer is online, then try again." : next;
+  const step = error.code === "rate_limited" ? t("Wait a minute, then try again.")
+    : error.code === "connection_failed" ? t("Check that this computer is online, then try again.") : next;
   return <div ref={box} tabIndex={-1} className="outline-none"><ProblemAlert problem={{ what, why: error.why, next: step, technical: error.technical, status: 0 }} testId="auth-problem" /></div>;
 }
 
@@ -167,9 +169,9 @@ function CopyText({ text, label, testId, primary = false, children }: { text: st
     try { await navigator.clipboard.writeText(text); setState("copied"); } catch { setState("failed"); }
   };
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <Button type="button" variant={primary ? "default" : "outline"} size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? "Copied" : label}</Button>
+    <Button type="button" variant={primary ? "default" : "outline"} size="sm" onClick={() => void copy()} data-testid={testId}>{state === "copied" ? t("Copied") : label}</Button>
     {children}
-    <span aria-live="polite" className="text-xs text-muted-foreground">{state === "failed" ? "Copying did not work here. Select the text and copy it." : ""}</span>
+    <span aria-live="polite" className="text-xs text-muted-foreground">{state === "failed" ? t("Copying did not work here. Select the text and copy it.") : ""}</span>
   </span>;
 }
 
@@ -180,27 +182,27 @@ function Command({ text }: { text: string }) {
 function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit: string; onSession: (s: AuthSession) => void }) {
   const [key, setKey] = useState("");
   const { busy, error, run } = useSubmit();
-  const checks = useChecks({ key: "access-key" }, () => !key.trim() ? "Paste the access key." : key.trim().length !== 43 ? "The key has 43 characters. Paste all of it." : "");
+  const checks = useChecks({ key: "access-key" }, () => !key.trim() ? t("Paste the access key.") : key.trim().length !== 43 ? t("The key has 43 characters. Paste all of it.") : "");
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy || !checks.passes()) return;
     void run(async () => { const s = await signInWithKey(key.trim()); setKey(""); onSession(s); },
-      (f) => formWide(f.code) ? false : (checks.refuse("key", `${f.why} Show it again and paste all of it.`), true));
+      (f) => formWide(f.code) ? false : (checks.refuse("key", `${f.why} ${t("Show it again and paste all of it.")}`), true));
   };
   const command = `sudo cat ${keyPath}`;
   return <form onSubmit={submit} noValidate data-testid="key-sign-in">
     {intro}
     <FieldGroup>
-      <Field data-invalid={checks.errors.key ? true : undefined}><FieldLabel htmlFor="access-key">Access key</FieldLabel>
-        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">Run this on the server, then paste what it prints. Keep it to yourself.
+      <Field data-invalid={checks.errors.key ? true : undefined}><FieldLabel htmlFor="access-key">{t("Access key")}</FieldLabel>
+        <FieldDescription id="access-key-hint" className="flex flex-col gap-2">{t("Run this on the server, then paste what it prints. Keep it to yourself.")}
           <Command text={command} />
-          <CopyText text={command} label="Copy command" />
+          <CopyText text={command} label={t("Copy command")} />
         </FieldDescription>
         <Input {...checks.bind("key", "access-key-hint")} name="access-key" type="password" autoComplete="off" spellCheck={false} translate="no" value={key} onChange={(e) => { setKey(e.target.value); checks.edited("key"); }} />
         <FieldProblem id="access-key" message={checks.errors.key} />
       </Field>
-      <Problem error={error} what="The access key was not accepted" next="Run the command again, then copy and paste all of the key." />
-      <Button type="submit" disabled={busy}><Busy busy={busy} label="Checking…">{label}</Busy></Button>
+      <Problem error={error} what={t("The access key was not accepted")} next={t("Run the command again, then copy and paste all of the key.")} />
+      <Button type="submit" disabled={busy}><Busy busy={busy} label={t("Checking…")}>{label}</Busy></Button>
     </FieldGroup>
   </form>;
 }
@@ -248,7 +250,7 @@ function usePasskeySignIn(onSession: (s: AuthSession) => void, remember: () => b
     let begun;
     try { begun = await beginPasskeyLogin(); }
     catch (e) {
-      if (!conditional) { setError(e instanceof AuthError ? e.message : "Passkey sign-in did not start. Sign in with your password and code."); setBusy(false); }
+      if (!conditional) { setError(e instanceof AuthError ? e.message : t("Passkey sign-in did not start. Sign in with your password and code.")); setBusy(false); }
       return;
     }
     if (controller.signal.aborted) return;
@@ -274,7 +276,7 @@ function usePasskeySignIn(onSession: (s: AuthSession) => void, remember: () => b
       done.current(await finishPasskeyLogin(begun.ceremony, answer, remember()));
     } catch (e) {
       if (e instanceof AuthError && e.code === "passkey_unknown") void signalUnknown(String(begun.options.rpId), String(answer.id));
-      setError(e instanceof AuthError ? e.message : "Passkey sign-in did not work. Sign in with your password and code.");
+      setError(e instanceof AuthError ? e.message : t("Passkey sign-in did not work. Sign in with your password and code."));
       setBusy(false);
       if (autofill.current) void ceremony(true);
     }
@@ -300,7 +302,7 @@ function usePasskeySignIn(onSession: (s: AuthSession) => void, remember: () => b
 // Where passkeys are off, one plain note says why and what to do.
 function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: PasskeySupport }) {
   if (!status || !support) return null;
-  const detail = !status.available ? status.detail : !support.supported ? "This browser cannot use passkeys. Sign in with your password and code, or use another browser." : "";
+  const detail = !status.available ? status.detail : !support.supported ? t("This browser cannot use passkeys. Sign in with your password and code, or use another browser.") : "";
   if (!detail) return null;
   const elsewhere = status.address && status.address !== location.origin ? status.address : "";
   return <div className="mt-4 flex flex-col gap-1 text-sm text-muted-foreground" data-testid="passkey-note">
@@ -310,6 +312,7 @@ function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: Pa
 }
 
 function SignIn({ onSession }: { onSession: Props["onSession"] }) {
+  useLanguage();
   const [useKey, setUseKey] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -322,9 +325,9 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
   const passkey = usePasskeySignIn((s) => onSession(s, false), () => rememberNow.current);
   // "phrase" is the password field: a key named after a credential reads as one to the secret scanner.
   const checks = useChecks({ username: "sign-in-username", phrase: "sign-in-password", code: "sign-in-code" }, (field) =>
-    field === "username" ? (username.trim() ? "" : "Enter your username.")
-    : field === "phrase" ? (password ? "" : "Enter your password.")
-    : /^\d{6}$/.test(code) ? "" : "Enter the 6 digits your authenticator app shows now.");
+    field === "username" ? (username.trim() ? "" : t("Enter your username."))
+    : field === "phrase" ? (password ? "" : t("Enter your password."))
+    : /^\d{6}$/.test(code) ? "" : t("Enter the 6 digits your authenticator app shows now."));
   // A dedicated sign-in page: with a mouse, focus opens the autofill with
   // the passkeys at once. A touch screen keeps its keyboard closed.
   const [pointer] = useState(() => window.matchMedia("(pointer: fine)").matches);
@@ -335,56 +338,56 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     void run(async () => { const s = await signInAdmin(username.trim(), password, code, remember); setPassword(""); setCode(""); onSession(s, false); });
   };
   if (useKey) return <section className={panel} aria-labelledby="sign-in-title">
-    <KeyForm submit="Sign in" onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" title="Sign in with the access key" />} />
-    <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>Back to username and password</Button>
+    <KeyForm submit={t("Sign in")} onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" title={t("Sign in with the access key")} />} />
+    <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>{t("Back to username and password")}</Button>
   </section>;
   return <section className={panel} aria-labelledby="sign-in-title" data-testid="admin-sign-in">
-    <Heading id="sign-in-title" title="Sign in" />
+    <Heading id="sign-in-title" title={t("Sign in")} />
     <form onSubmit={submit} noValidate>
       <FieldGroup>
         {/* "webauthn" lets the browser offer this panel's passkeys in the field's autofill. */}
-        <Field data-invalid={checks.errors.username ? true : undefined}><FieldLabel htmlFor="sign-in-username">Username</FieldLabel>
+        <Field data-invalid={checks.errors.username ? true : undefined}><FieldLabel htmlFor="sign-in-username">{t("Username")}</FieldLabel>
           <Input {...checks.bind("username")} name="username" autoComplete={passkey.autofill ? "username webauthn" : "username"} autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" enterKeyHint="next" value={username} onChange={(e) => { setUsername(e.target.value); checks.edited("username"); }}
             autoFocus={pointer} data-testid="sign-in-username" />
           <FieldProblem id="sign-in-username" message={checks.errors.username} /></Field>
         <Field data-invalid={checks.errors.phrase ? true : undefined}>
-          <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+          <FieldLabel htmlFor="sign-in-password">{t("Password")}</FieldLabel>
           <div className="flex gap-2">
             <Input {...checks.bind("phrase")} name="password" type={showPassword ? "text" : "password"} className="min-w-0 flex-1" autoComplete="current-password" enterKeyHint="next" value={password} onChange={(e) => { setPassword(e.target.value); checks.edited("phrase"); }} />
             <ShowSecret shown={showPassword} onToggle={setShowPassword} controls="sign-in-password" />
           </div>
           <FieldProblem id="sign-in-password" message={checks.errors.phrase} /></Field>
-        <Field data-invalid={checks.errors.code ? true : undefined}><FieldLabel htmlFor="sign-in-code">6-digit code</FieldLabel>
+        <Field data-invalid={checks.errors.code ? true : undefined}><FieldLabel htmlFor="sign-in-code">{t("6-digit code")}</FieldLabel>
           <Input {...checks.bind("code")} name="one-time-code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} translate="no" enterKeyHint="done" maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); checks.edited("code"); }} />
           <FieldProblem id="sign-in-code" message={checks.errors.code} /></Field>
         {/* The label is the switch's own hit target, so the whole row toggles it. */}
         <Field orientation="horizontal" className="gap-4">
           <FieldContent>
-            <FieldLabel htmlFor="sign-in-remember" className="cursor-pointer">Keep me signed in on this device</FieldLabel>
-            <FieldDescription id="sign-in-remember-hint" className="text-start">Up to 7 days. Leave it off on a shared computer.</FieldDescription>
+            <FieldLabel htmlFor="sign-in-remember" className="cursor-pointer">{t("Keep me signed in on this device")}</FieldLabel>
+            <FieldDescription id="sign-in-remember-hint" className="text-start">{t("Up to 7 days. Leave it off on a shared computer.")}</FieldDescription>
           </FieldContent>
           <Switch id="sign-in-remember" checked={remember} onCheckedChange={(on) => setRemember(on)} aria-describedby="sign-in-remember-hint" data-testid="sign-in-remember" />
         </Field>
         {/* Above the button, where the eye is. */}
-        <Problem error={error} what="You are not signed in" next="Check them, then enter the newest code from your app." />
-        <Button type="submit" disabled={busy || passkey.busy}><Busy busy={busy} label="Signing in…">Sign in</Busy></Button>
+        <Problem error={error} what={t("You are not signed in")} next={t("Check them, then enter the newest code from your app.")} />
+        <Button type="submit" disabled={busy || passkey.busy}><Busy busy={busy} label={t("Signing in…")}>{t("Sign in")}</Busy></Button>
       </FieldGroup>
     </form>
     {passkey.usable && <div className="mt-4 flex flex-col gap-3">
-      <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" /></div>
+      <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />{t("or")}<span className="h-px flex-1 bg-border" /></div>
       <Button type="button" variant="outline" disabled={busy || passkey.busy} onClick={passkey.signIn} data-testid="passkey-sign-in">
-        <Busy busy={passkey.busy} label="Waiting for your passkey…">Sign in with a passkey</Busy>
+        <Busy busy={passkey.busy} label={t("Waiting for your passkey…")}>{t("Sign in with a passkey")}</Busy>
       </Button>
     </div>}
     <PasskeyNote status={passkey.status} support={passkey.support} />
-    {!error && passkey.error && <div className="mt-4"><ProblemAlert problem={{ what: "Passkey sign-in did not work", why: passkey.error, next: "Try the passkey again, or sign in with your username, password and code.", technical: "", status: 0 }} testId="passkey-problem" /></div>}
+    {!error && passkey.error && <div className="mt-4"><ProblemAlert problem={{ what: t("Passkey sign-in did not work"), why: passkey.error, next: t("Try the passkey again, or sign in with your username, password and code."), technical: "", status: 0 }} testId="passkey-problem" /></div>}
     {/* The same words whoever is typing, so they say nothing about which
         usernames exist. An admin's way back is under Troubleshooting in
         docs/installation.md. */}
-    <Disclosure label="Lost your password or phone?" className="mt-4">
-      <p className="m-0 text-muted-foreground" data-testid="sign-in-lost">Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again with panelctl admin reset.</p>
+    <Disclosure label={t("Lost your password or phone?")} className="mt-4">
+      <p className="m-0 text-muted-foreground" data-testid="sign-in-lost">{t("Ask your host for a new setup link. If you run this server, its access key signs you in on the server itself, and the installation guide says how to set up the admin again with panelctl admin reset.")}</p>
     </Disclosure>
-    {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>Sign in with the server's access key instead</Button>}
+    {onThisServer() && <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(true)}>{t("Sign in with the server's access key instead")}</Button>}
   </section>;
 }
 

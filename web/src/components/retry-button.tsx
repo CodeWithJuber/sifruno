@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 // "Try again", everywhere in the panel: until there is an answer or an error
 // it shows a spinner, keeps the focus, and a second press starts nothing. It
@@ -15,7 +16,7 @@ export type Retry =
   | { onRetry: () => Promise<unknown>; retrying?: boolean }
   | { onRetry: () => unknown; retrying: boolean };
 
-export function RetryButton({ onRetry, retrying = false, children = "Try again", className, ...props }: Retry & { children?: ReactNode } & Omit<ComponentProps<typeof Button>, "onClick" | "disabled" | "focusableWhenDisabled" | "children">) {
+export function RetryButton({ onRetry, retrying = false, children = t("Try again"), className, ...props }: Retry & { children?: ReactNode } & Omit<ComponentProps<typeof Button>, "onClick" | "disabled" | "focusableWhenDisabled" | "children">) {
   const [pending, setPending] = useState(false);
   const busy = retrying || pending;
   const press = () => {

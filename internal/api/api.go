@@ -212,6 +212,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWizard(api, o)
 	registerMigrations(api, o)
 	registerWebsites(api, o)
+	registerWebsiteCopy(api, o)
 	registerWebsiteNote(api, o)
 	registerWebsiteSignIn(api, o)
 	registerWebsiteLogin(api, o)

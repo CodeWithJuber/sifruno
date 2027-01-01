@@ -33,6 +33,9 @@ type Input struct {
 	Plan       *Plan
 	Database   bool
 	DBPassword string
+	// Copy makes the website a test copy of another (copy.go): it then takes
+	// everything but the domain from that one.
+	Copy *Copy
 }
 
 // wantsDatabase reports whether the site gets a database: a WordPress site
@@ -82,6 +85,9 @@ var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sy
 // input with the title's outer spaces removed (the broker refuses them) and
 // the defaults for Kind and QuotaMiB filled in.
 func Validate(in Input) (Input, error) {
+	if in.Copy != nil {
+		return validateCopy(in)
+	}
 	if in.Kind == KindApp {
 		return validateApp(in)
 	}

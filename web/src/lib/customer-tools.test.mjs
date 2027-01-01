@@ -60,7 +60,7 @@ const input = (site, { can: may = can, admin = false, ...change } = {}) => {
 };
 const list = (site, change) => tools.websiteToolTiles(input(site, change));
 const toolIds = (tiles) => tiles.map((t) => t.tool.id);
-const admin = { admin: true, can: () => true };
+const admin = { admin: true, makes: true, can: () => true };
 
 test("a customer's running WordPress website: its tools, each with where it goes", () => {
   const base = `/websites/sites/${id(1)}`;
@@ -83,7 +83,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
 test("an admin has the host's own tools too, and not its own login among the website's", () => {
   const mine = toolIds(list(wordpress(1), admin));
   const customers = toolIds(list(wordpress(1)));
-  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["wordpress-updates", "php-version", "terminal", "plan", "limits", "note", "suspend"]);
+  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["wordpress-updates", "test-copy", "php-version", "terminal", "plan", "limits", "note", "suspend"]);
   assert.deepEqual(customers.filter((t) => !mine.includes(t)), ["account"]);
   // An app in a container is for a PHP website, updates of WordPress for WordPress.
   const php2 = toolIds(list(php(2), admin));
@@ -91,6 +91,9 @@ test("an admin has the host's own tools too, and not its own login among the web
   assert.ok(!mine.includes("container"));
   // The Overview draws the updates only for a website that runs.
   assert.ok(!toolIds(list(wordpress(3, { state: "suspended" }), admin)).includes("wordpress-updates"));
+  // A reseller that makes websites can make a test copy of a WordPress one that runs.
+  assert.deepEqual(toolIds(list(wordpress(1), { makes: true })).filter((t) => !customers.includes(t)), ["test-copy"]);
+  assert.deepEqual([php(2), wordpress(3, { state: "suspended" })].map((site) => toolIds(list(site, { makes: true })).includes("test-copy")), [false, false]);
 });
 
 test("the tools stand under their headings, and a heading with none is left out", () => {

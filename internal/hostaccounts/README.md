@@ -1735,6 +1735,82 @@ the broker does not.
   tenant's rights. The `.htaccess` rules are read again afterwards, as after
   the install, because plugins ship their own.
 
+## WordPress copy
+
+Two operations make a website's test copy. The panel makes the copy's account,
+website, database and database user first, exactly as for a new website; the
+broker then fills them. Neither operation makes an account.
+
+`CheckWordPressCopy` (`POST /v1/accounts/{id}/wordpress-copy/check`, input
+`expected_revision`) says whether a live site's WordPress can be copied: its
+version, what its files and database take, and the free space a copy needs. It
+changes nothing, and has eight minutes.
+
+`CopyWordPress` (`POST /v1/accounts/{id}/wordpress-copy`, input
+`expected_revision`, `source`, `source_revision`, `https`, `db_name`,
+`db_user`, `db_password`, `reason`) fills the account `{id}` from the account
+`source`. It runs the same check again, and has three hours. It runs on the
+request and ends when the caller goes away; the panel then removes the account.
+
+- The source is an account ID, never a path. The database is the one its
+  `wp-config.php` and its running WordPress both name, and only when it is one
+  of that account's own on this server. The target's database and user must
+  carry the target's username by the same rule (`accountDatabases`): a name
+  that also carries another account's username and `_`, such as `bob_x_data`
+  for `bob` while `bob_x` is there, is refused. Its public_html and database
+  must be empty, so a copy never writes over anything.
+- Both accounts are busy (as for an install); the source only until it has been
+  read. Its record, files and database do not change.
+- Every step runs as one of the two users. WP-CLI, which loads the website's
+  PHP, runs in that website's slice as for the update check. `tar`, `du`, `ls`,
+  `mariadb-dump` and `mariadb` are fixed programs that run as the user through
+  the backup engine, with 1 GiB of address space at most. Files go through a
+  pipe from a `tar` that reads as the source's user to one that writes as the
+  copy's: a link stays a link, and a name in the stream is worth no more than
+  the copy's own rights.
+- The dump uses an export's two temporary MariaDB users, one that may only read
+  the source's database and one that may write only the copy's. They and the
+  dump's folder are on the backup leftover list before they are made, and the
+  backup lock is held until they are gone.
+- Left out (`wordPressCopyLeft`): every `wp-config*` at the top, the page and
+  object caches with their drop-ins, `wp-content/debug.log`. In every folder
+  below (`wordPressCopyLeftBelow`): `wp-config.php` and the old ones an editor
+  or a plugin keeps (`wp-config.php*`, `.wp-config.php*`, `wp-config*.bak`,
+  `.old`, `.orig`, `.save`), which hold the source's database password; only
+  the top one is written for the copy, so a WordPress in a folder below comes
+  without its settings. `wp-config-sample.php` stays.
+- In this order: the source's closed folders, protected folders and blocked
+  addresses are set on the copy, a `wp-config.php` that answers 503 is written,
+  then the database, the files, the copy's own `wp-config.php` (still 503, mode
+  0600), the addresses, and only when WordPress says that it is the copy the
+  503 goes.
+- `wp-config.php` (`sitesource.CopyWPConfig`) gets the copy's database, new keys
+  and salts, `DISABLE_WP_CRON`, a stop for visits to `wp-cron.php`, and the
+  copy's address and home where it names the source's. A value that is computed
+  cannot be replaced: refused as `config` before anything is made.
+- `search-replace --precise --all-tables-with-prefix` changes each address of
+  the source, with and without `www.`, as text, in JSON and inside another
+  address, then the home's path. The answer counts them for each name.
+- Time: the whole copy has three hours (`WordPressCopyTimeout`), for the files
+  of a large website; past it the answer is `too_long`. WP-CLI loads the
+  website's must-use plugins and `wp-config.php` even with `--skip-plugins`, so
+  each WP-CLI run in the copy, every pass and the last one, has 15 minutes of
+  its own (`WordPressCopyRunTimeout`); past it the answer is `slow_run` with
+  `addresses` or `finish` as its detail. Each statement of the dump has 10
+  minutes (`WordPressCopyDumpStatement`, MariaDB's `max_statement_time`, as
+  `--max-statement-time`: mariadb-dump 10.11 has no option for the lock wait
+  alone), so a table that the website's code keeps locked ends the dump there,
+  as `slow_dump`. An export's dump has no such limit.
+- `blog_public` is 0. `mu-plugins/sifruno-test-copy.php` holds what WordPress
+  would mail (`pre_wp_mail`) and stops Action Scheduler's own requests. A plugin
+  that sends through a service of its own is not held.
+- Refused before anything is made (422 `wordpress_copy_failed` with a `reason`
+  of `wordPressCopyReasons`, a `detail`, and `need` and `free` for space): no
+  WordPress, a network of websites, one that does not start, folders outside
+  public_html, a database elsewhere or with views, triggers, routines or events,
+  an app in a container, a folder whose password is the old server's, too little
+  space on the disk or in the copy's disk limit.
+
 ## WordPress sign-in
 
 `WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input
@@ -2698,6 +2774,8 @@ account's email as it is afterwards. `GET /v1/accounts/{id}/email` reads it.
 | `forwarder-set` | `name`, `new`, `to`: 1 to 10 whole addresses; `expected_version` unless `new` | refused |
 | `forwarder-delete` | `expected_version`, `name` | allowed |
 | `catch-all` | `expected_version`, `name`: a mailbox, or empty for off | off is allowed |
+| `reply-set` | `expected_version`, `name`, `on`; and with `on`, `subject`, `text`, `first_day`, `last_day` | refused |
+| `spam-set` | `expected_version`, `name`, `folder`, `never`, `always` | refused |
 
 The account's revision does not move with its email, so a read answers a
 `version`: a digest of the mailboxes' names, the forwarders with their
@@ -2764,6 +2842,88 @@ A server set up by a release without forwarders gives the broker's key no
 right to them. The read then has `forwarders_off`, `forwarder-set` and
 `forwarder-delete` answer 409 `forwarders_off`, and everything else works. The
 next run of `install.sh` adds the right and keeps the key.
+
+### Automatic replies and spam
+
+What one mailbox does by itself (`mailsettings.go`, `store_mailsettings.go`,
+`mailsettings_linux.go`): an automatic reply, and where mail that looks like
+spam goes. `GET /v1/accounts/{id}/email/mailbox-settings/{name}` reads both;
+`reply-set` and `spam-set`, above, change one of them and answer with a new
+read. Their `expected_version` is that read's, not the email's. The mailbox is
+always looked up in the account's own domain first.
+
+Stalwart keeps them in the mailbox's own account and does the work, and the
+broker keeps no copy. What was read in Stalwart 1.4.0's source, with the file
+that says so:
+
+- The reply is its `VacationResponse` (RFC 8621, section 8). A sender gets it
+  once in 30 days (`default_expiry_vacation`,
+  `crates/registry/src/schema/structs_impl.rs`), and again sooner once the
+  reply or the spam settings were changed: Stalwart remembers him under a hash
+  of the whole script (`SeenIdHash`, `crates/email/src/sieve/ingest.rs`), which
+  holds both, and it has no setting that keeps the memory.
+- None goes to a list, a bounce, another automatic reply, bulk mail, mail with a
+  spam score of 50 percent or more (`crates/email/src/sieve/rules/emit.rs`), or
+  mail whose To and Cc name neither the mailbox nor the address it was sent to
+  here (`crates/sieve/src/runtime/actions/action_vacation.rs`). So mail that
+  another server passed on gets none, and mail that a forwarder on this server
+  passed on gets one: To names the forwarder, and that is where it was sent.
+  That reply comes from the mailbox's own address, which the writer then knows.
+  One to mail that the catch-all took comes from the address he wrote to.
+- Days are whole days in the server's time zone, which the read names
+  (`timezone`, `today`). The broker sends their first and last second.
+- Text is JSON on the way in. Stalwart writes the text as base64 and escapes
+  the subject (`emit.rs`); nothing here writes Sieve. It puts the subject into
+  the message's head as it got it, so the broker gives one that is not plain
+  ASCII as encoded words (RFC 2047, `headSubject`) and reads it back as it was
+  typed. A subject is one line of at most 120 characters and 294 bytes, which
+  are the 511 that Stalwart takes once encoded; a text is at most 2,047 bytes
+  with two for each line's end.
+- `never` and `always` are its `SafeSender` and `BlockedSender` lists: whole
+  addresses, and `@domain` for everyone there and at its subdomains, at most
+  100 each. A `*` is refused: Stalwart compares an address whole, so one would
+  match nobody. Mail from an `always` sender goes to Junk, and gets no reply. A
+  `never` sender counts only when the message is proven to be from that domain
+  (DMARC), so a forged one is no way around the filter. The first that fits
+  counts, in this order: a `never` address, an `always` address, a `never`
+  domain, an `always` domain (`emit_sender_lists`, `emit.rs`).
+- `folder` is `junk`, as without any setting, or `inbox`: one mail rule,
+  "Sifruno: spam goes to the inbox", marks mail with a spam score of 50 percent
+  or more as no junk. There is no "refuse": Stalwart runs a mailbox's rules
+  once it has taken the message in (`crates/email/src/sieve/ingest.rs`), so a
+  refusal is a bounce, sent only when the sender's address is proven; any
+  other message would be gone without a word to anybody.
+- All four are parts of one Sieve script that Stalwart writes. A mailbox has
+  one active script. This one becomes the active one when there is something in
+  it, and a script of the mailbox's own stops then; it is not deleted. While
+  such a script is the active one the reply reads as off. Nobody can make one
+  on this installation: no ManageSieve port is open and webmail has no filters.
+  The broker's keys cannot read scripts, so it cannot tell beforehand.
+- Rules and senders made elsewhere stay, and the read counts them (`others`).
+- When another change came between, Stalwart refuses and nothing was changed
+  (409 `email_stale`). `spam-set` is up to three changes; after a failure
+  between two of them the answer is 503 and the next read shows what was made.
+
+These calls use a key of their own, `/etc/sifruno/mail/settings.key`, and no
+other call does (`settingsCredentials`). A refusal of one key is never tried
+again with the other. Without that key, or when Stalwart does not take it, the
+account's email has `settings_off`, the three operations answer 409
+`mail_settings_off`, and everything else works. When only the replies could not
+be read just now, it has `replies_unread`.
+
+With Exchange on in Stalwart this key could do everything in every mailbox
+([the two keys](../../docs/architecture.md#the-two-keys-for-the-mail-server)).
+So before each request with it the broker asks Stalwart for
+`/EWS/Exchange.asmx`, without the key, and uses the key only when the answer is
+404 (`exchangeOff`). When Exchange is on the three operations answer 409
+`mail_exchange_on` and change nothing, and the account's email has
+`replies_unread`; the next run of `install.sh` turns Exchange off. When Stalwart
+does not say either, they answer 503.
+
+Suspending an account stops its mailboxes' sending, and so the replies; mail
+still arrives and goes where the setting says, and both are as before when the
+account is resumed. Deleting a mailbox or turning email off deletes them. They
+are in the mail server's own nightly copy, and in no backup of a website.
 
 ### Webmail
 
@@ -3013,7 +3173,7 @@ the broker for it. `forwarding` is missing in the answer of an older broker.
 | `forwarders` | one row for each address: `name`, `status`, `to` (the addresses its mail reaches in the end, at most 10) and `why` |
 | `default` | the default address, `none` when mail to addresses that do not exist is refused there: `status`, `name` (the mailbox of the domain that gets it), or `to` and `why` |
 | `domain_to` | the domain that this mail goes to instead of the default address |
-| `autoresponders`, `lists` | addresses that answer by themselves, and mailing lists. This server has neither |
+| `autoresponders`, `lists` | addresses that answer by themselves, and mailing lists. Neither comes along; a mailbox here can be given an automatic reply (Automatic replies and spam, above) |
 | `unread` | the parts the old server did not show (`forwarders`, `default`, `domain`, `autoresponders`, `lists`): nobody knows whether there are any |
 
 `status` is `free` (the same can be made now), `here`, `other` (here it leads

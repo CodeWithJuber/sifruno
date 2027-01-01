@@ -29,9 +29,11 @@ import (
 // website_dns_import.go, issue #159), the zone file a move kept included,
 // see and restore their backups, and download their website as a cPanel
 // backup file, read
-// their website's email, make and change its mailboxes and forwarders, choose
+// their website's email, make and change its mailboxes and forwarders, set a
+// mailbox's automatic reply and spam handling, choose
 // its catch-all and write its mail's records into its zone
-// (website_email.go, issue #158), and read the host's name and contact. It
+// (website_email.go, issue #158), check whether its mail should reach
+// inboxes (website_mail_health.go), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
@@ -39,7 +41,8 @@ import (
 // move a website here from another server, or use the older static sites.
 // One exception: a reseller an admin lets make websites runs the wizard, on
 // its own plans and up to its number, and reads its own jobs
-// (reseller_websites.go); the routes for that are resellerMakes.
+// (reseller_websites.go), and makes test copies of its own websites
+// (website_copy.go); the routes for that are resellerMakes and resellerOwn.
 // It changes PHP settings only as far as the admin allows on Settings, and
 // uses a website's tools only as far as the website's plan has them
 // (plan_tools.go).
@@ -63,6 +66,8 @@ const (
 	// admin viewing as it. The handler holds it to its own plans, number and
 	// jobs, and lets the viewing admin start nothing.
 	resellerMakes
+	// resellerOwn: both resellerMakes and ownWebsite.
+	resellerOwn
 )
 
 const websiteID = "account_id"
@@ -227,11 +232,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/password":        ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/quota":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/delete":          ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/email/mailboxes/{name}/settings":  ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/reply":           ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/email/mailboxes/spam":            ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders":                ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/change":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/catch-all":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/email/health":                     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/email/move":                       adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/look":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/file":                 adminOnly,
@@ -314,6 +323,8 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/php":       resellerMakes,
 	"GET /api/v1/websites/apps":       resellerMakes,
 	"POST /api/v1/websites/apps":      resellerMakes,
+	// A test copy is a new website, of one the login has.
+	"POST /api/v1/websites/sites/{account_id}/copy": resellerOwn,
 	// Installing a PHP version changes the server, not one website; the
 	// list of versions is read by New website.
 	"GET /api/v1/websites/php-versions":  resellerMakes,
@@ -485,7 +496,7 @@ var customerRoutes = map[string]customerAccess{
 func customerAllowedRoutes() []string {
 	var allowed []string
 	for pattern, access := range customerRoutes {
-		if access != adminOnly && access != resellerMakes {
+		if access != adminOnly && access != resellerMakes && access != resellerOwn {
 			allowed = append(allowed, pattern)
 		}
 	}
@@ -498,7 +509,7 @@ func customerAllowedRoutes() []string {
 func resellerRoutes() []string {
 	var routes []string
 	for pattern, access := range customerRoutes {
-		if access == resellerMakes {
+		if access == resellerMakes || access == resellerOwn {
 			routes = append(routes, pattern)
 		}
 	}
@@ -516,22 +527,21 @@ func customerAdmitted(w http.ResponseWriter, r *http.Request, mux *routeMux, p o
 		return false
 	}
 	_, pattern := mux.Handler(r)
-	switch customerRoutes[pattern] {
-	case customerOpen, ownWebsites:
+	access := customerRoutes[pattern]
+	if (access == resellerMakes || access == resellerOwn) && !p.MakesWebsites() {
+		refuseCustomerRoute(w)
+		return false
+	}
+	switch access {
+	case customerOpen, ownWebsites, resellerMakes:
 		return true
-	case ownWebsite:
+	case ownWebsite, resellerOwn:
 		id, ok := patternValue(pattern, r.URL.Path, websiteID)
 		if ok && p.Owns(id) {
 			return true
 		}
 		// Not this customer's, or no such website: one answer for both.
 		operator.WriteError(w, 404, "website_not_found", websiteNotFound)
-		return false
-	case resellerMakes:
-		if p.MakesWebsites() {
-			return true
-		}
-		refuseCustomerRoute(w)
 		return false
 	default:
 		refuseCustomerRoute(w)

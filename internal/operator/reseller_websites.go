@@ -3,6 +3,7 @@ package operator
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -10,7 +11,7 @@ import (
 // all and on plans the admin chose (ResellerGrant). The wizard makes them
 // (internal/wizard), and asks here twice: may this login have one more now
 // (AdmitWebsite), and, when the website exists, whose it becomes
-// (GiveWebsite). Both read the login as it is at that moment: minutes lie
+// (GiveWebsite, and GiveCopy for a test copy that an admin makes). Both read the login as it is at that moment: minutes lie
 // between them, and an admin can have changed or removed it.
 
 // NewWebsite is a website a reseller's own login asked the panel to make.
@@ -21,6 +22,10 @@ type NewWebsite struct {
 	Since time.Time
 	// Customer is the reseller's customer it is for, or "".
 	Customer string
+	// CopyOf is the hosting account of the website it is a test copy of, or
+	// "". The login must have that one, and the copy goes to those of its
+	// customers who have it.
+	CopyOf string
 }
 
 // WebsiteRefusal says why a reseller's website is not made, to the reseller.
@@ -68,6 +73,8 @@ func (m *Manager) AdmitWebsite(site NewWebsite, plan string, take func(has, most
 	}
 	c := customers.Customers[i]
 	switch {
+	case site.CopyOf != "" && !c.has(site.CopyOf):
+		return &WebsiteRefusal{Status: 404, Detail: "This website is not on your list any more, so no test copy was started. Reload the page."}
 	case c.Reseller.Websites == 0:
 		return &WebsiteRefusal{Status: 403, Detail: "Your login does not make websites, so none was started. Ask your host for a website."}
 	case !slices.Contains(c.Reseller.Plans, plan):
@@ -110,6 +117,8 @@ func (m *Manager) GiveWebsite(site NewWebsite, accountID string) (WebsiteGiven, 
 		return kept("that login was no reseller any more when it was ready")
 	case !next.turnedOn(next.Customers[i]):
 		return kept("that login was turned off when it was ready")
+	case site.CopyOf != "" && !next.Customers[i].has(site.CopyOf):
+		return kept("that login did not have the website it is a copy of any more when it was ready")
 	case !next.Customers[i].gets(accountID):
 		return kept(fmt.Sprintf("that login already had %d websites, as many as one can have, when it was ready", maxCustomerSites))
 	}
@@ -117,11 +126,61 @@ func (m *Manager) GiveWebsite(site NewWebsite, accountID string) (WebsiteGiven, 
 	if j, own := next.hasCustomer(site.Login, site.Customer); own {
 		given.Customer = next.Customers[j].gets(accountID)
 	}
+	if site.CopyOf != "" {
+		for j := range next.Customers {
+			if c := &next.Customers[j]; c.Under == site.Login && c.has(site.CopyOf) && c.gets(accountID) {
+				given.Customer = true
+			}
+		}
+	}
 	if err := saveCustomers(m.dir, next, m.admins); err != nil {
 		return WebsiteGiven{}, err
 	}
 	m.customers.Store(&next)
 	return given, nil
+}
+
+// GiveCopy puts a test copy that an admin made of a website on the list of
+// everybody who has that website, in one change of the file. why says to an
+// admin whose list was full, or is "". As with GiveWebsite, asking again
+// changes nothing, and an error means that nothing was saved.
+func (m *Manager) GiveCopy(source, accountID string) (why string, err error) {
+	m.adminMu.Lock()
+	defer m.adminMu.Unlock()
+	next := m.customers.Load().clone()
+	given, full := false, []string{}
+	give := func(reseller bool) {
+		for i := range next.Customers {
+			c := &next.Customers[i]
+			if (c.Under == "") != reseller || !c.has(source) {
+				continue
+			}
+			// A reseller has every website its customers have.
+			if above, found := next.find(c.Under); !reseller && (!found || !next.Customers[above].has(accountID)) || !c.gets(accountID) {
+				full = append(full, c.Username)
+				continue
+			}
+			given = true
+		}
+	}
+	give(true)
+	give(false)
+	if given {
+		if err = saveCustomers(m.dir, next, m.admins); err != nil {
+			return "", err
+		}
+		m.customers.Store(&next)
+	}
+	if len(full) > 0 {
+		why = fmt.Sprintf("Not on the list of %s, who has the website it is a copy of: a login can have %d websites at most, and that list was full.", strings.Join(full, ", "), maxCustomerSites)
+	}
+	return why, nil
+}
+
+// has reports whether the website is on the login's list.
+func (c customerRecord) has(accountID string) bool {
+	_, has := slices.BinarySearch(c.Websites, accountID)
+	return has
 }
 
 // gets puts the website on the login's list, and reports whether it is there.

@@ -15,6 +15,7 @@ import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useShell } from "@/shell/context";
 import { useChange, useRead } from "@/websites/state";
 import { cn } from "cn";
+import { t } from "@/lib/i18n";
 
 // The host's name and support contact: the lines a customer sees (on its
 // Home and at the foot of its menu) and the admin's form on Settings, Your
@@ -36,12 +37,12 @@ export function HostContactLines({ view, testId, tone = "page", className }: { v
     {view.name && <p className={cn("min-w-0 font-medium wrap-anywhere", tone === "sidebar" ? "text-sidebar-foreground" : "text-foreground")} data-testid={`${testId}-name`}><bdi translate="no">{view.name}</bdi></p>}
     {(view.email || view.phone || view.url) && <ul role="list" className="flex min-w-0 flex-col gap-1">
       {view.email && <li className={row}><Mail className={cn("mt-0.5 size-4 shrink-0", icon)} aria-hidden="true" />
-        <a href={view.email.href} className={cn("min-w-0 wrap-anywhere", link)} data-testid={`${testId}-email`}><span className="sr-only">Email </span><bdi translate="no">{view.email.text}</bdi></a></li>}
+        <a href={view.email.href} className={cn("min-w-0 wrap-anywhere", link)} data-testid={`${testId}-email`}><span className="sr-only">{t("Email")} </span><bdi translate="no">{view.email.text}</bdi></a></li>}
       {view.phone && <li className={row}><Phone className={cn("mt-0.5 size-4 shrink-0", icon)} aria-hidden="true" />
-        <a href={view.phone.href} className={cn("min-w-0 wrap-anywhere tabular-nums", link)} data-testid={`${testId}-phone`}><span className="sr-only">Call </span><bdi translate="no" dir="ltr">{view.phone.text}</bdi></a></li>}
+        <a href={view.phone.href} className={cn("min-w-0 wrap-anywhere tabular-nums", link)} data-testid={`${testId}-phone`}><span className="sr-only">{t("Call")} </span><bdi translate="no" dir="ltr">{view.phone.text}</bdi></a></li>}
       {view.url && <li className={row}><ExternalLink className={cn("mt-0.5 size-4 shrink-0 rtl:-scale-x-100", icon)} aria-hidden="true" />
         <a href={view.url.href} target="_blank" rel="noopener noreferrer" className={cn("min-w-0 wrap-anywhere", link)} data-testid={`${testId}-url`}>
-          Support page<span className="sr-only"> (opens in a new tab)</span></a></li>}
+          {t("Support page")}<span className="sr-only"> {t("(opens in a new tab)")}</span></a></li>}
     </ul>}
   </div>;
 }
@@ -53,7 +54,7 @@ export function SidebarHostContact({ contact }: { contact: HostContact | undefin
   const view = contactView(contact);
   if (!hasContact(view)) return null;
   return <section aria-labelledby="sidebar-host-heading" className="flex min-w-0 flex-col gap-1.5 rounded-lg px-2 py-2 text-xs" data-testid="sidebar-host-contact">
-    <h2 id="sidebar-host-heading" className="flex items-center gap-2 text-xs font-medium text-sidebar-muted-foreground"><LifeBuoy className="size-4 shrink-0" aria-hidden="true" />Your host</h2>
+    <h2 id="sidebar-host-heading" className="flex items-center gap-2 text-xs font-medium text-sidebar-muted-foreground"><LifeBuoy className="size-4 shrink-0" aria-hidden="true" />{t("Your host")}</h2>
     <HostContactLines view={view} tone="sidebar" testId="sidebar-host" />
   </section>;
 }

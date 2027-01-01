@@ -51,6 +51,16 @@ test("the answer is read strictly", () => {
   assert.equal("named_by" in got.mailboxes[0], false);
   assert.equal(got.catch_all, "info@example.com");
   assert.equal(got.forwarders_off, false);
+  // Who replies automatically, and until when.
+  const replies = (reply) => api.parseWebsiteEmail({ ...on, mailboxes: [{ ...on.mailboxes[0], reply }] });
+  assert.equal("reply" in replies(null).mailboxes[0], false);
+  assert.deepEqual(replies({}).mailboxes[0].reply, {});
+  assert.deepEqual(replies({ from: "2027-01-05", until: "2027-01-12" }).mailboxes[0].reply, { from: "2027-01-05", until: "2027-01-12" });
+  for (const wrong of [true, "2027-01-12", { until: "12 January" }, { until: "2027-02-30" }, { from: null }]) assert.equal(replies(wrong), undefined, JSON.stringify(wrong));
+  assert.deepEqual([got.settings_off, got.replies_unread], [false, false]);
+  const older = api.parseWebsiteEmail({ ...on, settings_off: true, replies_unread: true });
+  assert.deepEqual([older.settings_off, older.replies_unread], [true, true]);
+  for (const wrong of [{ ...on, settings_off: "yes" }, { ...on, replies_unread: 1 }]) assert.equal(api.parseWebsiteEmail(wrong), undefined);
   // A server set up before forwarders has none, and says so.
   assert.equal(api.parseWebsiteEmail({ ...on, forwarders: [], catch_all: undefined, forwarders_off: true }).forwarders_off, true);
   const dead = api.parseWebsiteEmail({ ...on, forwarders: [{ ...on.forwarders[0], lost: ["info@example.com"] }], missing: [{ address: "shop@example.com" }], missing_more: 12 });
@@ -77,6 +87,11 @@ test("the answer is read strictly", () => {
     { ...on, catch_all: "info" }, { ...on, forwarders_off: true }, { ...on, forwarders_off: "no" }, { ...off, forwarders: on.forwarders }, { ...off, catch_all: "info@example.com" },
     { ...on, records: [{ ...on.records[0], state: "fine" }] }, { ...off, mailboxes: on.mailboxes }, { ...on, recent: [{ ...on.recent[0], action: "read" }] },
   ]) assert.equal(api.parseWebsiteEmail(wrong), undefined, JSON.stringify(wrong).slice(0, 80));
+});
+
+test("a day is one of the calendar's, and anything else is an answer of no", () => {
+  for (const day of ["2026-12-31", "2028-02-29", "2000-01-01", "2099-12-31"]) assert.equal(api.validDay(day), true, day);
+  for (const day of ["2026-13-01", "2026-00-10", "2026-12-32", "2026-12-00", "2027-02-29", "2026-02-30", "2126-01-01", "2026-1-1", "2026-12-31T00:00:00Z", "", 20261231, null, undefined]) assert.equal(api.validDay(day), false, String(day));
 });
 
 test("names, passwords and sizes are checked as the broker checks them", () => {

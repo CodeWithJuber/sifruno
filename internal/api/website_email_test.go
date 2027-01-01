@@ -32,6 +32,11 @@ type emailBroker struct {
 	setFail int
 	sets    int
 	asked   []string
+	// One mailbox's settings, and what came to change them
+	// (website_email_settings_test.go).
+	settings hostaccounts.MailboxSettings
+	replies  []hostaccounts.ReplyInput
+	spam     []hostaccounts.SpamInput
 }
 
 func (b *emailBroker) reply(call string) (hostaccounts.EmailDomain, error) {

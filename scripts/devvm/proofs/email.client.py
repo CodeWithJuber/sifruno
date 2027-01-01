@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A mail program and an outside mail server for email.guest.sh,
-migrate-mail.guest.sh and webmail.guest.sh.
+mail-auto.guest.sh, migrate-mail.guest.sh and webmail.guest.sh.
 
 email.client.py --host NAME [--at ADDRESS] [--ca FILE] COMMAND ...
 
@@ -17,6 +17,7 @@ import email.policy
 import email.utils
 import hashlib
 import imaplib
+import json
 import re
 import smtplib
 import socket
@@ -38,6 +39,7 @@ p.add_argument("--servers", type=int, default=0, help="from this many mail serve
 p.add_argument("--first", type=int, default=1, help="the number of the first of them")
 p.add_argument("--count", type=int, default=1, help="messages from each server")
 p.add_argument("--name-only", action="store_true", help="names the address and sends nothing")
+p.add_argument("--header", action="append", default=[], help="one more line of the letter's head, as 'Name: value'; repeat for several")
 p = sub.add_parser("submit", help="as a mail program, signed in")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -46,6 +48,8 @@ p.add_argument("--sender")
 p.add_argument("--port", type=int, default=465)
 p.add_argument("--subject", default="submitted")
 p.add_argument("--count", type=int, default=1)
+p.add_argument("--header", action="append", default=[], help="as for deliver")
+p.add_argument("--names", help="the address in the letter's To, when it is another one than the letter goes to")
 p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
@@ -58,6 +62,9 @@ p = sub.add_parser("dump", help="sign in over IMAP and print a line for each mes
 p.add_argument("user")
 p.add_argument("password_file")
 p = sub.add_parser("mail", help="sign in over IMAP and print a line for each folder and for each message in it")
+p.add_argument("user")
+p.add_argument("password_file")
+p = sub.add_parser("letters", help="sign in over IMAP and print each message in the inbox and in Junk as a line of JSON")
 p.add_argument("user")
 p.add_argument("password_file")
 p = sub.add_parser("add", help="add an old message to the inbox over IMAP, then try to read and to delete it")
@@ -88,12 +95,12 @@ def secret(path):
         return f.read().rstrip("\n")
 
 
-def message(sender, to, subject, mib=0):
+def message(sender, to, subject, mib=0, headers=()):
     # A bounce has no sender, but its letter does.
     sender = sender or "mailer-daemon@mx.outside.example.org"
     domain = sender.split("@")[1]
     head = (f"From: {sender}\r\nTo: {to}\r\nSubject: {subject}\r\nMessage-ID: <{time.time_ns()}@{domain}>\r\n"
-            f"Date: {email.utils.formatdate()}\r\n\r\n")
+            f"Date: {email.utils.formatdate()}\r\n" + "".join(line + "\r\n" for line in headers) + "\r\n")
     return head + "hello\r\n" + ("x" * 72 + "\r\n") * (mib * 1024 * 1024 // 74)
 
 
@@ -112,7 +119,7 @@ def deliver():
                         raise smtplib.SMTPResponseException(code, answer)
                     s.rset()
                 else:
-                    s.sendmail(args.sender, [args.to], message(args.sender, args.to, args.subject, args.mib))
+                    s.sendmail(args.sender, [args.to], message(args.sender, args.to, args.subject, args.mib, args.header))
     return "accepted"
 
 
@@ -126,7 +133,7 @@ def submit():
     with s:
         s.login(args.user, secret(args.password_file))
         for _ in range(args.count):
-            s.sendmail(sender, [args.to], message(sender, args.to, args.subject))
+            s.sendmail(sender, [args.to], message(sender, args.names or args.to, args.subject, headers=args.header))
     return "accepted"
 
 
@@ -197,6 +204,24 @@ def mail():
     return "end"
 
 
+def letters():
+    """What a person sees of each message, and what the mail server wrote on it."""
+    box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=120)
+    box.login(args.user, secret(args.password_file))
+    for folder in ("INBOX", "Junk Mail"):
+        ok, _ = box.select(f'"{folder}"', readonly=True)
+        for number in box.search(None, "ALL")[1][0].split() if ok == "OK" else []:
+            m = email.message_from_bytes(box.fetch(number, "(BODY.PEEK[])")[1][0][1], policy=email.policy.default)
+            body = m.get_body(("plain",))
+            print(json.dumps({"folder": folder, "from": str(m["from"] or ""), "to": str(m["to"] or ""), "subject": str(m["subject"] or ""),
+                              "auto": str(m["auto-submitted"] or ""), "spam": str(m["x-spam-score"] or ""), "why": str(m["x-spam-result"] or ""),
+                              "status": str(m["x-spam-status"] or ""), "return": str(m["return-path"] or ""),
+                              "headers": sorted({name.lower() for name in m.keys()}),
+                              "text": body.get_content() if body else ""}))
+    box.logout()
+    return "end"
+
+
 def add():
     # Each try has a connection of its own: Stalwart ends the connection of
     # a key that asks for what it may not do.
@@ -236,7 +261,7 @@ def expand():
 
 
 try:
-    print({"deliver": deliver, "submit": submit, "read": read, "link": link, "dump": dump, "mail": mail, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
+    print({"deliver": deliver, "submit": submit, "read": read, "link": link, "dump": dump, "mail": mail, "letters": letters, "add": add, "certificate": certificate, "before-tls": before_tls, "expand": expand}[args.command]())
 except smtplib.SMTPRecipientsRefused as e:
     print("; ".join(f"{code} {text.decode()}" for code, text in e.recipients.values()))
     sys.exit(1)

@@ -19,6 +19,9 @@ type emailOptions struct {
 	allowanceMB, quotaMB   uint32
 	passwordFile, certFile string
 	keyFiles, to           []string
+	reply                  hostaccounts.AutomaticReply
+	textFile, folder       string
+	never, always          []string
 	actor                  string
 }
 
@@ -35,6 +38,9 @@ type emailService interface {
 	SetForwarder(ctx context.Context, id string, in hostaccounts.ForwarderInput, actor string) (hostaccounts.EmailDomain, error)
 	DeleteForwarder(ctx context.Context, id string, in hostaccounts.DeleteForwarderInput, actor string) (hostaccounts.EmailDomain, error)
 	SetCatchAll(ctx context.Context, id string, in hostaccounts.CatchAllInput, actor string) (hostaccounts.EmailDomain, error)
+	MailboxSettings(ctx context.Context, id, name string) (hostaccounts.MailboxSettings, error)
+	SetReply(ctx context.Context, id string, in hostaccounts.ReplyInput, actor string) (hostaccounts.MailboxSettings, error)
+	SetSpam(ctx context.Context, id string, in hostaccounts.SpamInput, actor string) (hostaccounts.MailboxSettings, error)
 }
 
 var errNoEmail = errors.New("this client has no email surface")
@@ -97,6 +103,13 @@ func emailCommand(ctx context.Context, service hostaccounts.Service, command str
 		}
 		o.version = now.Version
 	}
+	if slices.Contains([]string{"mailbox-reply", "mailbox-spam"}, command) && o.version == "" {
+		now, err := mail.MailboxSettings(ctx, o.id, o.mailbox)
+		if err != nil {
+			return nil, err
+		}
+		o.version = now.Version
+	}
 	switch command {
 	case "email-show":
 		return mail.Email(ctx, o.id)
@@ -122,6 +135,21 @@ func emailCommand(ctx context.Context, service hostaccounts.Service, command str
 		return mail.DeleteForwarder(ctx, o.id, hostaccounts.DeleteForwarderInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox}, o.actor)
 	case "catch-all":
 		return mail.SetCatchAll(ctx, o.id, hostaccounts.CatchAllInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox}, o.actor)
+	case "mailbox-settings":
+		return mail.MailboxSettings(ctx, o.id, o.mailbox)
+	case "mailbox-reply":
+		if o.textFile != "" {
+			text, err := os.ReadFile(o.textFile)
+			if err != nil {
+				return nil, err
+			}
+			o.reply.Text = string(text)
+		}
+		return mail.SetReply(ctx, o.id, hostaccounts.ReplyInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox, On: o.reply.On,
+			Subject: o.reply.Subject, Text: o.reply.Text, FirstDay: o.reply.FirstDay, LastDay: o.reply.LastDay}, o.actor)
+	case "mailbox-spam":
+		return mail.SetSpam(ctx, o.id, hostaccounts.SpamInput{ExpectedRevision: o.revision, ExpectedVersion: o.version, Name: o.mailbox, Folder: o.folder,
+			Never: append([]string{}, o.never...), Always: append([]string{}, o.always...)}, o.actor)
 	}
 	return nil, errors.New("not an email command: " + command)
 }

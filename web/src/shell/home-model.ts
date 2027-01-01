@@ -1,13 +1,14 @@
 import type { ServerReport } from "../lib/api";
+import type { Params, Say } from "@/lib/i18n";
 import { alertSettings, findingImpact, findingTone, fixHref, fixLink, homeAlertWords, offerMessages, shortDetail } from "../lib/alerts-api";
 import type { AlertsState, FindingImpact } from "../lib/alerts-api";
 import type { CustomerLogin } from "../lib/customers-api";
 import { getStartedProgress, getStartedSteps, nextStep } from "../lib/get-started";
 import type { Reading, ServerState, Step, StepId } from "../lib/get-started";
 import { backUpStep, daysNote } from "../lib/backup-status";
-import { certificatesOffCause, certificatesOffContact, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalCause, renewalNotice, renewalRetry } from "../lib/dns-help";
+import { certificatesOffCause, certificatesOffNone, certificatesOffOn, certificatesSetUp, customerServer, plain, renewalNotice, renewalRetry } from "../lib/dns-help";
 import type { InstallerStep } from "../lib/dns-help";
-import { formatWhen } from "../lib/site-backups-api";
+import { formatWhen, recentBackupHours } from "../lib/site-backups-api";
 import { awaitsFirstNightly, backupDaysOld, folderChanged, lastBackupAge, notBackedUpFor, siteTab, tabLeftOut, toolsOffFor } from "../lib/site-page";
 import { diskUse, trafficUse } from "../lib/site-tools-api";
 import type { ApiToken, TokenList } from "../lib/tokens-api";
@@ -15,7 +16,7 @@ import { limitsSummary, websiteKindName } from "../lib/websites-api";
 import type { Website, WebsiteUsage } from "../lib/websites-api";
 import type { WebsiteJob } from "../lib/wordpress-api";
 import { backupNote, noBackupRecord } from "../lib/website-view";
-import { contactHost, hostLabel, hostLabelStart, onlyYourHostCan, serverWordsForCustomer } from "../lib/your-host";
+import { hostLabel, serverWordsForCustomer } from "../lib/your-host";
 import type { Problem } from "../components/problem-alert";
 import type { StatusTone } from "../components/ui/status-light";
 import { formatBytes, formatDateTime, formatNumber } from "../lib/format";
@@ -517,6 +518,12 @@ export function homeModel(input: HomeInput): HomeModel {
 // Nothing here names the server, another customer, or a screen a customer
 // cannot open: where only the host can act, it says so.
 
+// A sentence kept as data; it is translated where it is drawn.
+const msg = <Text extends string>(text: Text): Text => text;
+// Without a translator the words are the English as written, with each
+// {name} filled in.
+const english: Say = (text, params) => text.replace(/\{(\w+)\}/g, (whole, name: string) => params && name in params ? String(params[name]) : whole);
+
 export type CustomerJob = "files" | "databases" | "backups" | "domains";
 const customerJobs: readonly CustomerJob[] = ["files", "databases", "backups", "domains"];
 
@@ -599,6 +606,8 @@ export interface CustomerHomeInput {
   // sentences say "your host" without it.
   hostName?: string;
   now?: Date;
+  // The translator (lib/i18n.ts t). Left out, Home's words are English.
+  say?: Say;
 }
 
 export interface CustomerHomeModel {
@@ -622,8 +631,8 @@ export interface CustomerHomeModel {
 
 // The empty state: said as it is, with no "New website" (only the host makes
 // one), except for a reseller that makes its own (makes).
-export function customerNoWebsitesFor(hostName?: string, makes = false) {
-  return { title: "No websites yet", detail: makes ? "Create the first one, for yourself or for one of your customers." : `${hostLabelStart(hostName)} has not given this login a website yet.` } as const;
+export function customerNoWebsitesFor(hostName?: string, makes = false, say: Say = english) {
+  return { title: say("No websites yet"), detail: makes ? say("Create the first one, for yourself or for one of your customers.") : hostName ? say("{name} (your host) has not given this login a website yet.", { name: hostName }) : say("Your host has not given this login a website yet.") };
 }
 export const customerNoWebsites = customerNoWebsitesFor();
 
@@ -638,61 +647,73 @@ export const quotaBadPercent = 90;
 // listed sorts after them all.
 const attentionRanks = 3;
 
+function customerHttpsWord(site: Website, now: Date, say: Say): { tone: Tone; word: string } {
+  const { tone } = httpsWord(site, now);
+  const c = certificateOf(site, now);
+  const word = c.state === "none" ? say("No certificate") : c.state === "expired" ? say("Certificate expired") : c.until ? say("HTTPS until {day}", { day: day(c.until.toISOString()) }) : "HTTPS";
+  return { tone, word };
+}
+
 // A website's state in a customer's words.
 export function customerSiteState(state: string): { tone: Tone; word: string } {
-  if (state === "active") return { tone: "success", word: "Live" };
-  if (state === "suspended") return { tone: "warning", word: "Suspended" };
-  if (state === "recovery_required") return { tone: "danger", word: "Needs a check" };
-  if (state === "partly_deleted") return { tone: "danger", word: "Partly deleted" };
-  return { tone: "neutral", word: "Unknown" };
+  if (state === "active") return { tone: "success", word: msg("Live") };
+  if (state === "suspended") return { tone: "warning", word: msg("Suspended") };
+  if (state === "recovery_required") return { tone: "danger", word: msg("Needs a check") };
+  if (state === "partly_deleted") return { tone: "danger", word: msg("Partly deleted") };
+  return { tone: "neutral", word: msg("Unknown") };
 }
 
 // A failed read of the list in a customer's words. The API client's next
 // step can name the server's services and logs, which a customer cannot
 // reach, and its reason can name the panel's internals: those go under
 // Technical details. A sign-in that ended keeps its own step.
-export function customerProblem(problem: Problem, hostName?: string): Problem {
+export function customerProblem(problem: Problem, hostName?: string, say: Say = english): Problem {
   if (problem.status === 401) return problem;
   const internal = /panel helper|account service|setup service|broker|Sifruno|whoever runs this server/i.test(problem.why);
-  const why = internal ? "The panel cannot read your websites right now." : problem.why;
+  const why = internal ? say("The panel cannot read your websites right now.") : problem.why;
   const technical = internal ? [problem.technical, problem.why].filter(Boolean).join("\n") : problem.technical;
   // No answer at all (the panel was not reached, or did not answer in time).
   const noAnswer = problem.status === 0 && /could not reach|did not answer/.test(problem.why);
-  const first = problem.status === 503 || problem.status === 429 ? "Try again in a minute."
-    : noAnswer ? "Check that this computer is online, then try again."
-    : "Reload the page and try again.";
-  return { ...problem, why, technical, next: `${first} If it keeps failing, contact ${hostLabel(hostName)}.` };
+  const first = problem.status === 503 || problem.status === 429 ? say("Try again in a minute.")
+    : noAnswer ? say("Check that this computer is online, then try again.")
+    : say("Reload the page and try again.");
+  const then = hostName ? say("If it keeps failing, contact {name} (your host).", { name: hostName }) : say("If it keeps failing, contact your host.");
+  return { ...problem, why, technical, next: `${first} ${then}` };
 }
 
 // Percent of the disk limit in use, not rounded: 79.6% is not yet 80%.
 const quotaShare = (usage: WebsiteUsage) => usage.disk_limit_bytes > 0 ? (usage.disk_used_bytes / usage.disk_limit_bytes) * 100 : 0;
 
-function customerUsage(site: Website): CustomerUsage {
+function customerUsage(site: Website, say: Say): CustomerUsage {
   const limits = site.limits ? limitsSummary(site.limits) : undefined;
   const base = { id: site.account_id, domain: site.domain, ...(limits ? { limits } : {}) };
   const usage = site.usage;
-  if (!usage) return { ...base, tone: "neutral", word: "Not measured", disk: "Not measured right now", traffic: "" };
-  const traffic = trafficUse(usage, site.plan?.traffic_gib).words;
+  if (!usage) return { ...base, tone: "neutral", word: say("Not measured"), disk: say("Not measured right now"), traffic: "" };
+  const traffic = trafficUse(usage, site.plan?.traffic_gib, say).words;
   const disk = diskUse(usage);
-  if (disk.percent === undefined) return { ...base, tone: "neutral", word: "No limit set", disk: `${disk.used}, no limit set`, traffic, usage };
+  if (disk.percent === undefined) return { ...base, tone: "neutral", word: say("No limit set"), disk: say("{used}, no limit set", { used: disk.used }), traffic, usage };
   const share = quotaShare(usage);
-  const reading = disk.full ? { tone: "danger" as const, word: "Full" }
-    : share >= quotaBadPercent ? { tone: "danger" as const, word: "Almost full" }
-    : share >= quotaWarnPercent ? { tone: "warning" as const, word: "Getting full" }
-    : { tone: "success" as const, word: "Plenty of room" };
-  return { ...base, ...reading, disk: `${disk.used} of ${disk.limit} (${disk.percent}%)`, traffic, usage };
+  const reading = disk.full ? { tone: "danger" as const, word: say("Full") }
+    : share >= quotaBadPercent ? { tone: "danger" as const, word: say("Almost full") }
+    : share >= quotaWarnPercent ? { tone: "warning" as const, word: say("Getting full") }
+    : { tone: "success" as const, word: say("Plenty of room") };
+  return { ...base, ...reading, disk: say("{used} of {limit} ({percent}%)", { used: disk.used, limit: disk.limit ?? "", percent: disk.percent }), traffic, usage };
 }
 
 export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const now = input.now ?? new Date();
   const websites = input.websites;
   const host = input.hostName;
-  const contactYourHost = contactHost(host);
+  const say = input.say ?? english;
+  // A sentence about the host has two forms: with its name, and without one.
+  const hosted = (named: string, unnamed: string, params: Params = {}) => host ? say(named, { name: host, ...params }) : say(unnamed, params);
+  const contactYourHost = hosted(msg("Contact {name} (your host)."), msg("Contact your host."));
   const yourHost = hostLabel(host);
-  const problem = input.problem ? customerProblem(input.problem, host) : undefined;
-  const who = input.username ? ` Your username is ${input.username}.` : "";
+  const problem = input.problem ? customerProblem(input.problem, host, say) : undefined;
+  const who = input.username ? ` ${say("Your username is {username}.", { username: input.username })}` : "";
+  const help = (text: string) => `${text} ${contactYourHost}${who}`;
   if (!websites) {
-    return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: `Need help? ${contactYourHost}${who}`, allClear: false };
+    return { view: problem ? "unread" : "loading", ...(problem ? { problem } : {}), stale: false, sites: [], attention: [], usage: [], help: help(say("Need help?")), allClear: false };
   }
 
   const open = (id: CustomerJob | "overview") => siteTab(id).needs.every(input.can);
@@ -714,44 +735,47 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   // Certificates not set up on the server, as the list shows it (notRenewed).
   const certificatesOff = certificatesOffOn(websites);
   const add = (rank: number, site: Website, item: CustomerAttention) => ranked.push({ rank, site: site.account_id, item });
-  const openTab = (site: Website, job: CustomerJob) => { const to = link(site, job); return to ? { action: { label: `Open ${siteTab(job).label}`, to } } : {}; };
+  const openTab = (site: Website, job: CustomerJob) => { const to = link(site, job); return to ? { action: { label: say("Open {page}", { page: say(siteTab(job).label) }), to } } : {}; };
   for (const site of sorted) {
     const name = site.domain;
     if (site.state === "suspended") {
-      add(0, site, { id: `suspended-${site.account_id}`, tone: "warning", title: `${name} is suspended`, detail: "Visitors see an error page instead of the website.", next: onlyYourHostCan("resume this website", host), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
+      add(0, site, { id: `suspended-${site.account_id}`, tone: "warning", title: say("{domain} is suspended", { domain: name }), detail: say("Visitors see an error page instead of the website."), next: hosted(msg("Only {name} (your host) can resume this website."), msg("Only your host can resume this website.")), ...(site.suspension?.reason ? { reason: site.suspension.reason } : {}) });
     } else if (site.state === "recovery_required") {
-      add(0, site, { id: `check-${site.account_id}`, tone: "danger", title: `${name} needs a check`, detail: "The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked.", next: `${onlyYourHostCan("check this website", host)} ${contactYourHost}` });
+      add(0, site, { id: `check-${site.account_id}`, tone: "danger", title: say("{domain} needs a check", { domain: name }), detail: say("The panel found a change to its hosting account that it did not make or did not finish, and refuses changes to the hosting account until it is checked."), next: `${hosted(msg("Only {name} (your host) can check this website."), msg("Only your host can check this website."))} ${contactYourHost}` });
     } else if (site.state === "partly_deleted") {
-      add(0, site, { id: `deleted-${site.account_id}`, tone: "danger", title: `${name} is partly deleted`, detail: "Its hosting account is gone, and its database is still there.", next: onlyYourHostCan("finish deleting this website", host) });
+      add(0, site, { id: `deleted-${site.account_id}`, tone: "danger", title: say("{domain} is partly deleted", { domain: name }), detail: say("Its hosting account is gone, and its database is still there."), next: hosted(msg("Only {name} (your host) can finish deleting this website."), msg("Only your host can finish deleting this website.")) });
       continue;
     } else if (site.state !== "active") {
-      add(0, site, { id: `state-${site.account_id}`, tone: "warning", title: `${name} has a state the panel does not know`, detail: "The panel cannot tell whether visitors reach the website.", next: contactYourHost });
+      add(0, site, { id: `state-${site.account_id}`, tone: "warning", title: say("{domain} has a state the panel does not know", { domain: name }), detail: say("The panel cannot tell whether visitors reach the website."), next: contactYourHost });
     }
     if (site.state === "active" && site.site_folder_changed) {
       // A public_html that was only renamed or moved goes back in Files; the
       // rest is its host's (folderChanged in site-page.ts, as the website's
       // Overview says).
-      const hostCan = onlyYourHostCan(folderChanged.hostCan, host);
-      add(1, site, { id: `folder-${site.account_id}`, tone: "danger", title: `${name}: the website's folder was changed`, detail: "public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load.",
-        next: link(site, "files") ? `${folderChanged.renameBack} ${hostCan}` : `${hostCan} ${contactYourHost}`, ...openTab(site, "files") });
+      const hostCan = hosted(msg("Only {name} (your host) can make the website use public_html as it is now."), msg("Only your host can make the website use public_html as it is now."));
+      add(1, site, { id: `folder-${site.account_id}`, tone: "danger", title: say("{domain}: the website's folder was changed", { domain: name }), detail: say("public_html in the website's home folder was renamed, replaced or removed, or its permissions changed, so the website may not load."),
+        next: link(site, "files") ? `${say(folderChanged.renameBack)} ${hostCan}` : `${hostCan} ${contactYourHost}`, ...openTab(site, "files") });
     }
     if (site.state === "active") {
       const certificate = certificateOf(site, now);
-      const renews = `The panel asks for a new certificate every few hours. If none comes within a day, contact ${yourHost}.`;
-      const check = link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${renews}` : contactYourHost;
+      const renews = hosted(msg("The panel asks for a new certificate every few hours. If none comes within a day, contact {name} (your host)."), msg("The panel asks for a new certificate every few hours. If none comes within a day, contact your host."));
+      const pointsAt = say("Check in {page} that {domain} still points at your website.", { page: say(siteTab("domains").label), domain: name });
+      const check = link(site, "domains") ? `${pointsAt} ${renews}` : contactYourHost;
+      const folderHostCan = hosted(msg("Only {name} (your host) can make the website use public_html as it is now."), msg("Only your host can make the website use public_html as it is now."));
       // Certificates not set up: none comes, and only its host can set them
       // up, so there is no link. Said of "your website's server", as the
       // website's tabs say it to a customer (customerServer).
       const here = customerServer;
-      const hostSetsUp = `${contactYourHost} ${onlyYourHostCan(`set up certificates on ${here}`, host)}`;
+      const hostSetsUp = `${contactYourHost} ${hosted(msg("Only {name} (your host) can set up certificates on your website's server."), msg("Only your host can set up certificates on your website's server."))}`;
+      const notSetUp = say("Certificates are not set up on your website's server, so the panel cannot renew it.");
       if (certificate.state === "expired") {
-        const ended = `It ended ${day(certificate.until!.toISOString())}, so browsers warn visitors who open the website over https://.`;
-        const expired = { id: `cert-${site.account_id}`, tone: "danger", title: `${name}: certificate expired` } as const;
+        const ended = say("It ended {day}, so browsers warn visitors who open the website over https://.", { day: day(certificate.until!.toISOString()) });
+        const expired = { id: `cert-${site.account_id}`, tone: "danger", title: say("{domain}: certificate expired", { domain: name }) } as const;
         if (certificatesOff) {
-          add(1, site, { ...expired, detail: `${ended} ${certificatesOffCause(here)}`, next: hostSetsUp });
+          add(1, site, { ...expired, detail: `${ended} ${notSetUp}`, next: hostSetsUp });
         } else if (site.site_folder_changed) {
-          const next = link(site, "files") ? `${folderChanged.renameBack} ${onlyYourHostCan(folderChanged.hostCan, host)}` : contactYourHost;
-          add(1, site, { ...expired, detail: `${ended} The changed public_html folder prevents installation of a new certificate.`, next, ...openTab(site, "files") });
+          const next = link(site, "files") ? `${say(folderChanged.renameBack)} ${folderHostCan}` : contactYourHost;
+          add(1, site, { ...expired, detail: `${ended} ${say("The changed public_html folder prevents installation of a new certificate.")}`, next, ...openTab(site, "files") });
         } else {
           add(1, site, { ...expired, detail: ended, next: check, ...openTab(site, "domains") });
         }
@@ -763,45 +787,50 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
         // when this login may open it, else its host. Otherwise the domain
         // is checked on Domains and SSL.
         const notice = notRenewed(site, certificate.until!, now, false, certificatesOff, host, Boolean(link(site, "files")));
-        const title = `${name}: certificate not renewed`;
-        const ends = `It ends ${day(certificate.until!.toISOString())}.`;
+        const title = say("{domain}: certificate not renewed", { domain: name });
+        const ends = say("It ends {day}.", { day: day(certificate.until!.toISOString()) });
         if (notice.why === "certificates-off") {
-          const contact = certificatesOffContact(host, here);
-          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${certificatesOffCause(here)}`, next: `${contact[0].toUpperCase()}${contact.slice(1)}` });
+          const contact = hosted(msg("Contact {name} (your host) before then."), msg("Contact your host before then."));
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${notSetUp}`, next: `${contact} ${hosted(msg("Only {name} (your host) can set up certificates on your website's server."), msg("Only your host can set up certificates on your website's server."))}` });
         } else if (notice.why === "folder-changed") {
           add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(notice.cause)}`, next: `${plain(notice.next)} ${notice.after}`, ...(notice.go?.to === "files" ? openTab(site, "files") : {}) });
         } else {
-          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${plain(renewalCause(name, site.https.source === "copied", "your website"))}`,
-            next: link(site, "domains") ? `Check in ${siteTab("domains").label} that ${name} still points at your website. ${notice.after}` : contactYourHost, ...openTab(site, "domains") });
+          const cause = site.https.source === "copied"
+            ? say("The panel does not show why. The most common cause is that {domain} still points at the old server.", { domain: name })
+            : say("The panel does not show why. The most common cause is that {domain} no longer points at your website.", { domain: name });
+          const retry = hosted(msg("If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact {name} (your host) now: only they can see why."),
+            msg("If it points elsewhere, point it here; the panel tries again within 6 hours, or within a week if it could not install the last certificate. If it already points here, contact your host now: only they can see why."));
+          add(2, site, { id: `cert-${site.account_id}`, tone: "warning", title, detail: `${ends} ${cause}`,
+            next: link(site, "domains") ? `${pointsAt} ${retry}` : contactYourHost, ...openTab(site, "domains") });
         }
       } else if (certificate.state === "none") {
-        const warns = "Visitors cannot open the website over https:// without a security warning.";
-        const missing = { id: `cert-${site.account_id}`, tone: "warning", title: `${name} has no certificate` } as const;
+        const warns = say("Visitors cannot open the website over https:// without a security warning.");
+        const missing = { id: `cert-${site.account_id}`, tone: "warning", title: say("{domain} has no certificate", { domain: name }) } as const;
         if (certificatesOff) {
-          add(2, site, { ...missing, detail: `${warns} ${certificatesOffNone(here)}`, next: hostSetsUp });
+          add(2, site, { ...missing, detail: `${warns} ${say("Certificates are not set up on your website's server, so the panel cannot get one.")}`, next: hostSetsUp });
         } else if (site.site_folder_changed) {
-          const next = link(site, "files") ? `${folderChanged.renameBack} ${onlyYourHostCan(folderChanged.hostCan, host)}` : contactYourHost;
-          add(2, site, { ...missing, detail: `${warns} The changed public_html folder prevents installation of a certificate.`, next, ...openTab(site, "files") });
+          const next = link(site, "files") ? `${say(folderChanged.renameBack)} ${folderHostCan}` : contactYourHost;
+          add(2, site, { ...missing, detail: `${warns} ${say("The changed public_html folder prevents installation of a certificate.")}`, next, ...openTab(site, "files") });
         } else {
           add(2, site, { ...missing, detail: warns,
-            next: link(site, "domains") ? `Point ${name} at your website with the DNS record shown in ${siteTab("domains").label}. If no certificate comes within a day, contact ${yourHost}.` : contactYourHost, ...openTab(site, "domains") });
+            next: link(site, "domains") ? `${say("Point {domain} at your website with the DNS record shown in {page}.", { domain: name, page: say(siteTab("domains").label) })} ${hosted(msg("If no certificate comes within a day, contact {name} (your host)."), msg("If no certificate comes within a day, contact your host."))}` : contactYourHost, ...openTab(site, "domains") });
         }
       }
     }
     if (site.usage && site.usage.disk_limit_bytes > 0 && quotaShare(site.usage) >= quotaWarnPercent) {
       const disk = diskUse(site.usage);
       const bad = disk.full || quotaShare(site.usage) >= quotaBadPercent;
-      const more = onlyYourHostCan("give this website more disk space", host);
+      const more = hosted(msg("Only {name} (your host) can give this website more disk space."), msg("Only your host can give this website more disk space."));
       add(bad ? 1 : 2, site, { id: `disk-${site.account_id}`, tone: bad ? "danger" : "warning",
-        title: disk.full ? `${name} has used all of its disk space` : `${name} has used ${disk.percent}% of its disk space`,
-        detail: `${disk.used} of ${disk.limit}. ${disk.full ? "Uploads and updates of the website can fail until there is room." : "When it is full, uploads and updates of the website can fail."}`,
-        next: link(site, "files") ? `Delete files you do not need. ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
+        title: disk.full ? say("{domain} has used all of its disk space", { domain: name }) : say("{domain} has used {percent}% of its disk space", { domain: name, percent: disk.percent ?? 0 }),
+        detail: `${say("{used} of {limit}.", { used: disk.used, limit: disk.limit ?? "" })} ${disk.full ? say("Uploads and updates of the website can fail until there is room.") : say("When it is full, uploads and updates of the website can fail.")}`,
+        next: link(site, "files") ? `${say("Delete files you do not need.")} ${more}` : `${more} ${contactYourHost}`, ...openTab(site, "files") });
     }
     // The list reports the failure but not the backups kept or a future
     // retry. Use the same host guidance as the website's Backups page.
     const failed = site.last_backup ? backupNote({ last_backup: site.last_backup }, yourHost).failed : undefined;
     if (failed) {
-      add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: `${name}: the last backup failed`,
+      add(1, site, { id: `backup-${site.account_id}`, tone: "danger", title: say("{domain}: the last backup failed", { domain: name }),
         detail: serverWordsForCustomer(failed.detail, host), next: failed.next, ...openTab(site, "backups") });
     }
     // Not backed up for over 2 days, or no record of a backup, by the rule
@@ -813,11 +842,11 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
     // waits_first_nightly, as on the admin's Home.
     const age = backupAge(site, now);
     if (age?.state === "old") {
-      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: ${notBackedUpFor}`, detail: lastBackupAge(age.days, age.when),
-        next: `${onlyYourHostCan("run a backup now", host)} ${contactYourHost}`, ...openTab(site, "backups") });
+      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: say("{domain}: not backed up for over {days} days", { domain: name, days: recentBackupHours / 24 }), detail: age.days === 1 ? say("The last backup is 1 day old, {when}.", { when: age.when }) : say("The last backup is {days} days old, {when}.", { days: age.days, when: age.when }),
+        next: `${hosted(msg("Only {name} (your host) can run a backup now."), msg("Only your host can run a backup now."))} ${contactYourHost}`, ...openTab(site, "backups") });
     } else if (age?.state === "none") {
-      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: `${name}: no backup yet`, detail: noBackupRecord,
-        next: link(site, "backups") ? `Check its Backups page. If no backup is listed there, contact ${yourHost}.` : `Ask ${yourHost} whether it is backed up.`, ...openTab(site, "backups") });
+      add(2, site, { id: `backup-${site.account_id}`, tone: "warning", title: say("{domain}: no backup yet", { domain: name }), detail: say(noBackupRecord),
+        next: link(site, "backups") ? hosted(msg("Check its Backups page. If no backup is listed there, contact {name} (your host)."), msg("Check its Backups page. If no backup is listed there, contact your host.")) : hosted(msg("Ask {name} (your host) whether it is backed up."), msg("Ask your host whether it is backed up.")), ...openTab(site, "backups") });
     }
   }
 
@@ -834,11 +863,11 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
   const sites: CustomerSite[] = byAttention.map((site) => {
     const running = site.state === "active";
     return {
-      id: site.account_id, domain: site.domain, kind: websiteKindName(site), state: customerSiteState(site.state),
-      ...(running ? { https: httpsWord(site, now) } : {}),
+      id: site.account_id, domain: site.domain, kind: websiteKindName(site), state: ((state) => ({ ...state, word: say(state.word) }))(customerSiteState(site.state)),
+      ...(running ? { https: customerHttpsWord(site, now, say) } : {}),
       ...(overview ? { to: sitePage(site) } : {}),
       // A partly deleted website has no hosting account, so no files, databases, backups or domains.
-      links: site.state === "partly_deleted" ? [] : jobs.filter((job) => has(site, job)).map((job) => ({ id: job, label: siteTab(job).label, to: sitePage(site, siteTab(job).segment) })),
+      links: site.state === "partly_deleted" ? [] : jobs.filter((job) => has(site, job)).map((job) => ({ id: job, label: say(siteTab(job).label), to: sitePage(site, siteTab(job).segment) })),
       ...(running && site.url ? { visit: site.url } : {}),
       ...(running && site.kind !== "php" && site.admin_url ? { admin: site.admin_url, signIn: site } : {}),
       ...(site.php_version ? { php: site.php_version } : {}),
@@ -847,15 +876,15 @@ export function customerHome(input: CustomerHomeInput): CustomerHomeModel {
 
   // Usage: only what the list carries. A partly deleted website has none.
   const measured = byAttention.filter((s) => s.state !== "partly_deleted");
-  const usage = measured.some((s) => s.usage || s.limits) ? measured.map(customerUsage) : [];
+  const usage = measured.some((s) => s.usage || s.limits) ? measured.map((site) => customerUsage(site, say)) : [];
 
   const act = attention.find((a) => a.action)?.action;
   const only = sites.length === 1 ? sites[0] : undefined;
-  const primary = act ? { ...act, source: "attention" as const } : only?.to ? { label: "Open panel", to: only.to, source: "website" as const } : undefined;
-  const help = websites.length === 0 ? `Expecting a website here? ${contactYourHost}${who}` : `Need ${input.makes ? "a higher website limit" : "another website"} or more disk space? ${contactYourHost}${who}`;
+  const primary = act ? { ...act, source: "attention" as const } : only?.to ? { label: say("Open panel"), to: only.to, source: "website" as const } : undefined;
+  const helpLine = help(websites.length === 0 ? say("Expecting a website here?") : input.makes ? say("Need a higher website limit or more disk space?") : say("Need another website or more disk space?"));
 
   // A newer read failed: the websites shown are the last answer that arrived.
-  const kept = problem ? { ...problem, why: `${problem.why} Home shows your websites as the panel last read them.` } : undefined;
-  return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help,
+  const kept = problem ? { ...problem, why: `${problem.why} ${say("Home shows your websites as the panel last read them.")}` } : undefined;
+  return { view: websites.length === 0 ? "none" : websites.length === 1 ? "one" : "many", ...(kept ? { problem: kept } : {}), stale: Boolean(kept), sites, attention, usage, ...(primary ? { primary } : {}), help: helpLine,
     allClear: attention.length === 0 };
 }

@@ -23,7 +23,7 @@ Two rules shape the rest:
 
 The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart. A server installed with `--dns-second` has one more machine beside it, a [second name server](installation.md#second-name-server) that runs PowerDNS only and copies the zones with a key.
 
-Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys.
+Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys ([the two for Stalwart](#the-two-keys-for-the-mail-server)).
 
 Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
 
@@ -52,10 +52,10 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, a test copy of one into a new website, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
 - **Files:** the file manager, deploy from Git, both as the website's own user.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
-- **DNS and email:** zones, records, signing; mailboxes, forwarders, room.
+- **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
 - **Backups:** storage, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Web application firewall**, on a server installed with `--waf`: on or off for the server, Detect only or Block, and for one website off, single rule numbers off from a checked range, and the WordPress exclusions. The broker writes the module block into `conf/sifruno.conf` and the website's lines into its virtual host through `internal/olsweb`, tests them and restarts OpenLiteSpeed gently; the rules and the base file in `/etc/sifruno/waf` come from the installer. The panel reads matched requests from the root-only audit log through the broker, a customer's for their own websites only.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
@@ -98,6 +98,24 @@ The access key opens the panel on the server itself only: for the first admin, a
 
 [`internal/operator/README.md`](../internal/operator/README.md) has the rules: passwords, codes, passkeys, how long a session lasts, and what ends one.
 
+### The two keys for the mail server
+
+The broker has two API keys for Stalwart in `/etc/sifruno/mail`. The installer makes them, each for an account of its own that has no password and no mailbox's mail. Both are taken only on `127.0.0.1:18054`, only from this server, and only together with the client certificate in the same folder. The folder is root's alone. The broker uses each key for its own job, and when Stalwart refuses one it does not try the other.
+
+| Key | For | Cannot |
+| --- | --- | --- |
+| `api.key` | Domains, mailboxes and their passwords, forwarders, DKIM keys; loading a new certificate | Read mail, change the server's settings, read or set a mailbox's automatic reply |
+| `settings.key` | A mailbox's automatic reply, its lists of senders and its mail rules, in every mailbox | See below |
+
+Stalwart lets an account change another one's reply only with the right `impersonate`. That is why the second key exists: with this right in the first role, one key could do everything. `SETTINGS_PERMISSIONS` in [`stalwart-setup.py`](../scripts/install/email/stalwart-setup.py) lists all thirteen rights it has, each with the line of Stalwart 1.4.0's source that asks for it. What follows was read in that source:
+
+- **It can** read and change the reply, the senders and the rules of every mailbox. A rule can throw mail away, move it or answer it; it cannot pass mail on.
+- **It can also**, because of `impersonate`, put a file for upload into any account, fetch a stored file whose full id it knows (nothing it may ask tells it a message's id), and read a mailbox's name and addresses over WebDAV.
+- **It cannot** list or read mail or folders, send mail, sign in to IMAP, SMTP, POP3 or ManageSieve, read calendars, contacts or files, or see or change accounts, passwords, roles, keys, domains or settings. Each of these asks for a right the role does not have.
+- **If Exchange were on, it could do everything a mailbox's owner can, in every mailbox:** read, send, delete. Exchange's own impersonation asks for that one right and then works with the mailbox's rights, so no right left out of the role stops it; only the setting does. Stalwart has Exchange off unless someone turns it on. The installer writes it off each time it sets the mail server up, and stops if it reads anything else; each run of it checks the running server too. The broker checks as well: before each request with this key it asks Stalwart, without the key, for Exchange's address, and uses the key only when the answer is that there is none. Otherwise it refuses, and says to run the installer again. That keeps the broker from using the key then; it does not make the key harmless. Do not turn Exchange on while this key exists.
+
+Root can read the mail on the disk without any key. So these limits are not there against a stolen root: they are there so that a mistake in the broker's code for these settings cannot read, send or delete mail.
+
 ## How a website is laid out
 
 A website is one hosting account:
@@ -119,6 +137,8 @@ SFTP keys lie in `/etc/sifruno/ssh/authorized_keys`, where the website's own use
 The New website wizard is a job of the panel's, outside the request that asked for it. It makes the hosting account, puts the site live, asks for a certificate, makes the database, and installs WordPress or adds a first page.
 
 A certificate that cannot be had does not stop it. The website is made on http, the step says why and what to do (most often: the domain does not point here yet), and the panel asks again by itself, at most every 6 hours. Any other failed step undoes the job: the panel removes the database, its user and the hosting account that this job made, and nothing else. What it could not remove, it names.
+
+A test copy of a WordPress website is the same job with another last step. Before it makes the account, the broker looks whether that WordPress can be copied and how much room it takes; at the end the broker fills the new website from it. Each step there runs as one of the two websites' users: the files go through a pipe from a `tar` that reads as the one to a `tar` that writes as the other, and the database is read and loaded with two temporary MariaDB users, each for one database. Until WordPress says that it is the copy, the new website answers 503. A copy that does not finish is taken away like any other failed job; what could not be removed is tried again until it is gone, also after the panel restarts. `copy-jobs.json` beside the jobs says which website each copy was made from.
 
 The jobs a website goes through after that have pictures of their own: [moving one here](diagrams/move-website.svg), [backing up and restoring](diagrams/backup-restore.svg) and [deploying from Git](diagrams/git-deploy.svg).
 
@@ -205,7 +225,7 @@ These parts are read line by line by a person before a merge, and their commits 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
 - **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), and the token rules in `internal/api/sites.go`;
-- **credentials:** the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
+- **credentials:** the mail server's two keys and their rights in `scripts/install/email/stalwart-setup.py`, the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 
 [Reading guide for a reviewer](review-guide.md) puts the whole code in an order to read, with what must hold at each stop.

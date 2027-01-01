@@ -782,6 +782,14 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 	if err != nil {
 		return Account{}, err
 	}
+	return s.installProtection(ctx, items, index, want, rules, actor, in.Reason)
+}
+
+// installProtection installs want as the whole set of items[index], journaled,
+// with the store lock held. rules are the folders of the website's own files.
+func (s *store) installProtection(ctx context.Context, items []record, index int, want siteProtection, rules []olsweb.Folder, actor, reason string) (Account, error) {
+	r := items[index]
+	id := r.Account.ID
 	encoded := encodeProtection(want)
 	folders, files := want.render(siteName(id))
 	if !validStoredProtection(id, encoded) || olsweb.CheckProtected(siteName(id), rules, folders) != nil {
@@ -803,7 +811,7 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 			return Account{}, err
 		}
 	}
-	r.Pending = &pending{Action: "protection", Target: protectionDigest(encoded), Actor: actor, Reason: in.Reason}
+	r.Pending = &pending{Action: "protection", Target: protectionDigest(encoded), Actor: actor, Reason: reason}
 	r.ProtectionNext = encoded
 	r.Version = r.version()
 	next := append([]record(nil), items...)
@@ -817,8 +825,8 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 	before := r.Account
 	after := r.Account
 	after.Revision++
-	intent := operationEvent{OperationID: operationID, Action: "protection", Status: "intended", Actor: actor, Reason: in.Reason, Before: &before, After: after}
-	r, err = s.appendEvent(r, intent)
+	intent := operationEvent{OperationID: operationID, Action: "protection", Status: "intended", Actor: actor, Reason: reason, Before: &before, After: after}
+	r, err := s.appendEvent(r, intent)
 	if err != nil {
 		return Account{}, ErrRecovery
 	}
@@ -840,7 +848,7 @@ func (s *store) changeProtection(ctx context.Context, id string, in ProtectionIn
 	r.Version = r.version()
 	r.Account.Revision++
 	r.Account.UpdatedAt = time.Now().UTC()
-	r.Actor, r.Reason = actor, in.Reason
+	r.Actor, r.Reason = actor, reason
 	operation := *r.Pending
 	r.Pending = nil
 	if _, e := s.resultEvent(r, operation, "succeeded"); e != nil {

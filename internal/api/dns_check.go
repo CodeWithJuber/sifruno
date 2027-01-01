@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/miekg/dns"
 	"sifruno/internal/hostaccounts"
 )
 
@@ -36,12 +37,20 @@ import (
 // *net.Resolver's LookupNetIP, with network "ip4" (A records) or "ip6" (AAAA
 // records), its LookupNS (NS records) and its LookupMX (MX records, for
 // website_email_move_arrival.go). LookupDS gives the name's DS records, and
-// no error when the parent zone says there are none.
+// no error when the parent zone says there are none. For Mail health
+// (website_mail_health.go): LookupTXT is *net.Resolver's (TXT records, the
+// strings of each joined); LookupAddr gives the names of an address's PTR
+// records, and LookupAt a name's records of one type, asked of one name
+// server itself or of this server's resolvers, both never from /etc/hosts
+// (dns_ask.go).
 type DNSLookup interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	LookupNS(ctx context.Context, name string) ([]*net.NS, error)
 	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
 	LookupDS(ctx context.Context, name string) (dsRecords, error)
+	LookupTXT(ctx context.Context, name string) ([]string, error)
+	LookupAddr(ctx context.Context, addr string) ([]string, error)
+	LookupAt(ctx context.Context, at netip.Addr, name string, qtype uint16) ([]dns.RR, error)
 }
 
 var (

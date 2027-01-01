@@ -13,7 +13,7 @@ import { validSession } from "./sites-api";
 export type PhpSettingName = "memory_limit" | "upload_max_filesize" | "post_max_size" | "max_execution_time" | "max_input_time" | "max_input_vars";
 // size: digits then K, M or G. seconds and count: plain digits.
 export type PhpSettingKind = "size" | "seconds" | "count";
-// panel: set on this tab. move: brought by a server move.
+// panel: set on this page. move: brought by a server move.
 export type PhpSettingSource = "panel" | "move";
 
 // What the website runs with for one name. locked: written as
@@ -540,7 +540,7 @@ export function checkSet(settings: readonly PhpSettingInput[], memoryLimitMax?: 
   if (!Array.isArray(settings) || settings.length > phpSettingRules.length) return { settings: [], fields: {}, problem: `at most ${phpSettingRules.length} settings` };
   const draft: PhpDraft = {};
   for (const s of settings) {
-    if (!object(s) || !isPhpSettingName(s.name) || !text(s.value)) return { settings: [], fields: {}, problem: `${object(s) && text(s.name) ? s.name : "a setting"} is not one of the six this tab sets` };
+    if (!object(s) || !isPhpSettingName(s.name) || !text(s.value)) return { settings: [], fields: {}, problem: `${object(s) && text(s.name) ? s.name : "a setting"} is not one of the six this page sets` };
     if (draft[s.name] !== undefined) return { settings: [], fields: {}, problem: `${s.name} is given twice` };
     if (!s.value.trim()) return { settings: [], fields: { [s.name]: "Enter a value, or leave the setting out to use PHP's default." }, problem: undefined };
     draft[s.name] = s.value;

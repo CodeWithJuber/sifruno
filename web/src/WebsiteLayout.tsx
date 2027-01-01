@@ -163,7 +163,8 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
 
   if (!w.site) return <div className="flex w-full max-w-3xl flex-col gap-4">
     {w.problem
-      ? <><h1 id="page-title" className="sr-only">Website</h1><ProblemAlert problem={w.problem} onRetry={w.problem.status === 404 ? undefined : w.retry} testId="websites-problem" /></>
+      ? <><h1 id="page-title" className="sr-only">Website</h1><ProblemAlert problem={w.problem} onRetry={w.problem.status === 404 ? undefined : w.retry} testId="websites-problem" />
+        {w.problem.status === 404 && <Link to="/websites" className={linkButton("outline", "w-fit")} data-testid="website-missing-back">Back to all websites</Link>}</>
       : w.loading && <div className={`${panel} flex flex-col gap-4 p-4 md:p-6`} aria-busy="true"><h1 id="page-title" className="sr-only">Loading the website</h1><Skeleton className="h-8 w-1/2" /><Skeleton className="h-6 w-3/4" /></div>}
     {announcer}
   </div>;
@@ -432,7 +433,7 @@ function DetailsSection() {
       <dt className={fact}>{viewer.restricted ? "SFTP username" : "Hosting account"}</dt><dd className={value} data-testid="website-username"><code>{site.username}</code></dd>
       {site.kind === "php" && <><dt className={fact}>SFTP</dt><dd className={value} data-testid="website-files">As <code>{site.username}</code>, with an SSH key, into <code>public_html</code></dd></>}
       {/* A partly deleted website no longer runs, so it sends nothing. */}
-      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail restricted={viewer.restricted} />}
+      {site.kind === "wordpress" && site.state !== "partly_deleted" && <WordPressEmail accountId={site.account_id} restricted={viewer.restricted} />}
     </dl>
     <Disclosure label="Technical details" bodyClassName="max-w-none">
       <dl className={list}>
@@ -462,14 +463,14 @@ function DetailsSection() {
 // way for a website to send email: the Email page's own sentences, in the
 // reader's view (a customer the step to take, an admin what to tell
 // customers), with a link to the section that says it in full.
-function WordPressEmail({ restricted }: { restricted: boolean }) {
+function WordPressEmail({ accountId, restricted }: { accountId: string; restricted: boolean }) {
   const note = wordpressEmailNote(emailViewFor(restricted));
   return <>
     <dt className="col-span-full text-muted-foreground">Email</dt>
     <dd className="col-span-full flex min-w-0 max-w-prose flex-col gap-1" data-testid="website-email-note" data-view={emailViewFor(restricted)}>
       <div className="text-foreground" data-testid="website-email-note-title">{note.title}</div>
       <div className="text-muted-foreground" data-testid="website-email-note-text">{note.text}{" "}
-        <Link to={note.link.to} hash={note.link.hash} className="text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
+        <Link to="/websites/sites/$accountId/email" params={{ accountId }} hash={note.link.hash} className="text-primary underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" data-testid="website-email-note-link">{note.link.text}</Link>
       </div>
     </dd>
   </>;

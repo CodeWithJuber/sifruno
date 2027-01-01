@@ -72,17 +72,18 @@ function subscribeDirection(onChange: () => void) {
 }
 const documentDirection = (): "ltr" | "rtl" => document.documentElement.dir.toLowerCase() === "rtl" ? "rtl" : "ltr";
 
-// Where "View as customer" was started, so that going back returns there; kept
-// for this tab, since a reload keeps the session's view.
+// The address "View as customer" was started from, with its search, so that
+// going back returns to the same list; kept for this tab, since a reload
+// keeps the session's view.
 const viewAsFromKey = "sifruno-view-as-from";
-function keepViewAsFrom(pathname: string) {
-  try { window.sessionStorage.setItem(viewAsFromKey, pathname); } catch { /* Storage refused: going back then opens Customers. */ }
+function keepViewAsFrom(href: string) {
+  try { window.sessionStorage.setItem(viewAsFromKey, href); } catch { /* Storage refused: going back then opens Customers. */ }
 }
 function takeViewAsFrom(): string {
   try {
     const from = window.sessionStorage.getItem(viewAsFromKey) ?? "";
     window.sessionStorage.removeItem(viewAsFromKey);
-    if (pageForPath(from)) return from;
+    if (pageForPath(from.split(/[?#]/)[0])) return from;
   } catch { /* As above. */ }
   return "/customers";
 }
@@ -104,6 +105,7 @@ const ranges = ["60", "300", "600"];
 export function AppShell() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const href = useRouterState({ select: (s) => s.location.href });
   const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
   const page = pageForPath(pathname);
   const direction = useSyncExternalStore(subscribeDirection, documentDirection);
@@ -112,10 +114,6 @@ export function AppShell() {
   const range = ranges.includes(rangeParam) ? rangeParam : "60";
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
-  // The websites in search. A customer's are read when it signs in too: how
-  // many there are decides its menu. Undefined until read.
-  const [readSites, setReadSites] = useState<Website[]>();
-  const paletteSites = useMemo(() => readSites ?? [], [readSites]);
   // The customer logins in the admin's search; undefined until read.
   const [paletteCustomers, setPaletteCustomers] = useState<PaletteCustomer[]>();
   // A change chosen in search; round tells two choices of one apart.
@@ -133,6 +131,14 @@ export function AppShell() {
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   // Who is signed in. Private pages wait for this; monitoring pages do not.
   const [auth, setAuth] = useState<{ checked: boolean; session: AuthSession | null; adminRequired: boolean; error: string }>({ checked: false, session: null, adminRequired: false, error: "" });
+  // The websites in search. A customer's are read when it signs in too: how
+  // many there are decides its menu. Undefined until read.
+  // whose: the sign-in (and the view as a customer) they were read for, so
+  // one login's websites never shape another's menu.
+  const [sitesRead, setSitesRead] = useState<{ whose: string; sites: Website[] }>();
+  const whose = `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}`;
+  const readSites = sitesRead?.whose === whose ? sitesRead.sites : undefined;
+  const paletteSites = useMemo(() => readSites ?? [], [readSites]);
   // Bumped on sign-out so the kept-alive screens drop what they had loaded.
   const [authEpoch, setAuthEpoch] = useState(0);
   const handoffSequence = useRef(0);
@@ -207,7 +213,7 @@ export function AppShell() {
     try { forgetWelcome(window.sessionStorage); } catch { /* Storage refused: nothing was kept. */ }
     setAuth((current) => ({ ...current, session: null }));
     setVisited(new Set());
-    setReadSites(undefined);
+    setSitesRead(undefined);
     setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
   }, [auth.session]);
@@ -216,18 +222,18 @@ export function AppShell() {
   const switchView = useCallback((session: AuthSession, to: string) => {
     setAuth((current) => ({ ...current, session }));
     setVisited(new Set());
-    setReadSites(undefined);
+    setSitesRead(undefined);
     setPaletteCustomers(undefined);
     setAuthEpoch((value) => value + 1);
     refresh();
-    navigate({ to });
+    navigate({ href: to });
   }, [navigate, refresh]);
   const viewAs = useCallback(async (username: string, accountId?: string) => {
     if (!auth.session) return;
     const session = await viewAsCustomer(auth.session.csrf_token, username);
-    keepViewAsFrom(pathname);
+    keepViewAsFrom(href);
     switchView(session, accountId ? `/websites/sites/${accountId}` : "/");
-  }, [auth.session, pathname, switchView]);
+  }, [auth.session, href, switchView]);
   const endViewAs = useCallback(async () => {
     if (!auth.session) return;
     const session = await endViewAsRequest(auth.session.csrf_token);
@@ -273,13 +279,13 @@ export function AppShell() {
   useEffect(() => {
     if (!sitesWanted) return;
     const controller = new AbortController();
-    listWebsites({ signal: controller.signal }).then(setReadSites).catch(() => {
+    listWebsites({ signal: controller.signal }).then((sites) => setSitesRead({ whose, sites })).catch(() => {
       // Search still lists pages and actions, and a customer has the menu
       // above its websites; the websites come back on the next read.
-      if (!controller.signal.aborted) setReadSites((current) => current ?? []);
+      if (!controller.signal.aborted) setSitesRead((current) => current?.whose === whose ? current : { whose, sites: [] });
     });
     return () => controller.abort();
-  }, [sitesWanted, paletteOpen, customerRevision, auth.session?.view_as]);
+  }, [sitesWanted, paletteOpen, customerRevision, whose]);
   // The customer logins, for an admin's own session that may list them,
   // read with the websites each time search opens. A customer, and an admin
   // viewing as one, never asks for them.
@@ -380,7 +386,12 @@ export function AppShell() {
     return {
       accountId: panelId, domain: known?.domain, url: known && known.state !== "partly_deleted" ? known.url || undefined : undefined, gone: Boolean(panelSite?.gone), siteActions, current,
       tabs: panelSite?.gone ? [] : websiteSections(known?.state ?? "active", siteActions, current, can(phpSettingsRoutes.read), !limited && can(openRoute)),
-      back: !limited ? { to: "/websites", label: "Back to the server panel" } : onlySite || !readSites ? undefined : { to: "/websites", label: "All websites" },
+      back: !limited ? { to: "/websites", label: "Back to the server panel" } : !readSites ? undefined
+        // One website needs no list, except from an address that is not it
+        // (back to the one it has) or that is no longer there.
+        : onlySite && onlySite.account_id !== panelId ? { to: `/websites/sites/${onlySite.account_id}`, label: "Back to your website" }
+        : onlySite && !panelSite?.gone ? undefined
+        : { to: "/websites", label: "All websites" },
     };
   }, [panelId, panelSite, websiteId, pathname, session, limited, onlySite, readSites]);
   // The menu's filter lists the tools of the website whose panel is open; for

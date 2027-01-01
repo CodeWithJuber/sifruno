@@ -636,7 +636,8 @@ try {
   check("the new password signs in", (await fresh.page.getByTestId("signed-in-as").innerText()).includes(customer));
 
   console.log("## Admin: view as the customer");
-  await admin.goto(origin + "/customers");
+  await admin.goto(origin + `/customers?q=${customer}`);
+  await shows(admin, "customers");
   await row.getByTestId("view-as").click();
   await admin.getByTestId("view-as-banner").waitFor();
   const banner = await admin.getByTestId("view-as-banner").innerText();
@@ -648,11 +649,19 @@ try {
   await shows(admin, admin.getByTestId("websites-count").filter({ hasText: "website" }));
   check("while viewing, the admin sees only the customer's website", (await admin.getByTestId("websites-count").innerText()).trim() === "1 website");
   check("while viewing, New website is not offered", (await admin.getByTestId("new-website-link").count()) === 0);
+  // The menu reads the websites on its own, apart from the page.
+  await shows(admin, "menu-panel");
   const adminMenu = await admin.locator('[data-slot="sidebar-menu-button"]').evaluateAll((items) => items.map((i) => i.textContent.trim()));
   check("while viewing, the menu is the customer's", adminMenu.join(",") === websiteMenu && (await admin.getByTestId("menu-more").count()) === 0, adminMenu.join(","));
   const viewing = await call(admin, "GET", `/api/v1/websites/sites/${siteB.account_id}`);
   check("while viewing, the other website is refused", viewing.status === 404, `HTTP ${viewing.status}`);
   await admin.screenshot({ path: join(outDir, "1440-admin-view-as.png") });
+  await admin.goto(`${origin}/websites/sites/${siteB.account_id}`);
+  await shows(admin, "website-missing-back");
+  check("at the other website's address the menu leads back to the customer's own", (await admin.getByTestId("menu-back").innerText()).trim() === "Back to your website");
+  await admin.getByTestId("menu-back").click();
+  await shows(admin, "website-tools");
+  check("and that opens it", path(admin) === `/websites/sites/${siteA.account_id}`);
   const phoneAdmin = await context({ width: 390, height: 844 });
   await phoneAdmin.ctx.addCookies(await admin.context().cookies());
   await phoneAdmin.page.goto(origin + "/websites", { waitUntil: "domcontentloaded", timeout: 60_000 });
@@ -662,6 +671,7 @@ try {
   await admin.getByTestId("end-view-as").click();
   await shows(admin, "customers");
   check("Back to admin view ends viewing and returns to Customers", (await admin.getByTestId("view-as-banner").count()) === 0 && path(admin) === "/customers");
+  check("with the search it began with", new URL(admin.url()).searchParams.get("q") === customer, admin.url());
   const both = JSON.parse((await call(admin, "GET", "/api/v1/websites/sites")).text).sites.length;
   check("the admin sees every website again", both >= 2, String(both));
 

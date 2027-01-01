@@ -57,7 +57,7 @@ function PointDomain({ site, fine, admin, hostName, canCheck }: { site: Domains;
   const [open] = useState(() => startsOpen(site, names, new Date(), certificatesNotSetUp(site)));
   return <div id={pointDomainCard}>
     <Disclosure open={open} testId="point-domain" bodyClassName="max-w-2xl ps-0" label={<span data-testid="show-point-domain">{fine ? <>Check where <bdi translate="no">{site.domain}</bdi> points</> : <DnsWords words={dnsTitle(site.domain)} />}</span>}>
-      <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
+      <DnsHelp id="dns-main-domain" domain={site.domain} names={names} address={addressFrom(site.point_to)} admin={admin} hostName={hostName} accountId={site.account_id} check={offersCheck(site, canCheck) ? { accountId: site.account_id } : undefined} />
     </Disclosure>
   </div>;
 }
@@ -65,7 +65,7 @@ function PointDomain({ site, fine, admin, hostName, canCheck }: { site: Domains;
 // The Main domain's certificate has missed its renewal (renewalMissed, the
 // state Home lists as "certificate not renewed" and links here for): the
 // tab says so first, with when it ends, why and the next step
-// (renewalNotice). Where the step is on this tab, "Go to" opens the Main
+// (renewalNotice). Where the step is on this page, "Go to" opens the Main
 // domain's card below, under Domains (it starts open in this state), and
 // moves focus to the check, or to the card's title for the record.
 // Where it is the website's folder, "Go to" opens an admin's
@@ -386,7 +386,7 @@ export function SiteDomains({ accountId }: { accountId: string }) {
           {alias.https === "off" && <p className="text-sm text-muted-foreground" data-testid="domain-https-note">{aliasHttps(alias.https, !viewer.restricted, hostName).detail}</p>}
           {/* The Main domain's card below covers its www. */}
           {astray.includes(alias) && <AliasRecord open={openAstray} name={alias.name}>
-            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} />
+            <DnsHelp id={`dns-${alias.name.replace(/[^a-z0-9-]/g, "-")}`} domain={alias.name} address={addressFrom(site.point_to)} admin={!viewer.restricted} hostName={hostName} accountId={site.account_id} />
           </AliasRecord>}
         </li>)}
       </ul>

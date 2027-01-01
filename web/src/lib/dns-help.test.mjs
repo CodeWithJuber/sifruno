@@ -364,7 +364,7 @@ test("renewal missed: with certificates not set up on this server, the admin is 
   assert.equal(admin.when, "It ends on 22 Dec 2026, 10 days from now.");
   assert.equal(dns.plain(admin.cause), "Certificates are not set up on this server, so the panel cannot renew it.");
   assert.equal(dns.plain(admin.next), "Next step: set up certificates on this server before then. The panel then renews it by itself.");
-  assert.equal(admin.go, undefined, "nothing on this tab sets them up");
+  assert.equal(admin.go, undefined, "nothing on this page sets them up");
   // The installer again, with the options the server was installed with:
   // a run without them turns them off (docs/installation.md). The
   // one-line installer leaves no ./install.sh behind: the get.sh it

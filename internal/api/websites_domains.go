@@ -240,6 +240,9 @@ func registerWebsiteDomains(a huma.API, o Options) {
 		case len(t.domains.Aliases) >= hostaccounts.MaxSiteAliases:
 			return nil, huma.Error422UnprocessableEntity("A website can have at most 15 other domains. Remove one first.")
 		}
+		if err := planRoom(ctx, o, t.account, planDomains, func() (int, error) { return len(t.domains.Aliases), nil }); err != nil {
+			return nil, err
+		}
 		if err := customerMayAdd(ctx, o, domain); err != nil {
 			return nil, err
 		}

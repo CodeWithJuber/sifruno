@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Firewall and sign-in blocking.** Under **Security**, **Firewall**, an admin
+  sees what the firewall lets in and turns it on, with the ports SSH uses always
+  opened first. Sign-in blocking, off until you turn it on, blocks an address
+  for an hour after 5 failed sign-ins to SSH or the panel within 10 minutes; the
+  page lists blocked addresses, unblocks one after a confirmation, and keeps a
+  list of addresses that are never blocked. The installer's `--protect-signins`
+  turns it on at install; an update never does. Email sign-ins are not covered
+  yet, nor IPv6 addresses.
 - **Make several mailboxes at once.** On a website's Email page, **Make several**
   takes a list with a name on each line, typed, pasted or opened from a CSV file,
   as cPanel's Address Importer does. A line can also give a password and a size

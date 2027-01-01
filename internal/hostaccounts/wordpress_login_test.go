@@ -216,7 +216,7 @@ func TestWordPressLoginRefusals(t *testing.T) {
 		t.Errorf("no administrator: %v", err)
 	}
 	for _, address := range []string{"https://other.test", "https://fixture.test.other.test", "https://ada@fixture.test", "https://fixture.test:8443", "ftp://fixture.test", "//fixture.test",
-		"https://fixture.test/blog", "https://fixture.test?x", "https://fixture.test#x", "javascript:alert(1)", "https://fixture.test\\@other.test", "", "https://www.fixture.test"} {
+		"https://fixture.test/blog", "https://fixture.test?x", "https://fixture.test#x", "javascript:alert(1)", "https://fixture.test\\@other.test", "", "https://www.www.fixture.test", "https://wwwfixture.test", "https://www.fixture.test.other.test"} {
 		f.wpFound = good
 		f.wpFound.Address = address
 		if got, err := s.wordPressLogin(ctx, a.ID, in, "op"); loginReason(err) != WordPressLoginAddress {
@@ -226,15 +226,27 @@ func TestWordPressLoginRefusals(t *testing.T) {
 	if len(loginFiles(t, a)) != 0 || loginRecords(t, s) != 0 || len(s.fileRuns) != 0 {
 		t.Fatal("a refusal left a file, a record or a held place")
 	}
+	// The web server answers a name's www. form for the same website, listed or
+	// not, and no other website can have it.
+	f.wpFound = good
+	f.wpFound.Address = "https://www.fixture.test"
+	if got, err := s.wordPressLogin(ctx, a.ID, in, "op"); err != nil || !strings.HasPrefix(got.URL, "https://www.fixture.test/sifruno-login-") {
+		t.Errorf("the www. form: %+v %v", got, err)
+	}
 	// An alias of the website is its own address, and http stays http.
-	live, err := s.setSiteDomains(ctx, a.ID, SiteDomainsInput{Aliases: []string{"www.fixture.test"}, Redirects: []SiteRedirect{}, ExpectedRevision: a.Revision, Reason: "x"}, "op")
+	live, err := s.setSiteDomains(ctx, a.ID, SiteDomainsInput{Aliases: []string{"www.shop.test"}, Redirects: []SiteRedirect{}, ExpectedRevision: a.Revision, Reason: "x"}, "op")
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.wpFound = good
-	f.wpFound.Address = "http://WWW.fixture.test/"
-	if got, err := s.wordPressLogin(ctx, a.ID, loginFor(live.Account), "op"); err != nil || !strings.HasPrefix(got.URL, "http://www.fixture.test/sifruno-login-") {
-		t.Errorf("an alias: %+v %v", got, err)
+	for address, want := range map[string]string{"http://WWW.shop.test/": "http://www.shop.test/", "https://shop.test": "https://shop.test/"} {
+		f.wpFound.Address = address
+		if got, err := s.wordPressLogin(ctx, a.ID, loginFor(live.Account), "op"); err != nil || !strings.HasPrefix(got.URL, want+"sifruno-login-") {
+			t.Errorf("an alias, %s: %+v %v", address, got, err)
+		}
+	}
+	if _, err := s.create(ctx, CreateInput{Username: "otheracct", Domain: "www.fixture.test", Reason: "x"}, "op"); !errors.Is(err, ErrConflict) {
+		t.Errorf("another website with the www. form: %v", err)
 	}
 	suspended, err := s.setState(ctx, a.ID, StateInput{State: "suspended", ExpectedRevision: live.Account.Revision, Reason: "x"}, "op")
 	if err != nil {
@@ -456,9 +468,11 @@ func TestReadWordPressLogin(t *testing.T) {
 			}
 		}
 	}
-	args := strings.Join(wordPressLoginArgs(), " ")
-	if !strings.Contains(args, "--skip-plugins") || !strings.Contains(args, "--skip-themes") {
-		t.Error("the run loads the website's plugins or theme")
+	// Without the website's plugins and theme, with its domain for a
+	// wp-config.php that asks for it, and not by --url.
+	want := []string{"--exec=$_SERVER['HTTP_HOST'] = $_SERVER['SERVER_NAME'] = 'fixture.test';", "eval", wordPressLoginScript, "--skip-plugins", "--skip-themes"}
+	if args := wordPressLoginArgs("fixture.test"); !slices.Equal(args, want) {
+		t.Errorf("the run's arguments: %q", args)
 	}
 }
 
@@ -543,7 +557,9 @@ switch (trim((string) @file_get_contents(__DIR__ . '/mode'))) {
   case 'leaves': header('Location: https://other.test/'); setcookie('theirs', 'x'); register_shutdown_function(function () { echo 'NOISE'; }); exit;
 }
 function get_userdata($id) { return array(7 => (object) array('ID' => 7, 'roles' => array('administrator')), 8 => (object) array('ID' => 8, 'roles' => array('editor')))[$id] ?? false; }
-function wp_set_auth_cookie($id) { setcookie('wordpress_logged_in', 'user-' . $id, 0, '/', '', false, true); file_put_contents(__DIR__ . '/signed-in', "$id\n", FILE_APPEND | LOCK_EX); }
+function is_ssl() { return ($_SERVER['HTTPS'] ?? '') === 'on'; }
+function force_ssl_admin() { return file_exists(__DIR__ . '/forced'); }
+function wp_set_auth_cookie($id, $remember, $secure) { setcookie('wordpress_logged_in', 'user-' . $id, 0, '/', '', $secure, true); file_put_contents(__DIR__ . '/signed-in', "$id\n", FILE_APPEND | LOCK_EX); }
 function admin_url() { return 'https://fixture.test/wp-admin/'; }
 `
 
@@ -626,7 +642,7 @@ func TestWordPressLoginPageSignsInOnce(t *testing.T) {
 	policy := res.Header.Get("Content-Security-Policy")
 	_, nonce, _ := strings.Cut(policy, "script-src 'nonce-")
 	nonce, _, _ = strings.Cut(nonce, "'")
-	if quiet("the page", res); res.StatusCode != 200 || len(nonce) != 32 || !strings.Contains(body, `<script nonce="`+nonce+`">`) || !strings.Contains(body, `<form method="post">`) || !strings.Contains(policy, "default-src 'none'") || !strings.Contains(policy, "form-action 'self'") {
+	if quiet("the page", res); res.StatusCode != 200 || len(nonce) != 32 || !strings.Contains(body, `<script data-cfasync="false" nonce="`+nonce+`">`) || !strings.Contains(body, `<form method="post">`) || !strings.Contains(policy, "default-src 'none'") || !strings.Contains(policy, "form-action 'self'") {
 		t.Fatalf("the page that sends the secret: %d %s %s", res.StatusCode, policy, body)
 	}
 	res, body = do("POST", page, secret)
@@ -729,6 +745,20 @@ func TestWordPressLoginPageSignsInOnce(t *testing.T) {
 		t.Errorf("%d sign-ins, %d before", signedIn(), before)
 	}
 	_ = os.Remove(in("mode"))
+
+	// Where wp-admin wants https, it reads the secure cookie: also when https
+	// ends at a proxy and this request looks like plain http.
+	for _, forced := range []bool{false, true} {
+		if forced {
+			if err := os.WriteFile(in("forced"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res, _ = do("POST", press(), secret)
+		if cookies := res.Cookies(); res.StatusCode != 303 || len(cookies) != 1 || cookies[0].Secure != forced {
+			t.Errorf("https wanted %v: %d %v", forced, res.StatusCode, cookies)
+		}
+	}
 
 	// Somebody who is no administrator any more.
 	f.wpFound.Administrators = []WordPressAdministrator{{8, "eve"}}

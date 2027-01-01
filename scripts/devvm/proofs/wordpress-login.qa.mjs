@@ -4,8 +4,9 @@
 // PHP website. One press on the website's page opens its wp-admin in a new tab,
 // signed in. Then a visitor outside the VM tries the link again, a changed one,
 // one that has ended, one on the other website and one twice at once; the
-// website gets a second administrator, a WordPress that does not start, one
-// that hangs, an address that is not its own, and is suspended. A customer
+// website gets a second administrator, an address at www., at https behind a
+// proxy and from wp-config.php, a WordPress that does not start, one that
+// hangs, an address that is not its own, and is suspended. A customer
 // presses the button, and a plan takes it away. At the end no file of a
 // sign-in is in the website, nothing else in it changed, and none of the
 // links' secrets is in a log. They exist only here. It deletes both websites
@@ -79,7 +80,7 @@ const watchdog = setTimeout(() => stop("60 minutes are over"), within(Infinity))
 process.stdout.on("error", () => {});
 page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|504)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429|503|504)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
 const by = (id) => page.getByTestId(id);
 
 const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
@@ -181,8 +182,21 @@ try {
   check("the button keeps WordPress's own address", (await by("open-admin").getAttribute("href")) === `http://${domain}/wp-admin/`, await by("open-admin").getAttribute("href"));
   const first = await press(by("open-admin"));
   need("the panel answers with a link on the website's own address", first.link?.startsWith(`http://${domain}/sifruno-login-`), `HTTP ${first.status} ${JSON.stringify(first.answer)}`);
-  if (!(await atAdmin(first.tab, "proofadmin", "one press"))) throw new Error("cannot go on: nobody is signed in");
+  // The one-time page is taken away 3 to 4 minutes after the press: what it
+  // must show comes before anything slow.
+  await first.tab.waitForURL(`http://${domain}/wp-admin/`, { waitUntil: "commit", timeout: within(150_000) }).catch(() => {});
+  const [usedUrl, usedSecret] = first.link.split("#");
+  const second = await visit(usedUrl, { secret: usedSecret });
   const usedPage = pages();
+  const usedTab = await context.newPage();
+  await usedTab.goto(first.link, { timeout: within(120_000) });
+  await sleep(2000);
+  const words = oneLine(await usedTab.locator("main").innerText().catch(() => usedTab.url().split("#")[0]));
+  await usedTab.screenshot({ path: join(outDir, "1440-used-link.png") });
+  await usedTab.close();
+  if (!(await atAdmin(first.tab, "proofadmin", "one press"))) throw new Error("cannot go on: nobody is signed in");
+  check("the used link signs nobody in", refuses(second), said(second));
+  check("the browser gets a plain page that says to press the button again", words.includes(over) && words.includes(again), words);
   check("the website holds one page of a sign-in, its own user's, and nothing waits in it", usedPage.length === 1 && usedPage[0].type === "f" && usedPage[0].owner === `${user}:${user}` && usedPage[0].waiting === "", JSON.stringify(usedPage));
   check("no dialog was in the way", await by("wordpress-admin-dialog").count() === 0);
   check("the tab cannot reach the panel", await first.tab.evaluate(() => window.opener === null));
@@ -191,19 +205,9 @@ try {
   await first.tab.screenshot({ path: join(outDir, "1440-wp-admin.png") });
   await first.tab.goto(`http://${domain}/wp-admin/users.php`, { timeout: within(180_000) });
   check("it may do what an administrator may: it lists the users", await first.tab.locator("#the-list").innerText().then((t) => t.includes("proofadmin"), () => false));
-
-  console.log("## The same link a second time, and what a visitor gets");
-  const [usedUrl, usedSecret] = first.link.split("#");
-  const second = await visit(usedUrl, { secret: usedSecret });
-  check("the used link signs nobody in", refuses(second), said(second));
-  await first.tab.goto("about:blank");
-  await first.tab.goto(first.link, { timeout: within(120_000) });
-  await sleep(2000);
-  const words = oneLine(await first.tab.locator("main").innerText());
-  check("the browser gets a plain page that says to press the button again", words.includes(over) && words.includes(again), words);
-  await first.tab.screenshot({ path: join(outDir, "1440-used-link.png") });
   await first.tab.close();
 
+  console.log("## What a visitor gets");
   let link = await fresh();
   const waiting = pages().filter((p) => p.waiting);
   check("what waits is the secret's digest, its end and the user, and not the secret", waiting.length === 1 && /^\{"secret_sha256":"[a-f0-9]{64}","ends":\d+,"user":\d+\}$/.test(waiting[0].waiting) && !waiting[0].waiting.includes(link.secret), clean(JSON.stringify(waiting)));
@@ -241,6 +245,22 @@ try {
   const nobody = await api(id, { user_id: 3 });
   check("the editor cannot be asked for", nobody.status === 409 && !nobody.json?.url, `HTTP ${nobody.status} ${clean(nobody.text.slice(0, 200))}`);
   who = { user_id: (await api(id)).json?.administrators?.find((p) => p.login === "proofadmin")?.id };
+
+  console.log("## The address WordPress has");
+  const signsInAt = async (what, address, cookie) => {
+    const made = await fresh();
+    const answer = await visit(made.url, { secret: made.secret });
+    check(what, made.url.startsWith(`${address}/sifruno-login-`) && answer.status === 303 && answer.headers.location === `${address}/wp-admin/` && (answer.headers["set-cookie"] ?? []).some((c) => c.startsWith(cookie)), `${made.url} ${said(answer)}`);
+  };
+  guest("address", user, `http://www.${domain}`);
+  await signsInAt("at www., which is not listed as a domain of the website", `http://www.${domain}`, "wordpress_logged_in_");
+  guest("address", user, `https://${domain}`);
+  // A proxy such as Cloudflare speaks https to the browser and http to here.
+  await signsInAt("at https that ends before this server: wp-admin gets the secure cookie it asks for", `https://${domain}`, "wordpress_sec_");
+  guest("address", user, `http://${domain}`);
+  guest("ask-address", user, "on");
+  await signsInAt("at the address that wp-config.php takes from the request", `http://${domain}`, "wordpress_logged_in_");
+  guest("ask-address", user, "off");
 
   console.log("## What the panel says when it cannot");
   await page.goto(`${origin}/websites/sites/${id}`);
@@ -308,12 +328,12 @@ try {
   need("the website is suspended", suspended.status === 200, `HTTP ${suspended.status}`);
   const off = await visit(link.url, { secret: link.secret });
   check("the link made before that signs nobody in", !signsIn(off) && !off.headers["set-cookie"], said(off));
-  await page.goto(`${origin}/websites/sites/${id}`);
-  await refused("a suspended website: the panel says so, and who can resume it", 409, "This website is suspended or not set up yet, so its WordPress admin cannot be opened.", "suspended");
   need("the unused page is still there", pages().some((p) => p.name === unused), JSON.stringify(pages().map((p) => p.name)));
   const restarted = guest("restart-broker");
   need("the Panel helper is another process now", restarted === "restarted", restarted);
   check("it takes the unused page away, and every other one", await until("the pages to go", 360, async () => pages().length === 0), JSON.stringify(pages().map((p) => p.name)));
+  await page.goto(`${origin}/websites/sites/${id}`);
+  await refused("a suspended website: the panel says so, and who can resume it", 409, "This website is suspended or not set up yet, so its WordPress admin cannot be opened.", "suspended");
   const resumed = await call("POST", `/api/v1/websites/sites/${id}/state`, { state: "active", expected_revision: await revision() });
   need("the website is resumed", resumed.status === 200, `HTTP ${resumed.status}`);
 

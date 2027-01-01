@@ -146,11 +146,16 @@ func registerWebsiteWordPressLogin(a huma.API, o Options) {
 }
 
 // wordPressLoginOnSite: an http or https address of the sign-in page on one
-// of the website's own domains, and nothing else in it.
+// of the website's own domains, and nothing else in it. A name and its www.
+// form are one, as for the web server: no other website can have either
+// (hostaccounts.ErrDomainTaken).
 func wordPressLoginOnSite(address string, site Website) bool {
 	u, err := url.Parse(address)
+	own := func(name string) bool {
+		return strings.TrimPrefix(strings.ToLower(u.Host), "www.") == strings.TrimPrefix(name, "www.")
+	}
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && u.RawQuery == "" && u.Fragment == "" && wordPressLoginPage.MatchString(u.Path) &&
-		(strings.EqualFold(u.Host, site.Domain) || slices.ContainsFunc(site.Aliases, func(d WebsiteDomain) bool { return strings.EqualFold(u.Host, d.Name) }))
+		(own(site.Domain) || slices.ContainsFunc(site.Aliases, func(d WebsiteDomain) bool { return own(d.Name) }))
 }
 
 func wordPressLoginError(err error) error {

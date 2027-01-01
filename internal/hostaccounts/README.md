@@ -1710,10 +1710,14 @@ WordPress password is read, made or changed, and no plugin is installed.
   container answers is refused before any of its code runs.
 - One WP-CLI run, a script fixed in code (`wordPressLoginScript`), asks
   WordPress for its own address and its administrators, as the account's user,
-  with `--skip-plugins --skip-themes`, 45 seconds and 64 KiB of output. What it
-  prints is the site's claim: the address must be http or https on the site's
-  own domain or an alias, with no port, path or user, or nothing is made; a
-  name that cannot be shown is left out.
+  with `--skip-plugins --skip-themes`, 45 seconds and 64 KiB of output. It runs
+  with the account's own domain as the request's host name (`--exec`), for a
+  wp-config.php that builds the address from that; `--url` would also pick the
+  site of a multisite, and the main one is meant. What it prints is the site's
+  claim: the address must be http or https on the site's own domain or an
+  alias, each with or without `www.` (one name to OpenLiteSpeed and to
+  `domainTaken`), with no port, path or user, or nothing is made; a name that
+  cannot be shown is left out.
 - With several administrators and no `user_id` the answer is the list (at most
   100, `more` when there are others) and nothing is made.
 - Else the file helper writes `public_html/sifruno-login-<32 hex>.php` as a new
@@ -1725,7 +1729,9 @@ WordPress password is read, made or changed, and no plugin is installed.
   wrong, empties the file under a lock before anything is checked, so a link
   works once. It then loads WordPress without plugins and theme
   (`WP_INSTALLING`), checks that the user is an administrator, and lets
-  WordPress set its own cookies. What the site's code prints is never sent. A
+  WordPress set its own cookies: the secure one when the request is https or
+  WordPress wants https for wp-admin, as wp-admin itself decides, so that a
+  website with https at a proxy works. What the site's code prints is never sent. A
   used, ended or wrong link gets a plain page that says to press the button
   again.
 - `hostbroker-wordpress-login-v1` in the state file holds a record of each file

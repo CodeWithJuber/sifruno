@@ -41,9 +41,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
         sifruno_page(403, SIFRUNO_OVER, SIFRUNO_OVER_WHY, SIFRUNO_AGAIN);
     }
     // The secret leaves the address bar and the tab's history before it is sent.
+    // data-cfasync: Cloudflare's Rocket Loader leaves this script as it is.
     sifruno_page(200, 'Opening WordPress', 'You are being signed in.', '<form method="post"><input type="hidden" name="secret"></form>'
         . '<noscript><p>This page needs JavaScript, and your browser has it turned off. Turn it on for this website, then go back to the hosting panel and press "WordPress admin" again.</p></noscript>'
-        . "<script nonce=\"$sifruno_nonce\">const form = document.forms[0]; form.secret.value = location.hash.slice(1); history.replaceState(null, '', location.pathname); form.submit();</script>");
+        . "<script data-cfasync=\"false\" nonce=\"$sifruno_nonce\">const form = document.forms[0]; form.secret.value = location.hash.slice(1); history.replaceState(null, '', location.pathname); form.submit();</script>");
 }
 
 // What waits here is taken away before anything is checked. The lock lets one
@@ -90,7 +91,9 @@ if (!$sifruno_user || !in_array('administrator', (array) $sifruno_user->roles, t
 if (headers_sent()) {
     exit; // the cookies could not be sent: the page above
 }
-wp_set_auth_cookie($sifruno_user->ID);
+// As wp-admin decides which cookie it reads. Where https ends at a proxy, the
+// plugin that says so is not loaded here, and is_ssl() alone answers no.
+wp_set_auth_cookie($sifruno_user->ID, false, is_ssl() || force_ssl_admin());
 header('Location: ' . admin_url(), true, 303);
 $sifruno_started = true;
 exit;

@@ -176,11 +176,16 @@ func TestOpenWordPressAdminSaysWhatWentWrong(t *testing.T) {
 	}
 	b.err = nil
 	// An answer that leads anywhere else is not passed on, and no secret is.
-	for _, elsewhere := range []string{"https://other.test", "https://example.com.other.test", "https://example.com:8443", "https://ada@example.com", "ftp://example.com", "https://example.com/x"} {
+	for _, elsewhere := range []string{"https://other.test", "https://example.com.other.test", "https://example.com:8443", "https://ada@example.com", "ftp://example.com", "https://example.com/x", "https://www.www.example.com", "https://wwwexample.com", "https://blog.example.com"} {
 		b.site = elsewhere
 		if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 503 || strings.Contains(w.Body.String(), "#") {
 			t.Errorf("%s: %d %s", elsewhere, w.Code, w.Body)
 		}
+	}
+	// The www. form of the website's name is its own, listed or not.
+	b.site = "https://WWW.example.com"
+	if w := websiteRequest(f.handler, "POST", path, map[string]any{}, cookie, csrf); w.Code != 200 || !strings.Contains(w.Body.String(), `"https://WWW.example.com/sifruno-login-`) {
+		t.Errorf("the www. form: %d %s", w.Code, w.Body)
 	}
 	before := len(b.calls)
 	b.sitesBroker.mu.Lock()

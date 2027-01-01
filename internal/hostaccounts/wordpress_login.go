@@ -137,9 +137,13 @@ var wordPressLoginScript = `foreach ((array) glob(ABSPATH . 'sifruno-login-*.php
 $people = get_users(array('role' => 'administrator', 'orderby' => 'login', 'number' => ` + strconv.Itoa(maxWordPressAdministrators+1) + `, 'count_total' => false, 'fields' => array('ID', 'user_login')));
 echo "\n` + wordPressLoginMark + `", json_encode(array('address' => site_url('', 'admin'), 'administrators' => array_map(function ($user) { return array('id' => (int) $user->ID, 'login' => $user->user_login); }, $people))), "\n";`
 
-// wordPressLoginArgs is that run's arguments after WP-CLI's own.
-func wordPressLoginArgs() []string {
-	return []string{"eval", wordPressLoginScript, "--skip-plugins", "--skip-themes"}
+// wordPressLoginArgs is that run's arguments after WP-CLI's own. A
+// wp-config.php may build WordPress's address from the host name of the
+// request, so the run gets the website's own domain as that, before WordPress
+// loads. WP-CLI's --url would do it too, but on a multisite it also picks the
+// site: the one at that domain, or none, in place of the main one.
+func wordPressLoginArgs(domain string) []string {
+	return []string{"--exec=$_SERVER['HTTP_HOST'] = $_SERVER['SERVER_NAME'] = '" + domain + "';", "eval", wordPressLoginScript, "--skip-plugins", "--skip-themes"}
 }
 
 // wordPressFound is what WordPress said of itself. Its address is not checked
@@ -200,14 +204,16 @@ func (a WordPressAdministrator) valid() bool {
 
 // wordPressLoginSite is the scheme and host of WordPress's own address, when
 // that is one of the website's own domains with nothing after it: the browser
-// takes the secret there, and WordPress's cookies count only there.
+// takes the secret there, and WordPress's cookies count only there. A name and
+// its www. form are one (domainKey): the web server maps both to this website,
+// and no other account can have either.
 func wordPressLoginSite(address string, domains []string) (string, bool) {
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.User != nil || u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
 		return "", false
 	}
 	host := strings.ToLower(u.Host)
-	return u.Scheme + "://" + host, slices.Contains(domains, host)
+	return u.Scheme + "://" + host, slices.ContainsFunc(domains, func(d string) bool { return domainKey(d) == domainKey(host) })
 }
 
 // siteNames is the live site's domain and its aliases.

@@ -1,0 +1,107 @@
+// Security, Firewall and sign-in blocking in a browser, run by
+// `proof.sh security-ban` against the panel installed in the dev VM with
+// --protect-signins, after security-ban.guest.sh ssh-ban has blocked
+// 10.89.0.2 from SSH. The admin finds the page under Security, sees the
+// firewall, sign-in blocking and the blocked address, and unblocks it after
+// the confirmation. It signs in with the operator access key through the
+// SSH tunnel and prints no key or cookie.
+//   node security-ban.qa.mjs <origin> <key-file> <out-dir> [chrome-executable]
+import { mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const [origin, keyFile, outDir, chrome] = process.argv.slice(2);
+mkdirSync(outDir, { recursive: true });
+const blockedAddress = "10.89.0.2";
+let failed = 0;
+const check = (name, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${!ok && detail ? ` (${detail})` : ""}`); return Boolean(ok); };
+const step = (title) => console.log(`\n## ${title}`);
+const errors = [];
+
+class Client {
+  constructor() { this.cookie = ""; this.csrf = ""; }
+  async call(method, path, body) {
+    const response = await fetch(origin + path, { method, headers: { "Content-Type": "application/json", Origin: origin, ...(this.cookie ? { Cookie: this.cookie, "X-CSRF-Token": this.csrf } : {}) },
+      body: method === "GET" ? undefined : JSON.stringify(body ?? {}) });
+    const cookie = response.headers.get("set-cookie");
+    if (cookie) this.cookie = cookie.split(";")[0];
+    const value = await response.json().catch(() => ({}));
+    if (value?.csrf_token) this.csrf = value.csrf_token;
+    return { status: response.status, value };
+  }
+}
+
+// Light and dark, left to right and right to left, at a desktop's and a
+// phone's width: nothing runs out at the side.
+async function shoot(page, name) {
+  const wide = [];
+  for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ["light", "dark"]) for (const dir of ["ltr", "rtl"]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(([dark, dir]) => { document.documentElement.classList.toggle("dark", dark); document.documentElement.dir = dir; }, [theme === "dark", dir]);
+    await page.waitForTimeout(250);
+    const label = `${width}-${theme}-${dir}-${name}`;
+    if (await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('[role="dialog"]')].some((e) => e.scrollWidth > e.clientWidth + 1))) wide.push(label);
+    if ((theme === "light") === (dir === "ltr")) await page.screenshot({ path: join(outDir, `${label}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { document.documentElement.classList.remove("dark"); document.documentElement.dir = "ltr"; });
+  check(`${name}: nothing runs out at the side at 1440 and 390 px, light and dark, both directions`, wide.length === 0, wide.join(", "));
+}
+
+const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), args: ["--no-proxy-server"] });
+try {
+  step("1. The admin opens Security, Firewall");
+  const admin = new Client();
+  check("the access key signs in on the server", (await admin.call("POST", "/api/v1/session/login", { access_key: readFileSync(keyFile, "utf8").trim() })).status === 200);
+  const at = admin.cookie.indexOf("=");
+  const [name, value] = [admin.cookie.slice(0, at), admin.cookie.slice(at + 1)];
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addCookies([{ name, value, url: origin }]);
+  const page = await context.newPage();
+  page.setDefaultTimeout(120_000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(m.text()); });
+  await page.goto(`${origin}/security`);
+  const entry = page.getByTestId("nav-firewall").first();
+  await page.waitForLoadState("networkidle");
+  check("the menu has Firewall under Security", await entry.count() === 1);
+  if (await entry.isVisible()) await entry.click(); else await page.goto(`${origin}/security/firewall`);
+  await page.getByTestId("security-firewall-page").waitFor();
+  check("it opens the page", new URL(page.url()).pathname === "/security/firewall");
+  const by = (id) => page.getByTestId(id);
+  check("the firewall is on, with what it lets in", (await by("security-firewall").getAttribute("data-running")) === "true" && (await by("security-firewall-open").innerText()).includes("SSH"));
+  check("sign-in blocking is on, with its rule and what it covers", (await by("security-blocking").getAttribute("data-on")) === "true" && /5 failed sign-ins within 10 minutes block the address for 1 hour/.test(await by("security-blocking").innerText()));
+  check("it says email sign-ins are not covered yet", (await by("security-blocking").innerText()).includes("Email sign-ins are not covered yet"));
+  check("it names this server's own addresses and the admin's, which are never blocked", (await by("security-server-addresses").innerText()).includes("10.89.0.1") && /You are signed in from 127\.0\.0\.1, which is never blocked/.test(await by("security-your-address").innerText()));
+
+  step("2. The address blocked from SSH is listed");
+  const row = page.locator(`[data-testid="security-blocked-row"][data-address="${blockedAddress}"][data-service="ssh"]`);
+  check("10.89.0.2 is listed as blocked from SSH and SFTP, with since and until", await row.count() === 1 && /SSH and SFTP · since .* · until /.test(await row.innerText()), await by("security-blocked").innerText());
+  await shoot(page, "firewall-page");
+
+  step("3. Unblock, after the confirmation");
+  await row.getByTestId("security-unblock").click();
+  await by("security-unblock-confirm").waitFor();
+  check("the confirmation names the address and what happens next", (await by("security-unblock-confirm").innerText()).includes(blockedAddress));
+  await shoot(page, "unblock-confirm");
+  await by("security-unblock-cancel").click();
+  check("Not now changes nothing", await row.count() === 1 && (await admin.call("GET", "/api/v1/security")).value.blocked?.some((r) => r.address === blockedAddress));
+  await row.getByTestId("security-unblock").click();
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/v1/security/unblock"));
+  await by("security-unblock-confirm-button").click();
+  check("Unblock is answered with the new list", (await answer).status() === 200);
+  await row.waitFor({ state: "detached" });
+  check("the row is gone, and the page says the address can sign in again", await page.getByText(`${blockedAddress} can sign in to SSH and SFTP again.`).isVisible());
+  check("the server no longer lists it", !(await admin.call("GET", "/api/v1/security")).value.blocked?.some((r) => r.address === blockedAddress && r.service === "ssh"));
+  await shoot(page, "unblocked");
+
+  step("4. Technical details");
+  await page.getByText("Technical details", { exact: true }).click();
+  check("Technical details names the jails and the files", /jails .*sifruno-sshd/.test(await by("security-technical").innerText()) && (await by("security-technical").innerText()).includes("/etc/fail2ban/jail.d/sifruno-signins.local"));
+  check("no page error", errors.length === 0, errors.join(" | "));
+} catch (error) {
+  check("the browser's part ran to the end", false, error.message);
+} finally {
+  await browser.close();
+}
+process.exit(failed ? 1 : 0);

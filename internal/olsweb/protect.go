@@ -41,7 +41,7 @@ import (
 //   - A page in the cache goes through the same check, but the cache is kept
 //     out of it as well: noCacheUrl makes the module neither look up nor
 //     keep an address that holds the folder's path, so a page cached before
-//     the folder was protected is not used again.
+//     the folder was protected is not used again (uncachedFolders).
 //   - An error page for 401 is shown without the password, as the website
 //     set it (HttpSession::sendHttpError, KEEP_AUTH_INFO).
 //   - A path whose name starts with a dot cannot be protected, so the

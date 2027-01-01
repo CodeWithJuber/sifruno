@@ -438,11 +438,13 @@ var cacheSettings = [][2]string{
 
 // renderCache writes the vhost's "module cache" block. An active site gets
 // the module with its own store in CacheRoot, so the purge headers its PHP
-// sends act on its own pages only. A suspended site gets the module off and
-// nothing to look up: the module serves a cached page when the request
-// headers arrive, before the vhost's rewrite rules, so a store left on
-// would keep serving the site's pages past its 403 rule. The same holds for a
-// site whose app answers: its store has the pages of its PHP.
+// sends act on its own pages only. The module looks a page up after the
+// vhost's rewrite rules and the choice of the context
+// (src/modules/cache/cache.cpp checkAssignHandler, at the URI_MAP hook), so
+// the 403 of a suspended site and of a blocked address, which are rewrite
+// rules, come first. A suspended site gets the module off and nothing to look
+// up all the same, so that its pages do not rest on that order alone. So does
+// a site whose app answers: its store has the pages of its PHP.
 func renderCache(b *bytes.Buffer, v site) {
 	b.WriteString("\nmodule cache {\n")
 	if v.Suspended || v.App != nil {
@@ -459,13 +461,32 @@ func renderCache(b *bytes.Buffer, v site) {
 	for _, s := range cacheSettings {
 		kv(b, s[0], s[1])
 	}
-	// A page of a protected folder is never kept and never looked up: the
-	// module compares a part of the address, so the folder's path takes
-	// everything below it out of the cache (protect.go).
-	for _, p := range v.Protected {
-		kv(b, "noCacheUrl", p.Path)
+	for _, path := range uncachedFolders(v) {
+		kv(b, "noCacheUrl", path)
 	}
 	b.WriteString("}\n")
+}
+
+// uncachedFolders are the folders whose pages are never kept and never looked
+// up, each once: the protected ones and every converted one whose rule covers
+// the folder, whatever the rule is. The module compares a part of the
+// address, so a folder's path takes everything below it out of the cache. A
+// name closed in a folder that is open otherwise is not listed, as its name
+// may be a part of many other addresses; its context's access check closes it
+// (writeClosedContext). MaxFoldersPerSite bounds the lines: the module takes
+// 300 settings (src/lsiapi/modulemanager.h MAX_MODULE_CONFIG_LINES).
+func uncachedFolders(v site) []string {
+	var paths []string
+	for _, f := range v.Folders {
+		if f.whole() {
+			paths = append(paths, f.Path)
+		}
+	}
+	for _, p := range v.Protected {
+		paths = append(paths, p.Path)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
 }
 
 // renderACMEChallenge maps the HTTP-01 path to ACMEChallengeDir as static

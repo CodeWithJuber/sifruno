@@ -137,12 +137,12 @@ func TestProtectedFolderBesideConvertedOnes(t *testing.T) {
 	}
 	// Without protected folders nothing of the converted ones changes.
 	s.Sites[0].Protected = nil
-	if got := vhost(t, s); got != before || strings.Contains(got, "\ncontext exp:(?:)(?s)") || strings.Contains(got, "noCacheUrl") {
+	if got := vhost(t, s); got != before || strings.Contains(got, "\ncontext exp:(?:)(?s)") || strings.Contains(got, "sifruno-own") {
 		t.Error("the converted folders are written another way than before")
 	}
 }
 
-const closedBody = "  location                /var/lib/sifruno-suspended/\n  allowBrowse             0\n  rewrite  {\n    enable                0\n  }"
+const closedBody = "  location                /var/lib/sifruno-suspended/\n  allowBrowse             0\n  accessControl  {\n    allow                 ALL\n    deny                  ALL\n  }\n  rewrite  {\n    enable                0\n  }"
 
 // rulesOfEachKind is a site with one folder of each kind, and its protected
 // folders beside and around them.
@@ -186,6 +186,65 @@ func TestFolderRuleIsFollowedByAClosedContext(t *testing.T) {
 		// Every folder but the closed ones and the one with names only.
 		if want := 4 + len(own) - min(len(own), 1); withRule != want {
 			t.Errorf("%s: %d contexts with a rule, want %d", name, withRule, want)
+		}
+	}
+}
+
+// A page the cache kept before a folder had its rule is not shown past it:
+// every closed context refuses in its access check, which a kept page passes
+// too, and a folder whose rule covers it is not in the cache at all.
+func TestKeptPagesMeetTheFolderRules(t *testing.T) {
+	converted, protected := rulesOfEachKind()
+	var many []Folder
+	for i := range MaxFoldersPerSite {
+		many = append(many, Folder{Path: fmt.Sprintf("/f%02d/", i) + strings.Repeat("n", 100) + "/" + strings.Repeat("m", 93) + "/", Hosts: HostsNone})
+	}
+	listed := func(folders []Folder) (out []string) {
+		for _, f := range folders {
+			out = append(out, f.Path)
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		folders   []Folder
+		protected []ProtectedFolder
+		want      []string
+	}{
+		"converted":               {converted, nil, []string{"/closed/", "/except/", "/only/", "/own/old/", "/password/"}},
+		"converted and protected": {converted, protected, []string{"/closed/", "/closed/in/", "/except/", "/members.area/", "/only/", "/own/", "/own/old/", "/password/", "/password/in/"}},
+		"the same folder":         {converted[:1], []ProtectedFolder{own("/closed/")}, []string{"/closed/"}},
+		"names only":              {converted[2:3], nil, nil},
+		"as many as can be":       {many, nil, listed(many)},
+	} {
+		s := baseServer()
+		s.Sites[0].Folders, s.Sites[0].Protected = c.folders, c.protected
+		conf := vhost(t, s)
+		_, cache, _ := strings.Cut(conf, "\nmodule cache {\n")
+		cache, _, _ = strings.Cut(cache, "\n}\n")
+		var got []string
+		for _, line := range strings.Split(cache, "\n") {
+			if path, ok := strings.CutPrefix(line, "  noCacheUrl              "); ok {
+				got = append(got, path)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: out of the cache are %q, want %q", name, got, c.want)
+		}
+		// OpenLiteSpeed's MAX_MODULE_CONFIG_LINES; more are left out.
+		if lines := strings.Count(cache, "\n") + 1; lines > 300 {
+			t.Errorf("%s: %d cache settings", name, lines)
+		}
+		for _, x := range contexts(t, conf) {
+			_, list, ok := strings.Cut(x.body, "  accessControl  {\n")
+			list, _, _ = strings.Cut(list, "  }")
+			// A list that allows nothing is a warning, and the config test
+			// fails.
+			if !ok || !strings.Contains(list, "    allow ") {
+				t.Errorf("%s: no allowed list in %s\n%s", name, x.name, x.body)
+			}
+			if strings.Contains(x.body, "  allowBrowse             0\n") && !strings.Contains(list, "    deny                  ALL\n") {
+				t.Errorf("%s: a kept page is not refused by %s\n%s", name, x.name, x.body)
+			}
 		}
 	}
 }

@@ -26,7 +26,7 @@ import (
 // with a location of their own, so that an address of the folder meets its
 // rule or nothing (writeFolderContext).
 //
-//	folder closed to all:      allowBrowse 0 (403)
+//	folder closed to all:      allowBrowse 0 and deny ALL (403)
 //	  with names open to all:  the regex leaves those names out (negative
 //	                           lookahead), so they get the site's normal
 //	                           handling; a name is matched only below
@@ -34,10 +34,15 @@ import (
 //	hosts only / except:       accessControl allow/deny lists
 //	realm:                     realm, authName, required, and a realm block
 //	                           whose userDB is RealmFile(site, n)
-//	names closed to all:       one more regex context, allowBrowse 0 (403),
-//	                           for a path part with one of the names or
-//	                           endings and everything below it, written
+//	names closed to all:       one more regex context, closed the same way
+//	                           (403), for a path part with one of the names
+//	                           or endings and everything below it, written
 //	                           ahead of every folder's context
+//
+// A page in the cache meets these rules too: the cache module looks a page up
+// once the context is chosen, and every request passes that context's access
+// check before it is answered. Folders whose rule covers them are kept out of
+// the cache as well (uncachedFolders).
 //
 // Every value is checked against an alphabet with no character the config
 // grammar or the regex treats specially, apart from '.', which is written
@@ -519,15 +524,24 @@ func codedPattern(path string) string {
 	return p.String()
 }
 
-// writeClosedContext writes a regex context that lets nobody in. Its
-// location is the empty root-owned SuspendedDocRoot: OpenLiteSpeed then looks
-// for the context's .htaccess there, not at a name in the tenant's document
-// root, which it would read as root when the config loads
-// (HttpContext::config, configRewriteRule).
+// writeClosedContext writes a regex context that lets nobody in, whatever
+// would answer: a file, a script or the page cache. Every request passes the
+// access check (HttpSession::processContextAuth), and deny ALL refuses it
+// there. allow ALL stands beside it because a list without an allowed one is a
+// warning, which fails the config test; it opens nothing, as the allowed list
+// is read first and ALL has one value (ConfigCtx::configSecurity,
+// AccessControl::addSubNetControl). The location is the empty root-owned
+// SuspendedDocRoot: OpenLiteSpeed then looks for the context's .htaccess
+// there, not at a name in the tenant's document root, which it would read as
+// root when the config loads (HttpContext::config, configRewriteRule).
 func writeClosedContext(b *bytes.Buffer, pattern string) {
 	b.WriteString("\ncontext exp:" + pattern + " {\n")
 	kv(b, "location", SuspendedDocRoot+"/")
 	kv(b, "allowBrowse", "0")
+	b.WriteString("  accessControl  {\n")
+	fmt.Fprintf(b, "    %-21s %s\n", "allow", "ALL")
+	fmt.Fprintf(b, "    %-21s %s\n", "deny", "ALL")
+	b.WriteString("  }\n")
 	b.WriteString("  rewrite  {\n")
 	fmt.Fprintf(b, "    %-21s %s\n", "enable", "0")
 	b.WriteString("  }\n")

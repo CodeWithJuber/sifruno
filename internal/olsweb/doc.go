@@ -249,9 +249,11 @@
 //     module blocks are parsed at vhost level over the server's; ls_enabled
 //     0 turns the module's hooks off for that vhost.
 //   - src/modules/cache/cache.cpp: the keys and their ranges; purges act on
-//     the config's own store; a POST is never cached; the lookup runs when
-//     the request headers arrive (checkAssignHandler at
-//     LSI_HKPT_RCVD_REQ_HEADER), before rewrite rules.
+//     the config's own store; a POST is never cached; the lookup runs after
+//     the vhost's rewrite rules and the choice of the context
+//     (checkAssignHandler at LSI_HKPT_URI_MAP; the earlier
+//     LSI_HKPT_RCVD_REQ_HEADER is compiled only with
+//     USE_RECV_REQ_HEADER_HOOK, which the source leaves out).
 //   - src/http/httpcgitool.cpp: every LSAPI request gets X-LSCACHE
 //     "on,crawler", which the WordPress plugin reads as LSCache being there.
 //   - openlitespeed-1.9.4-3.el9.x86_64.rpm (rpms.litespeedtech.com, unpacked,
@@ -362,11 +364,17 @@
 //   - src/http/requestvars.cpp: REMOTE_ADDR is the session's peer address
 //     (getPeerAddrString), which useIpInProxyHeader has replaced by the
 //     visitor's when the connection is a trusted proxy's, as for the log.
-//   - src/modules/cache/cache.cpp: the lookup runs at the URI_MAP hook in
-//     1.9.6 (the earlier hook is compiled only with USE_RECV_REQ_HEADER_HOOK);
-//     noCacheUrl is read at server and vhost level, one part of an address a
-//     line, looked for in the decoded address after rewriting, and a match
-//     is neither looked up nor stored (isUrlExclude, bypassUrimapHook).
+//   - src/modules/cache/cache.cpp: the lookup runs at the URI_MAP hook here
+//     too; noCacheUrl is read at server and vhost level, one part of an
+//     address a line, looked for in the decoded address after rewriting, and
+//     a match is neither looked up nor stored (isUrlExclude,
+//     bypassUrimapHook). A module takes 300 settings
+//     (src/lsiapi/modulemanager.h MAX_MODULE_CONFIG_LINES).
+//   - src/http/httpsession.cpp processContextAuth: every request passes its
+//     context's access check, one that the cache answers too.
+//     src/main/configctx.cpp configSecurity: the allowed list is read before
+//     the denied one, ALL has the value read last, and a list without an
+//     allowed one is a warning, with which the config test fails.
 //
 // Seen 2027-01-01 with the program of the official 1.9.6 package, on the
 // vhosts Render wrote, with a FastCGI program in the place of lsphp: the
@@ -374,9 +382,13 @@
 // too, answer 401, 403 and 200 as access.go and protect.go expect, for
 // addresses up to 32 KB, for index files and scripts, and for the names
 // closed below a protected folder. The empty groups before an expression
-// change nothing but the order. A page cached before a folder was protected
-// is not served from the cache afterwards. A blocked address is refused for
-// every length of address, and the challenge path answers.
+// change nothing but the order. Pages cached while no folder had a rule meet
+// the rules afterwards: 403 in a folder closed to everyone, for a closed name
+// and behind a folder's own context, 401 without the password, 403 for an
+// address outside the list, and never an answer from the cache in a folder
+// whose rule covers it; with 32 folders of 200-byte paths too. A blocked
+// address is refused for every length of address and for a cached page, and
+// the challenge path answers.
 //
 // # Unverified
 //

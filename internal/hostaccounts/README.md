@@ -2108,6 +2108,68 @@ request and ends when the caller goes away; the panel then removes the account.
   an app in a container, a folder whose password is the old server's, too little
   space on the disk or in the copy's disk limit.
 
+## Putting a test copy live
+
+`PutWordPressLive` (`POST /v1/accounts/{id}/wordpress-live`, input
+`expected_revision`, `source`, `source_revision`, `files_only`, `backup`,
+`reason`) fills the live website `{id}` from its test copy `source`. It is the
+copy above the other way round: the same steps, run by the same two users, over
+a website that has content. `CheckWordPressLive` (`.../wordpress-live/check`, the
+same input without `backup` and `reason`) looks whether it can and changes
+nothing. `UndoWordPressLive` (`.../wordpress-live/undo`, `expected_revision`,
+`backup`, `reason`) puts the website back.
+
+- The broker does not know which website is the copy of which; the panel does,
+  and asks only for a pair it made itself and a login that has both. What the
+  broker holds itself: two accounts, both active and live, both at the revision
+  the caller saw, neither busy, each with a WordPress in its own public_html and
+  on its own database.
+- `backup` is a snapshot ID. Nothing is changed unless it is one of the live
+  account's own, less than 24 hours old (`wordPressLiveBackupAge`), and holds
+  the database its WordPress uses.
+- A record (`live:` and the account's ID in the backup bucket) with the backup
+  and what is replaced is written before the website is closed. Undo works from
+  that record alone: another `backup` than the one in it changes nothing and
+  answers `restored: false`.
+- In this order: the folders the copy closes with `.htaccess` are closed beside
+  the website's own; its own `wp-config.php` gets a few lines that answer 503
+  (`sitesource.CloseWPConfig`) and the page cache is emptied; the database; old
+  files go; the copy's files come; the files that name the website's place
+  (`wordPressLiveOwn`) are written with its address and home; the addresses in
+  the database; and only when WordPress answers as the live one again its own
+  `wp-config.php` comes back, byte for byte.
+- So the live website keeps its database's name, user and password, its keys and
+  salts, and whether its timed jobs run. Its domain, aliases, certificates,
+  protected folders, blocked addresses, PHP version, mail and DNS are in its
+  record, which does not change. `home`, `siteurl` and `blog_public` get the
+  values they had (`wordPressLiveStateArgs`).
+- Database: the same two temporary MariaDB users as for a copy. The one that may
+  write only the live database first drops the tables and views it has
+  (`dropContentsSQL`), then loads the dump, both in one client that runs as the
+  website's user.
+- Files: two runs of `find` as the website's user delete what public_html holds.
+  They never touch public_html itself, whose inode is recorded, and they stay on
+  its filesystem. These stay (`wordPressLiveStay`): every `wp-config*`, the files
+  every request goes through to `wp-config.php` until the copy's replace them
+  (`wordPressLiveDoor`), `.well-known`, the Wordfence firewall's own data, and
+  the cache drop-ins. The copy's mail plugin, its caches and its settings stay
+  behind in the tar.
+- `files_only` leaves the database and the uploads folder alone. WordPress itself,
+  plugins, themes and every other file of public_html are replaced. Refused when
+  the copy's WordPress is older than the live database (`older`).
+- It ends when the caller goes away. Whatever ends it, the website answers 503
+  from then on, never half of each.
+- Undo is a restore of `backup` with three differences (`websiteBack`): only
+  public_html of the home goes back, the database loses the tables it has before
+  the backup's are loaded, and `wp-config.php`, which opens the website, is
+  written last. It closes the website first, goes on when the caller goes away,
+  and can be asked for again after a failure.
+- Refused before anything changes (422 `wordpress_live_failed`, the reasons of a
+  copy and those of `wordPressLiveReasons`; `live` says that the reason is about
+  the live website): also a live address that is not one of its website's names,
+  another table prefix, a folder its own user may not write in, and too little
+  room for both websites' files and databases, which going back needs.
+
 ## WordPress sign-in
 
 `WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input

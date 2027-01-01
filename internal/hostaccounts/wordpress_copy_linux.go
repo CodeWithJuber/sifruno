@@ -41,7 +41,7 @@ func newSiteCopier(n *linuxSystem, e *resticEngine, homes string) *siteCopier {
 }
 
 func checkWordPressCopyTools() error {
-	for _, p := range []string{tarPath, duPath, lsPath} {
+	for _, p := range []string{tarPath, duPath, lsPath, findPath} {
 		if info, e := trustedFile(p, false); e != nil || info.Mode().Perm()&0001 == 0 {
 			return ErrUnavailable
 		}
@@ -212,9 +212,10 @@ func (c *siteCopier) Empty(ctx context.Context, r record, db string) error {
 
 // Database dumps from's database as from's user, through a MariaDB user that
 // may only read it, and loads the dump as to's user, through one that may write
-// only to's. The dump is root's (0600) in the staging folder; its group is the
+// only to's; with replace, that one drops to's own tables and views first. The
+// dump is root's (0600) in the staging folder; its group is the
 // user's whose option file is in it at that moment, and changes in between.
-func (c *siteCopier) Database(ctx context.Context, from, to record, fromDB, toDB string, l backupLeftover) error {
+func (c *siteCopier) Database(ctx context.Context, from, to record, fromDB, toDB string, replace bool, l backupLeftover) error {
 	if c.tools() != nil || c.e.prepare() != nil {
 		return ErrUnavailable
 	}
@@ -241,7 +242,7 @@ func (c *siteCopier) Database(ctx context.Context, from, to record, fromDB, toDB
 	if c.e.chown(stage, c.e.owner, to.Account.GID) != nil {
 		return ErrUnavailable
 	}
-	if err = c.e.importDatabase(ctx, to, stage, path, toDB, fromDB, l.Users[toDB]); err != nil {
+	if err = c.e.loadDatabase(ctx, to, stage, path, toDB, fromDB, l.Users[toDB], replace); err != nil {
 		return wordPressCopyStepFailed(CopyLoad, err)
 	}
 	return nil
@@ -267,7 +268,7 @@ func wordPressCopyStepFailed(reason string, err error) error {
 // Files reads public_html as from's user and writes it as to's, through a
 // pipe: no process can do both. What from's user puts into the stream, tar
 // writes with to's rights.
-func (c *siteCopier) Files(ctx context.Context, from, to record) (bool, error) {
+func (c *siteCopier) Files(ctx context.Context, from, to record, left ...string) (bool, error) {
 	if c.tools() != nil {
 		return false, ErrUnavailable
 	}
@@ -293,7 +294,7 @@ func (c *siteCopier) Files(ctx context.Context, from, to record) (bool, error) {
 		out.Close()
 		unpacked <- end{said, code, err}
 	}()
-	pack := asSite(from, tarPath, wordPressCopyPackArgs(from.Account.PublicHTML))
+	pack := asSite(from, tarPath, wordPressCopyPackArgs(from.Account.PublicHTML, left...))
 	capped := &cappedWriter{w: in, max: room}
 	pack.stdout = capped
 	said, code, err := c.e.run(ctx, pack)

@@ -77,6 +77,9 @@ type WordPressCopyError struct {
 	Detail string `json:"detail"`
 	Need   uint64 `json:"need,omitempty"`
 	Free   uint64 `json:"free,omitempty"`
+	// Live: when a copy is put live, the reason is about the live website and
+	// not about its copy.
+	Live bool `json:"live,omitempty"`
 }
 
 func (e *WordPressCopyError) Error() string { return "no WordPress copy was made: " + e.Reason }
@@ -173,9 +176,10 @@ var wordPressCopyLeftBelow = []string{"wp-config.php*", ".wp-config.php*", "wp-c
 // with a link in it stays a link; a file the user may not read is left out with
 // a warning. tar takes --anchored and --no-anchored for the --exclude options
 // after them.
-func wordPressCopyPackArgs(public string) []string {
+// more are further names at the top that stay behind.
+func wordPressCopyPackArgs(public string, more ...string) []string {
 	args := []string{"--create", "--file=-", "--directory=" + public, "--format=gnu", "--sparse", "--one-file-system", "--ignore-failed-read", "--wildcards", "--no-wildcards-match-slash", "--anchored"}
-	for _, left := range wordPressCopyLeft {
+	for _, left := range slices.Concat(wordPressCopyLeft, more) {
 		args = append(args, "--exclude=./"+left)
 	}
 	args = append(args, "--no-anchored")
@@ -278,6 +282,14 @@ type wordPressCopyFound struct {
 	Timed     bool     `json:"timed"`
 	Mail      bool     `json:"mail"`
 	Addresses []string `json:"addresses"`
+
+	// The rest is asked only when a copy is put live (wordPressLiveStateArgs).
+	Kept      wordPressLiveKept `json:"kept"`
+	Prefix    string            `json:"prefix"`
+	Held      bool              `json:"held"`
+	Uploads   string            `json:"uploads"`
+	DBCode    uint64            `json:"db_code"`
+	DBVersion uint64            `json:"db_version"`
 }
 
 // readWordPressCopy reads one of those two runs.

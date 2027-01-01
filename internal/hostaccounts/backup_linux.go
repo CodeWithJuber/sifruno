@@ -934,6 +934,12 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 				return "", err
 			}
 		}
+		if in.back != nil {
+			if err := stageWebsite(stagePath, in.back.keep); err != nil {
+				files.Close()
+				return "", err
+			}
+		}
 		// restic gave the staged files their owner, the site's user; they
 		// go to root and the site's group (groupStaged). The copy gives the
 		// home the staged folder's mode, so it gets the mode the broker
@@ -941,6 +947,9 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		err = e.groupStaged(stage, stagePath+"/files", r.Account.GID, "public_html")
 		if err == nil {
 			err = files.Chmod(0750)
+		}
+		if err == nil && in.back != nil {
+			err = holdConfig(stagePath)
 		}
 		files.Close()
 		if err != nil {
@@ -956,6 +965,11 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", err
 		}
 	}
+	if in.back != nil {
+		if err := in.back.clear(); err != nil {
+			return "", err
+		}
+	}
 	if in.Files {
 		out, code, err := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/files", r.Account.Home), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 		if err != nil || code != 0 {
@@ -965,7 +979,17 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
 	}
-	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l)
+	err = e.restoreDatabases(ctx, r, stage, stagePath, in.Databases, old, objects, l, in.back != nil)
+	if err == nil && in.back != nil {
+		// What opens the website comes when all the rest is there.
+		out, code, cpErr := e.run(ctx, backupCommand{path: cpPath, args: copyArgs(stagePath+"/"+heldConfig, r.Account.Home+"/"+wordPressConfigFile), env: siteEnv(r), dir: r.Account.Home, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
+		if cpErr != nil || code != 0 {
+			return "", backupFailed("copy", out)
+		}
+		if out, err := e.stagedModes(ctx, stage, r, r.Account.Home); err != nil {
+			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
+		}
+	}
 	// The website's files hold the old password by now, so its database user
 	// gets it whatever a database's restore ended with: a website without its
 	// triggers works, one that cannot sign in does not.
@@ -978,12 +1002,55 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 	return found, nil
 }
 
+// heldConfig is where a websiteBack's wp-config.php waits in the staging folder.
+const heldConfig = "wp-config.php"
+
+// stageWebsite leaves only public_html of a staged home, without the folders in
+// keep. The home's owner made every name in it, so nothing here follows a link
+// out of the staged files (os.Root).
+func stageWebsite(stagePath string, keep []string) error {
+	root, err := os.OpenRoot(filepath.Join(stagePath, "files"))
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer root.Close()
+	if info, err := root.Lstat(wordPressConfigFile); err != nil || !info.Mode().IsRegular() {
+		return &BackupError{Step: "snapshot", Detail: "That backup has no public_html/wp-config.php."}
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return ErrUnavailable
+	}
+	for _, entry := range entries {
+		if entry.Name() != "public_html" && root.RemoveAll(entry.Name()) != nil {
+			return ErrUnavailable
+		}
+	}
+	for _, folder := range keep {
+		if err := root.RemoveAll("public_html/" + folder); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return ErrUnavailable
+		}
+	}
+	return nil
+}
+
+// holdConfig takes wp-config.php out of the staged files, which groupStaged has
+// given their group.
+func holdConfig(stagePath string) error {
+	root, err := os.OpenRoot(stagePath)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer root.Close()
+	return root.Rename("files/"+wordPressConfigFile, heldConfig)
+}
+
 // restoreDatabases loads each staged database's tables, then makes the
 // views, triggers, routines and events. Those of one database that fail do
 // not keep the next one's from being made.
-func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover) error {
+func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os.File, stagePath string, dbs []string, old *oldBackup, objects []stagedObject, l backupLeftover, replace bool) error {
 	for _, db := range dbs {
-		if err := e.importDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db]); err != nil {
+		if err := e.loadDatabase(ctx, r, stage, stagePath, db, old.name(db), l.Users[db], replace); err != nil {
 			return err
 		}
 	}
@@ -1020,6 +1087,12 @@ func contains(items []string, item string) bool {
 // temporary MariaDB user that exists only while it runs. name is what the
 // database is called in the backup.
 func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, name, user string) error {
+	return e.loadDatabase(ctx, r, stage, stagePath, db, name, user, false)
+}
+
+// loadDatabase is importDatabase; with replace, the temporary user first drops
+// every table and view the database has.
+func (e *resticEngine) loadDatabase(ctx context.Context, r record, stage *os.File, stagePath, db, name, user string, replace bool) error {
 	dumps, err := openDirectoryAt(int(stage.Fd()), "db")
 	if err != nil {
 		return &BackupError{Step: "snapshot", Detail: "That backup has no copy of the database " + name + "."}
@@ -1033,6 +1106,18 @@ func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.F
 	defer dump.Close()
 	if info, err := dump.Stat(); err != nil || !info.Mode().IsRegular() {
 		return ErrUnavailable
+	}
+	load := io.Reader(dump)
+	if replace {
+		listed, code, err := e.rootSQL(ctx, databaseContentsSQL(db))
+		if err != nil || code != 0 {
+			return backupFailed("import", listed)
+		}
+		drops, err := dropContentsSQL(string(listed))
+		if err != nil {
+			return err
+		}
+		load = io.MultiReader(strings.NewReader(drops), dump)
 	}
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -1056,7 +1141,7 @@ func (e *resticEngine) importDatabase(ctx context.Context, r record, stage *os.F
 	if err != nil || code != 0 {
 		return backupFailed("import", out, password)
 	}
-	out, code, err = e.run(ctx, backupCommand{path: mariadbPath, args: importArgs(stagePath+"/"+cnf, db), env: siteEnv(r), dir: r.Account.Home, stdin: dump, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
+	out, code, err = e.run(ctx, backupCommand{path: mariadbPath, args: importArgs(stagePath+"/"+cnf, db), env: siteEnv(r), dir: r.Account.Home, stdin: load, uid: r.Account.UID, gid: r.Account.GID, limit: backupTimeout})
 	if err != nil || code != 0 {
 		return backupFailed("import", out, password)
 	}

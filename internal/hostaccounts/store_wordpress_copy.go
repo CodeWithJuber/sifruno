@@ -27,14 +27,25 @@ type wordPressCopier interface {
 	Fits(r record, files, database uint64) error
 	// Empty refuses a copy whose public_html or database holds anything.
 	Empty(ctx context.Context, r record, db string) error
-	// Database puts from's database into to's.
-	Database(ctx context.Context, from, to record, fromDB, toDB string, l backupLeftover) error
-	// Files puts from's public_html into to's. unread: some could not be read.
-	Files(ctx context.Context, from, to record) (unread bool, err error)
+	// Database puts from's database into to's, which loses what it has with
+	// replace, and has nothing without.
+	Database(ctx context.Context, from, to record, fromDB, toDB string, replace bool, l backupLeftover) error
+	// Files puts from's public_html into to's, without the names in left at its
+	// top. unread: some could not be read.
+	Files(ctx context.Context, from, to record, left ...string) (unread bool, err error)
 	// Replace runs one pass through the copy's database.
 	Replace(ctx context.Context, r record, p wordPressCopyPass) (uint64, error)
 	// Finish makes the copy's WordPress a copy and reads what it says then.
 	Finish(ctx context.Context, r record, https bool) (wordPressCopyFound, error)
+	// State reads what a live website keeps when its copy is put live. With set
+	// it gives those options back first.
+	State(ctx context.Context, r record, set *wordPressLiveKept) (wordPressCopyFound, error)
+	// Locked is a folder of public_html its own user may not write in, which
+	// Clear could not empty; empty when there is none.
+	Locked(ctx context.Context, r record) (string, error)
+	// Clear deletes what public_html holds but wordPressLiveStays and the
+	// folders in keep.
+	Clear(ctx context.Context, r record, keep []string) error
 }
 
 // wordPressCopySource is what the check found.
@@ -219,7 +230,7 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 
 	// The database first: a picture added meanwhile is then a file too many in
 	// the copy, and never a missing one.
-	if err = s.copyWordPressDatabase(work, from, to, found.db, in.DBName); err != nil {
+	if err = s.copyWordPressDatabase(work, from, to, found.db, in.DBName, false); err != nil {
 		return WordPressCopyResult{}, err
 	}
 	unread, err := s.wordPressCopies.Files(work, from, to)
@@ -314,7 +325,7 @@ func (s *store) wordPressCopyRun(work context.Context, step string, run func(con
 // copyWordPressDatabase runs the database step under the backup lock, as an
 // export's: its temporary users and their folder are on the leftover list
 // before they are made.
-func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, fromDB, toDB string) error {
+func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, fromDB, toDB string, replace bool) error {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
 	if err := s.cleanBackupLeftovers(ctx); err != nil {
@@ -334,7 +345,7 @@ func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, from
 		return err
 	}
 	defer s.finishLeftover(l)
-	return s.wordPressCopies.Database(ctx, from, to, fromDB, toDB, l)
+	return s.wordPressCopies.Database(ctx, from, to, fromDB, toDB, replace, l)
 }
 
 // closeWordPressCopy gives the copy what closes folders of the source: the

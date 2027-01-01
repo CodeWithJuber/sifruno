@@ -1,7 +1,9 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Website backups with restic, kept off the server on an SFTP storage
@@ -212,6 +215,19 @@ type RestoreInput struct {
 	// beforeCopy is the broker's own: it ends what writes into the home, just
 	// before the files go there. After an error nothing goes there.
 	beforeCopy func() error
+	// back is the broker's own too: a website goes back to how it was before a
+	// test copy was put live (undoWordPressLive).
+	back *websiteBack
+}
+
+// websiteBack is a restore of public_html alone, over a website that answers
+// 503: the home's other files stay, its databases lose the tables they have
+// before the backup's are loaded, and public_html/wp-config.php, which opens the
+// website, comes last. keep are folders of public_html that stay as they are.
+// clear runs just before the first file is written.
+type websiteBack struct {
+	keep  []string
+	clear func() error
 }
 
 // RestoreResult says what was restored.
@@ -616,6 +632,29 @@ func dbObjectsSQL(db string) string {
 		" UNION ALL SELECT 'trigger' FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=" + q +
 		" UNION ALL SELECT 'routine' FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=" + q +
 		" UNION ALL SELECT 'event' FROM information_schema.EVENTS WHERE EVENT_SCHEMA=" + q + ";\n"
+}
+
+// databaseContentsSQL lists a database's tables and views, the name in hex: it
+// may hold any character.
+func databaseContentsSQL(db string) string {
+	return "SELECT IF(TABLE_TYPE='VIEW','view','table'), HEX(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=" + sqlString(db) + " ORDER BY TABLE_NAME;\n"
+}
+
+// dropContentsSQL drops what databaseContentsSQL listed, for a client whose user
+// may change that one database only.
+func dropContentsSQL(listed string) (string, error) {
+	var out strings.Builder
+	out.WriteString("SET FOREIGN_KEY_CHECKS=0;\n")
+	for line := range strings.Lines(listed) {
+		kind, coded, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		name, err := hex.DecodeString(coded)
+		if err != nil || len(name) == 0 || !utf8.Valid(name) || bytes.IndexByte(name, 0) >= 0 || kind != "table" && kind != "view" {
+			return "", ErrUnavailable
+		}
+		out.WriteString("DROP " + strings.ToUpper(kind) + " IF EXISTS `" + strings.ReplaceAll(string(name), "`", "``") + "`;\n")
+	}
+	out.WriteString("SET FOREIGN_KEY_CHECKS=1;\n")
+	return out.String(), nil
 }
 
 // restoreArgs restores a snapshot, or one folder of it, into target. The

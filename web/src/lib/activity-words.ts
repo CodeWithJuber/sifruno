@@ -182,6 +182,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "put-website-copy-live": "Started putting a test copy live",
   "put-website-copy-live:both": "Started putting a test copy live, with its database",
   "put-website-copy-live:files": "Started putting the files of a test copy live",
+  "put-website-back": "Started putting a website back after a test copy",
   "drill-website-backup": "Started a restore test of a website's backup",
   "export-website": "Started making a cPanel backup file of a website",
   "set-backup-storage": "Changed the backup storage",

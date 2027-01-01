@@ -588,7 +588,7 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "putBack" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -608,6 +608,7 @@ export const whatFailed: Record<Operation, string> = {
   update: "The WordPress update did not start.",
   live: "How putting a test copy live goes could not be read.",
   putLive: "The test copy was not put live.",
+  putBack: "The website was not put back.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -646,7 +647,7 @@ function serverTechnical(problem: ObjectValue): string {
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
   // Each of these refusals says what to do about it.
-  if (operation === "putLive" && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
+  if ((operation === "putLive" || operation === "putBack") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -918,15 +919,15 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
 export type LiveWhat = "both" | "files";
 export type LivePhase = "checking" | "backup" | "filling" | "restoring";
 // How the live website is now: the copy is live, nothing was changed, it is
-// as it was again, or it could not be put back and is closed to visitors, or may
-// be, until a backup is restored. live with status failed: the copy is live, and
-// the message says what is wrong with it.
+// as it was again, or it could not be put back yet and is closed to visitors, or
+// may be. live with status failed: visitors see the copy or a part of it, and the
+// message says what is wrong with it. put_back: startPutBack puts it back.
 export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
 // The copy is "" for a reader who does not have it.
 export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
 export interface LiveResult {
   status: "succeeded" | "failed"; website: LiveWebsite; started_at: string; finished_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat;
-  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean;
+  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean; put_back?: boolean;
 }
 export interface PutLive { configured: boolean; running: LiveJob | null; last: LiveResult | null }
 
@@ -944,11 +945,11 @@ function parseLiveJob(v: unknown): LiveJob | null | undefined {
 function parseLiveResult(v: unknown): LiveResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || v.status === "succeeded" && v.website !== "live" || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
-  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules)) return undefined;
+  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules) || !optionalBool(v.put_back)) return undefined;
   return {
     status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,
     ...(v.snapshot ? { snapshot: v.snapshot as string } : {}), ...(v.version ? { version: v.version as string } : {}), message: v.message, ...(v.next ? { next: v.next as string } : {}), ...(v.detail ? { detail: v.detail as string } : {}),
-    ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}),
+    ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}), ...(v.put_back ? { put_back: true } : {}),
   };
 }
 
@@ -980,6 +981,21 @@ export async function startPutLive(live: LiveSite, copy: LiveSite, what: LiveWha
   const value = await request("putLive", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
   const running = object(value) ? parseLiveJob(value.running) : undefined;
   if (!running) throw unexpected("putLive", `POST ${url}`);
+  return running;
+}
+
+// live is the website as the page loaded it, and seen how the last result said it
+// was: one that opened since then has people on it, so the server refuses.
+export async function startPutBack(live: LiveSite, seen: LiveWebsite, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  if (!validAccountId(live.account_id)) throw notAWebsite("putBack");
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent("putBack", mismatch, "the typed domain is not the website's");
+  const url = `${putLiveURL(live.account_id)}-undo`;
+  const csrf = await csrfToken("putBack", options.signal);
+  const body = { confirm_domain: live.domain, expected_revision: live.revision, expected_website: seen };
+  const value = await request("putBack", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putBack", `POST ${url}`);
   return running;
 }
 

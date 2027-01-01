@@ -192,6 +192,7 @@ export const copyWebsiteRoute = "POST /api/v1/websites/sites/{account_id}/copy";
 // Who may restore a website puts a test copy live over it, when the copy is
 // theirs too. The address names the live website.
 export const putLiveRoute = "POST /api/v1/websites/sites/{account_id}/put-live";
+export const undoPutLiveRoute = "POST /api/v1/websites/sites/{account_id}/put-live-undo";
 export const readPutLiveRoute = "GET /api/v1/websites/sites/{account_id}/put-live";
 
 // On the server itself the panel is reached through loopback; anywhere else it

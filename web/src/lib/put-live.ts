@@ -103,18 +103,19 @@ export const visitorsNow = (phase: LivePhase, live: string): string => {
 const shownForMs = 7 * 24 * 60 * 60 * 1000;
 
 // Whether the page shows how the last one ended. A website that could not be put
-// back says so until one of its backups is restored.
+// back says so for as long as that is so.
 export const showsResult = (last: LiveResult | null | undefined, now = Date.now()): boolean =>
-  Boolean(last) && (last!.website === "closed" || now - Date.parse(last!.finished_at) < shownForMs);
+  Boolean(last) && (last!.website === "closed" || last!.put_back === true || now - Date.parse(last!.finished_at) < shownForMs);
 
 // On a copy's own page only what concerns that copy, and that the live website
 // could not be put back.
-export const concerns = (last: LiveResult, site: Site): boolean => !site.copy_of || last.website === "closed" || last.copy_account_id === site.account_id;
+export const concerns = (last: LiveResult, site: Site): boolean => !site.copy_of || last.website === "closed" || last.put_back === true || last.copy_account_id === site.account_id;
 
 export function resultTitle(last: LiveResult, live: string): string {
   const copy = last.copy_domain || "The test copy";
   switch (last.website) {
     case "live":
+      if (last.put_back) return `${live} is open, and was not put back`;
       if (last.status === "failed") return `${live} has what ${last.copy_domain || "the test copy"} had, and needs a look`;
       return last.what === "both" ? `${copy} was put live` : `The files of ${last.copy_domain || "the test copy"} were put live`;
     case "restored": return `${copy} was not put live, and ${live} was put back`;
@@ -128,12 +129,25 @@ export function afterNotes(last: LiveResult, live: string): string[] {
   if (last.website !== "live") return [];
   return [
     ...(last.update_database ? ["WordPress asks to update its database the next time you open WordPress admin. Agree to it."] : []),
-    ...(last.unread ? [`A plugin's saved settings could not be read, so they may still name ${last.copy_domain || "the test copy"}. Check the plugins' settings.`] : []),
+    ...(last.unread ? [`Some files of ${last.copy_domain || "the test copy"} could not be read, so ${live} does not have them. Check its pages and plugins.`] : []),
     ...(last.rules ? [`The copy's own .htaccess rules are on ${live} now. Check its redirects.`] : []),
   ];
 }
 
 export const wayBack = (live: string): string => `To go back, restore the backup made just before. What came to ${live} after that backup is then lost, and files that only the copy had stay.`;
+
+// ---- Putting it back again ---------------------------------------------------------------
+
+export const putBackButton = "Put the website back";
+
+// What the dialog says. An open website has had visitors since it opened.
+export const putBackText = (last: Pick<LiveResult, "website" | "what">, live: string): { lines: string[]; lost: string } => ({
+  lines: [
+    last.what === "both" ? `Its files come from the backup made before the test copy. Its database comes back as it was when ${live} was closed.` : "Its files come from the backup made before the test copy. Its database is not touched.",
+    "Meanwhile visitors read that it is being updated. Do not change files on it.",
+  ],
+  lost: last.website === "closed" ? "" : last.what === "both" ? `Orders, comments, posts, uploads and other changes that came to ${live} since it opened again are lost.` : `Files changed on ${live} since it opened again are lost. Orders, comments and posts stay.`,
+});
 
 // The Backups page marks the backup it is opened for.
 export const shortBackup = (id: string): string => id.slice(0, 8);

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -83,7 +84,7 @@ func (s *store) planWordPressLive(ctx context.Context, live, from record, filesO
 	if plan.was.Held {
 		plan.keep = append(plan.keep, wordPressCopyMailName)
 	}
-	need := wordPressCopyRoom{homes: plan.copied.files}
+	files := plan.copied.files
 	if filesOnly {
 		mine, ok := wordPressLiveUploads(plan.was.Uploads, live.Account.PublicHTML)
 		if !ok {
@@ -96,6 +97,9 @@ func (s *store) planWordPressLive(ctx context.Context, live, from record, filesO
 		plan.uploads = mine
 		plan.keep = append(plan.keep, mine)
 		plan.leave = append(plan.leave, mine, theirs)
+		if files, err = s.wordPressCopies.Held(ctx, from, plan.leave); err != nil {
+			return wordPressLivePlan{}, err
+		}
 		if copied.DBCode < plan.was.DBVersion {
 			return refuse(CopyOlder, "", false)
 		}
@@ -115,7 +119,9 @@ func (s *store) planWordPressLive(ctx context.Context, live, from record, filesO
 		}
 	} else if copied.Prefix != plan.was.Prefix {
 		return refuse(CopyPrefix, "", false)
-	} else {
+	}
+	need := wordPressCopyRoom{homes: files}
+	if !filesOnly {
 		// Beside the copy's: the live database as it was is kept to the end.
 		need.databases = plan.copied.database + plan.live.database
 		need.state = plan.live.database
@@ -129,7 +135,7 @@ func (s *store) planWordPressLive(ctx context.Context, live, from record, filesO
 			return refuse(CopyLocked, folder, r.Account.ID == live.Account.ID)
 		}
 	}
-	if err = wordPressCopyFitsPlan(live, plan.copied.files); err != nil {
+	if err = s.wordPressLiveFitsPlan(ctx, live, files, plan.keep); err != nil {
 		return wordPressLivePlan{}, aboutLive(err)
 	}
 	// Going back must have room too: the backup's public_html, all of it, is
@@ -146,6 +152,39 @@ func (s *store) planWordPressLive(ctx context.Context, live, from record, filesO
 		return wordPressLivePlan{}, err
 	}
 	return plan, nil
+}
+
+// wordPressLiveFitsPlan counts as the disk does: all that the website's user has
+// in the home stays but what Clear deletes, and the copy's files come. Found
+// out halfway, the limit would leave the website closed.
+func (s *store) wordPressLiveFitsPlan(ctx context.Context, live record, files uint64, keep []string) error {
+	used, limit, err := s.diskLimit(ctx, live)
+	if err != nil {
+		return err
+	}
+	freed, err := s.wordPressCopies.Freed(ctx, live, keep)
+	if err != nil {
+		return err
+	}
+	stays := used - min(used, freed)
+	if free := limit - min(limit, stays); files > free {
+		return &WordPressCopyError{Reason: CopyPlanSpace, Need: files, Free: free}
+	}
+	return nil
+}
+
+// diskLimit is what a website's user has on the disk and may have, in bytes.
+func (s *store) diskLimit(ctx context.Context, r record) (used, limit uint64, err error) {
+	quotas, err := s.native.QuotaUsage(ctx, []int{r.Account.UID})
+	q, known := quotas[r.Account.UID]
+	if err != nil || !known || q.UsedKiB < 0 {
+		return 0, 0, ErrUnavailable
+	}
+	limit = uint64(max(r.Web.QuotaMiB, 0)) << 20
+	if q.HardKiB > 0 {
+		limit = uint64(q.HardKiB) << 10
+	}
+	return uint64(q.UsedKiB) << 10, limit, nil
 }
 
 // beginWordPressLive holds both websites, each at the revision the caller saw,
@@ -308,12 +347,6 @@ func (s *store) putWordPressLive(ctx context.Context, id string, in WordPressLiv
 	result.Rules = both
 	was := wordPressLiveRecord{Source: in.Source, Backup: in.Backup, FilesOnly: in.FilesOnly, Database: plan.live.db, Uploads: plan.uploads, Taken: taken, Need: plan.whole,
 		Shut: true, State: LiveFilling, Actor: actor, Reason: in.Reason, At: time.Now().UTC()}
-	for _, name := range wordPressLiveOwn {
-		_, _, err := s.readSiteFile(work, live, "public_html/"+name)
-		if !fileMissing(err) {
-			was.Own = append(was.Own, name)
-		}
-	}
 	if err = s.wordPressCopies.KeepConfig(id, plan.live.config); err != nil {
 		return WordPressLiveResult{}, err
 	}
@@ -333,7 +366,11 @@ func (s *store) putWordPressLive(ctx context.Context, id string, in WordPressLiv
 	if err = s.closeWordPressLive(work, live, from, plan.live.config); err != nil {
 		return WordPressLiveResult{}, err
 	}
-	if was.Changed, err = s.wordPressCopies.Newer(work, live, taken, plan.keep); err != nil {
+	kept, err := s.keepWordPressLiveOwn(work, live, &was)
+	if err != nil {
+		return WordPressLiveResult{}, err
+	}
+	if was.Changed, err = s.wordPressCopies.Newer(work, live, taken, slices.Concat(plan.keep, kept)); err != nil {
 		return WordPressLiveResult{}, err
 	}
 	if !in.FilesOnly {
@@ -417,6 +454,7 @@ func (s *store) putWordPressLive(ctx context.Context, id string, in WordPressLiv
 	if err = s.putSiteFile(work, live, wordPressConfigFile, plan.live.config); err != nil {
 		return WordPressLiveResult{}, wordPressCopyFileFailed(err)
 	}
+	s.restartPHP(work, live)
 	s.emptySiteCache(work, "restore", live)
 	was.State, was.Shut, was.Result = LiveDone, false, &result
 	if err = s.writeBackup(wordPressLiveKey(id), was); err != nil {
@@ -424,6 +462,25 @@ func (s *store) putWordPressLive(ctx context.Context, id string, in WordPressLiv
 	}
 	s.setLiveFilling(id, false)
 	return result, nil
+}
+
+// keepWordPressLiveOwn adds the live website's wordPressLiveOwn files to the way
+// back, as they are now that it is closed, and answers the names of those it
+// could: one that is no text comes from the backup.
+func (s *store) keepWordPressLiveOwn(ctx context.Context, live record, was *wordPressLiveRecord) ([]string, error) {
+	files, names := map[string][]byte{}, []string{}
+	for _, name := range wordPressLiveOwn {
+		data, _, err := s.readSiteFile(ctx, live, "public_html/"+name)
+		if fileMissing(err) {
+			continue
+		}
+		was.Own = append(was.Own, name)
+		if err == nil && len(data) <= maxOLSFile {
+			files[name] = data
+			names = append(names, name)
+		}
+	}
+	return names, s.wordPressCopies.KeepOwn(live.Account.ID, files)
 }
 
 // readWordPressLiveOwn reads the copy's wordPressLiveOwn files and writes them
@@ -494,7 +551,97 @@ func (s *store) closeWordPressLive(ctx context.Context, live, from record, confi
 	}
 	// Else LiteSpeed goes on answering with the pages it keeps.
 	s.emptySiteCache(ctx, "restore", live)
-	return s.settleWordPress(ctx)
+	if err = s.settleWordPress(ctx); err != nil {
+		return err
+	}
+	// How long PHP goes on with a wp-config.php it has read is a setting of the
+	// server (opcache.revalidate_freq and validate_timestamps), and can be for
+	// ever. A new PHP has read none. It also ends a page that is still being
+	// made, a cron job and an open terminal, which would write on.
+	if err = s.native.RestartPHP(ctx, live); err != nil {
+		return &WordPressCopyError{Reason: CopyClose, Live: true}
+	}
+	return nil
+}
+
+// restartPHP is for a website that has just been opened, or closed on its way
+// back: PHP may still know its old wp-config.php, which said the other thing.
+func (s *store) restartPHP(ctx context.Context, r record) {
+	if err := s.native.RestartPHP(ctx, r); err != nil {
+		logFailure("wordpress-live", r.Account.ID, "start the website's PHP again", err)
+	}
+}
+
+// websiteClosed: visitors get 503, as far as its wp-config.php says.
+func (s *store) websiteClosed(ctx context.Context, r record) (bool, error) {
+	config, _, err := s.readSiteFile(ctx, r, wordPressConfigFile)
+	if err != nil && !fileMissing(err) {
+		return false, wordPressCopyFileFailed(err)
+	}
+	return err != nil || sitesource.WPConfigIsFilling(config), nil
+}
+
+// closedFilling reads the record of a website that is not what it was, and
+// whether visitors get 503. Without one that State is not LiveFilling.
+func (s *store) closedFilling(ctx context.Context, r record) (was wordPressLiveRecord, closed bool, err error) {
+	if _, err = s.readBackup(wordPressLiveKey(r.Account.ID), &was); err != nil || was.State != LiveFilling || s.wordPressCopies == nil {
+		return was, false, err
+	}
+	closed, err = s.websiteClosed(ctx, r)
+	return was, closed, err
+}
+
+// refuseClosed keeps a website that answers 503 out of the backups: it may be
+// half its own and half its test copy's, and a backup of it, put back, would
+// close it again.
+func (s *store) refuseClosed(ctx context.Context, r record) error {
+	_, closed, err := s.closedFilling(ctx, r)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if closed {
+		return &BackupError{Step: "closed", Detail: "The website answers every visitor with 503: putting its test copy live stopped before it was finished, so it can hold parts of both. Put the website back first."}
+	}
+	return nil
+}
+
+// clearClosed is what an ordinary restore of a website that answers 503 does
+// before it writes the first file: what came from the test copy goes, so that
+// the disk limit holds the backup's files. nil for any other website.
+func (s *store) clearClosed(ctx context.Context, r record) (func() error, error) {
+	was, closed, err := s.closedFilling(ctx, r)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !closed || !was.Files {
+		return nil, nil
+	}
+	return func() error {
+		work, cancel := backupContext(ctx, backupTimeout)
+		defer cancel()
+		if err := s.clearCopied(work, r, was); err != nil {
+			var failed *WordPressCopyError
+			detail := ""
+			if errors.As(err, &failed) {
+				detail = failed.Detail
+			}
+			return &BackupError{Step: "copy", Detail: "The test copy's files could not be deleted. " + detail}
+		}
+		return nil
+	}, nil
+}
+
+// clearCopied deletes what a live website has of its copy's files.
+func (s *store) clearCopied(ctx context.Context, live record, was wordPressLiveRecord) error {
+	for _, name := range wordPressLiveOwn {
+		if slices.Contains(was.Own, name) {
+			continue
+		}
+		if err := s.putSiteFile(ctx, live, "public_html/"+name, nil); err != nil {
+			return wordPressCopyFileFailed(err)
+		}
+	}
+	return s.wordPressCopies.Clear(ctx, live, was.keep())
 }
 
 // settleWordPress gives a page that was asked for just before a website was
@@ -504,12 +651,16 @@ func (s *store) settleWordPress(ctx context.Context) error {
 }
 
 // reopenWordPressLive opens a website again in which nothing was replaced. It
-// goes on when the caller goes away.
+// goes on when the caller goes away. config is its own wp-config.php, nil when
+// it is in place.
 func (s *store) reopenWordPressLive(ctx context.Context, live record, was wordPressLiveRecord, config []byte) error {
 	work, cancel := backupContext(ctx, 2*time.Minute)
 	defer cancel()
-	if err := s.putSiteFile(work, live, wordPressConfigFile, config); err != nil {
-		return wordPressCopyFileFailed(err)
+	if config != nil {
+		if err := s.putSiteFile(work, live, wordPressConfigFile, config); err != nil {
+			return wordPressCopyFileFailed(err)
+		}
+		s.restartPHP(work, live)
 	}
 	if live.Web.enabled() {
 		// Rules of the copy that stay would close more than the website does.
@@ -595,7 +746,8 @@ func (s *store) loadLiveFilling() error {
 }
 
 // sweepWordPressLive, with backupMu held, takes away the kept databases that
-// nothing goes back to: those of a website that is deleted, or settled.
+// nothing goes back to: those of a website that is deleted, or settled, and of
+// one whose copy is live and that nobody came back for.
 func (s *store) sweepWordPressLive() {
 	if s.wordPressCopies == nil {
 		return
@@ -606,6 +758,7 @@ func (s *store) sweepWordPressLive() {
 	}
 	s.mu.Lock()
 	items, err := s.records()
+	closed := maps.Clone(s.liveFilling)
 	s.mu.Unlock()
 	if err != nil {
 		return
@@ -613,6 +766,10 @@ func (s *store) sweepWordPressLive() {
 	for _, id := range ids {
 		var was wordPressLiveRecord
 		if _, err := s.readBackup(wordPressLiveKey(id), &was); err != nil {
+			continue
+		}
+		if was.left(closed[id]) {
+			s.leaveWordPressLive(id)
 			continue
 		}
 		if _, there := accountRecord(items, id); !there || was.State != LiveFilling && was.State != LiveDone {
@@ -666,7 +823,7 @@ func (s *store) keepWordPressLive(id, backup string) (wordPressLiveRecord, error
 	if _, err := s.readBackup(wordPressLiveKey(id), &was); err != nil {
 		return was, err
 	}
-	if was.State != LiveDone || backup != "" && was.Backup != backup {
+	if backup != "" && was.Backup != backup || was.State != LiveDone && !was.left(s.liveFilling[id]) {
 		return was, nil
 	}
 	// It is being put back, or filled again.
@@ -708,44 +865,129 @@ func (s *store) wordPressLiveState(ctx context.Context, id string, in WordPressL
 	if was.Backup != in.Backup {
 		return WordPressLiveState{State: LiveNone}, nil
 	}
-	out := WordPressLiveState{State: was.State, Replaced: was.Tables || was.Files, Result: was.Result}
-	if was.State == LiveUndone {
-		out.Undone = was.Undone
-	}
+	s.mu.Lock()
+	busy := s.installing[id]
+	s.mu.Unlock()
+	out := WordPressLiveState{State: was.State, Replaced: was.Tables || was.Files, Files: was.Files, Database: was.Tables, Busy: busy, Result: was.Result}
 	if was.State == LiveFilling {
 		// What visitors get is what the file says, not what was meant.
-		config, _, err := s.readSiteFile(ctx, r, wordPressConfigFile)
-		if err != nil && !fileMissing(err) {
-			return WordPressLiveState{}, wordPressCopyFileFailed(err)
+		if out.Closed, err = s.websiteClosed(ctx, r); err != nil {
+			return WordPressLiveState{}, err
 		}
-		out.Closed = err != nil || sitesource.WPConfigIsFilling(config)
+		if !out.Closed && !busy {
+			if was.whole() {
+				// Put back, and that could not be written down, or opened by
+				// hand before anything was replaced.
+				if was.Undone == nil {
+					was.Undone = was.lost()
+				}
+				if err = s.endWordPressLive(id, was); err != nil {
+					logFailure("wordpress-live", id, "the record of the website that is back", err)
+				} else {
+					s.freeBackupLock(id)
+				}
+				was.State = LiveUndone
+				out.State = LiveUndone
+			} else {
+				s.openedAnyway(id)
+			}
+		}
+	}
+	if was.State == LiveUndone {
+		out.Undone = was.Undone
 	}
 	return out, nil
 }
 
-// restoredWordPressLive: a restore somebody asked for put parts of a website
-// back that had stopped halfway. With all of them, its own way back ends.
-func (s *store) restoredWordPressLive(id string, files bool, dbs []string) {
-	var was wordPressLiveRecord
-	if found, err := s.readBackup(wordPressLiveKey(id), &was); err != nil || !found || was.State != LiveFilling {
+// openedAnyway: a website that stopped halfway answers visitors again, so the
+// .htaccess watcher looks after it like any other. Not while something has it.
+func (s *store) openedAnyway(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.installing[id] {
+		delete(s.liveFilling, id)
+	}
+}
+
+// followLiveFilling looks at the websites the .htaccess watcher passes over, and
+// gives back those that are open by now, whoever opened them.
+func (s *store) followLiveFilling(ctx context.Context) {
+	s.mu.Lock()
+	items, err := s.records()
+	var closed []record
+	for id := range s.liveFilling {
+		if r, there := accountRecord(items, id); there && !s.installing[id] {
+			closed = append(closed, r)
+		}
+	}
+	s.mu.Unlock()
+	if err != nil || ctx.Err() != nil {
 		return
 	}
-	// The backup's wp-config.php opened the website.
+	for _, r := range closed {
+		if shut, err := s.websiteClosed(ctx, r); err == nil && !shut {
+			s.openedAnyway(r.Account.ID)
+		}
+	}
+}
+
+// restoredWordPressLive: a restore somebody asked for put parts of a website
+// back whose test copy was put live. With all of them, its own way back ends. A
+// backup that was made of a closed website puts back nothing of it: the website
+// is closed still, and goes back as before.
+func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool, dbs []string) {
+	id := r.Account.ID
+	var was wordPressLiveRecord
+	if found, err := s.readBackup(wordPressLiveKey(id), &was); err != nil || !found || was.State != LiveFilling && was.State != LiveDone {
+		return
+	}
+	database := slices.Contains(dbs, was.Database)
+	if !files && !database {
+		return
+	}
+	work, cancel := backupContext(ctx, 2*time.Minute)
+	defer cancel()
+	failed := func(err error) {
+		if err != nil {
+			logFailure("restore", id, "the record of the copy that was put live", err)
+		}
+	}
+	if was.State == LiveDone {
+		// It is what somebody made of it now, and no way back holds that.
+		was.State = LiveKept
+		err := s.writeBackup(wordPressLiveKey(id), was)
+		if err == nil {
+			s.dropWayBack(id)
+		}
+		failed(err)
+		return
+	}
+	closed, err := s.websiteClosed(work, r)
+	if err != nil || files && closed {
+		failed(err)
+		return
+	}
 	if files {
 		was.Files, was.Shut = false, false
+		s.restartPHP(work, r)
 	}
-	if slices.Contains(dbs, was.Database) {
+	if database {
 		was.Tables = false
 	}
-	var err error
-	if was.Files || was.Shut || was.Tables {
-		err = s.writeBackup(wordPressLiveKey(id), was)
-	} else {
-		was.Undone = &WordPressLiveUndoResult{Restored: true}
-		err = s.endWordPressLive(id, was)
-	}
-	if err != nil {
-		logFailure("restore", id, "the record of the copy that was put live", err)
+	switch {
+	case closed:
+		failed(s.writeBackup(wordPressLiveKey(id), was))
+	case !was.Tables && !was.Files:
+		was.Undone = &WordPressLiveUndoResult{Restored: true, ByRestore: true}
+		failed(s.endWordPressLive(id, was))
+	default:
+		// People use it from here on, with the part that is not back.
+		if was.Opened.IsZero() {
+			was.Opened = time.Now().UTC()
+		}
+		was.Undone = nil
+		failed(s.writeBackup(wordPressLiveKey(id), was))
+		s.setLiveFilling(id, false)
 	}
 }
 
@@ -798,15 +1040,29 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 	if config == nil {
 		return WordPressLiveUndoResult{}, &BackupError{Step: "snapshot", Detail: "The website's own wp-config.php, kept when it was closed, is not on the server any more. Restore the files and the database from the website's backup."}
 	}
+	// What visitors get is what the file says, not what the record does.
+	closed, err := s.websiteClosed(ctx, live)
+	if err != nil {
+		return WordPressLiveUndoResult{}, aboutLive(err)
+	}
+	before, replaced := was, was.Tables || was.Files
+	if !closed && replaced && was.State == LiveFilling {
+		was.reopened()
+	}
 	// An earlier try that stopped after it had put all of it back goes on below.
 	began := was.Undone != nil
 	if !began {
 		was.Undone = was.lost()
 	}
-	if !began && !was.Tables && !was.Files && was.Opened.IsZero() {
+	if !replaced && (!closed || !began) {
+		if !closed {
+			config = nil
+		}
 		if err = s.reopenWordPressLive(ctx, live, was, config); err != nil {
 			return WordPressLiveUndoResult{}, aboutLive(err)
 		}
+		// Kept for this, maybe by the start of a broker that was stopped.
+		s.freeBackupLock(id)
 		return *was.Undone, nil
 	}
 
@@ -818,40 +1074,35 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 	}
 	defer func() { s.passBackupLock(id, unlock) }()
 	save := func() error { return s.writeBackup(wordPressLiveKey(id), was) }
-	open := was.State == LiveDone
 	was.State, was.Shut = LiveFilling, true
 	if err = save(); err != nil {
 		return WordPressLiveUndoResult{}, err
 	}
 	s.setLiveFilling(id, true)
-	if err = s.putSiteFile(work, live, wordPressConfigFile, sitesource.WPConfigFilling); err != nil {
-		return WordPressLiveUndoResult{}, aboutLive(wordPressCopyFileFailed(err))
-	}
-	s.emptySiteCache(work, "restore", live)
-	if open {
-		if err = s.settleWordPress(work); err != nil {
-			return WordPressLiveUndoResult{}, err
+	restore.clear = func() error { return s.clearCopied(work, live, was) }
+	if !closed {
+		if err = s.closeCopied(work, live, before, restore.clear); err != nil {
+			return WordPressLiveUndoResult{}, aboutLive(err)
 		}
 	}
 	if was.Files {
-		back := &websiteBack{need: was.Need}
-		if was.FilesOnly {
-			back.keep = []string{was.Uploads}
+		restore.back = &websiteBack{need: was.Need, keep: was.keep()}
+		own, err := s.wordPressCopies.KeptOwn(id)
+		if err != nil {
+			return WordPressLiveUndoResult{}, err
 		}
-		back.clear = func() error {
-			for _, name := range wordPressLiveOwn {
-				if slices.Contains(was.Own, name) {
-					continue
-				}
-				if err := s.putSiteFile(work, live, "public_html/"+name, nil); err != nil {
-					return wordPressCopyFileFailed(err)
-				}
-			}
-			return s.wordPressCopies.Clear(work, live, back.keep)
-		}
-		restore.back = back
 		if _, err = s.restoreLocked(work, live, names, restore, nil); err != nil {
 			return WordPressLiveUndoResult{}, aboutLive(err)
+		}
+		// These can be newer than the backup, or gone since.
+		for _, name := range wordPressLiveOwn {
+			data, kept := own[name]
+			if !kept && slices.Contains(was.Own, name) {
+				continue
+			}
+			if err = s.putSiteFile(work, live, "public_html/"+name, data); err != nil {
+				return WordPressLiveUndoResult{}, aboutLive(wordPressCopyFileFailed(err))
+			}
 		}
 		// The next try, if there is one, does not unpack them again.
 		was.Files = false
@@ -894,11 +1145,45 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 	if err = s.putSiteFile(work, live, wordPressConfigFile, config); err != nil {
 		return WordPressLiveUndoResult{}, aboutLive(wordPressCopyFileFailed(err))
 	}
+	s.restartPHP(work, live)
 	s.emptySiteCache(work, "restore", live)
 	if err = s.endWordPressLive(id, was); err != nil {
 		return WordPressLiveUndoResult{}, err
 	}
 	return *was.Undone, nil
+}
+
+// closeCopied closes a website that is open with its copy's content, before is
+// its record, so that it can go back. A disk limit that is full refuses even the
+// small file this takes: then clear makes room first, and for that moment
+// visitors get an error of the web server instead of the 503. When it cannot be
+// closed it is open as before, and the record says so.
+func (s *store) closeCopied(ctx context.Context, live record, before wordPressLiveRecord, clear func() error) error {
+	id := live.Account.ID
+	err := s.putSiteFile(ctx, live, wordPressConfigFile, sitesource.WPConfigFilling)
+	var refused *FileError
+	if errors.As(err, &refused) && refused.Code == sitefiles.ErrQuota && before.Files {
+		if err = clear(); err != nil {
+			return err
+		}
+		err = s.putSiteFile(ctx, live, wordPressConfigFile, sitesource.WPConfigFilling)
+	} else if err != nil {
+		if closed, unknown := s.websiteClosed(ctx, live); unknown == nil && !closed {
+			if e := s.writeBackup(wordPressLiveKey(id), before); e != nil {
+				logFailure("wordpress-live", id, "the record of the website that is still open", e)
+			}
+			s.setLiveFilling(id, false)
+		}
+	}
+	if err != nil {
+		return wordPressCopyFileFailed(err)
+	}
+	s.emptySiteCache(ctx, "restore", live)
+	if err = s.settleWordPress(ctx); err != nil {
+		return err
+	}
+	s.restartPHP(ctx, live)
+	return nil
 }
 
 // fileMissing: the file helper found no such file.

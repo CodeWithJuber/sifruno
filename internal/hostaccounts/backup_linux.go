@@ -973,8 +973,8 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 			return "", err
 		}
 	}
-	if in.back != nil {
-		if err := in.back.clear(); err != nil {
+	if in.Files && in.clear != nil {
+		if err := in.clear(); err != nil {
 			return "", err
 		}
 	}

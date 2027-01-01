@@ -84,6 +84,53 @@ func (c *siteCopier) Whole(ctx context.Context, r record) (uint64, error) {
 	return n, nil
 }
 
+func (c *siteCopier) Held(ctx context.Context, r record, left []string) (uint64, error) {
+	if c.tools() != nil {
+		return 0, ErrUnavailable
+	}
+	out, code, err := c.e.run(ctx, asSite(r, duPath, wordPressCopySizeArgs(r.Account.PublicHTML, left...)))
+	n, ok := readWordPressCopySize(out)
+	if err != nil || code != 0 && code != 1 || !ok {
+		return 0, &WordPressCopyError{Reason: CopyFiles, Detail: installDetail(out)}
+	}
+	return n, nil
+}
+
+func (c *siteCopier) Freed(ctx context.Context, r record, keep []string) (uint64, error) {
+	if c.tools() != nil {
+		return 0, ErrUnavailable
+	}
+	blocks := &lineSum{}
+	find := asSite(r, findPath, wordPressLiveFreedArgs(r.Account.PublicHTML, keep))
+	find.stdout = blocks
+	out, code, err := c.e.run(ctx, find)
+	if err != nil || code != 0 || blocks.bad || blocks.n > 1<<50 {
+		return 0, &WordPressCopyError{Reason: CopyFiles, Detail: installDetail(out), Live: true}
+	}
+	return (blocks.n + blocks.line) * 512, nil
+}
+
+// lineSum adds up the numbers it is given, one on a line.
+type lineSum struct {
+	n, line uint64
+	bad     bool
+}
+
+func (s *lineSum) Write(p []byte) (int, error) {
+	for _, c := range p {
+		switch {
+		case c == '\n':
+			s.n, s.line = s.n+s.line, 0
+		case c < '0' || c > '9' || s.line > 1<<50:
+			s.bad = true
+			return 0, ErrUnavailable
+		default:
+			s.line = s.line*10 + uint64(c-'0')
+		}
+	}
+	return len(p), nil
+}
+
 func (c *siteCopier) Newer(ctx context.Context, r record, since time.Time, keep []string) (bool, error) {
 	out, err := c.look(ctx, r, wordPressLiveNewerArgs(r.Account.PublicHTML, since, keep))
 	return len(bytes.TrimSpace(out)) > 0, err
@@ -164,6 +211,42 @@ func (c *siteCopier) KeptConfig(id string) ([]byte, error) {
 		return nil, err
 	}
 	return config, nil
+}
+
+func (c *siteCopier) KeepOwn(id string, files map[string][]byte) error {
+	d, err := c.wayBack(id, false)
+	if err != nil || d == nil {
+		return ErrUnavailable
+	}
+	defer d.Close()
+	for _, name := range wordPressLiveOwn {
+		if data, had := files[name]; had && c.e.writePrivate(d, name, data, c.e.owner, c.e.owner, 0600) != nil {
+			return ErrUnavailable
+		}
+	}
+	if d.Sync() != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func (c *siteCopier) KeptOwn(id string) (map[string][]byte, error) {
+	d, err := c.wayBack(id, false)
+	if err != nil || d == nil {
+		return nil, err
+	}
+	defer d.Close()
+	files := map[string][]byte{}
+	for _, name := range wordPressLiveOwn {
+		data, found, err := c.e.readPrivate(d, name)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			files[name] = append([]byte{}, data...)
+		}
+	}
+	return files, nil
 }
 
 func (c *siteCopier) KeepDatabase(ctx context.Context, r record, db string, l backupLeftover) error {

@@ -570,10 +570,20 @@ func (s *store) backupAccount(ctx context.Context, id string, in BackupInput, ac
 	if r.Account.State == "recovery_required" || s.native.VerifyIdentity(r) != nil {
 		return Snapshot{}, ErrConflict
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// Before it waits, for a plain answer, and again once nothing can close it.
+	if err = s.refuseClosed(ctx, r); err != nil {
+		return Snapshot{}, err
+	}
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
+	if err = s.refuseClosed(work, r); err != nil {
+		return Snapshot{}, err
+	}
 	t, err := s.configuredTarget()
 	if err != nil {
 		return Snapshot{}, err
@@ -699,16 +709,21 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	in.Databases = dbs
 	// A website that stopped halfway on its way to its test copy's content has
 	// the lock kept for it: this is a way back too.
-	release, err := s.lockBackupFor(context.WithoutCancel(ctx), id)
+	release, err := s.takeBackupLock(ctx, id)
 	if err != nil {
 		return nil, "", err
 	}
 	defer release()
+	if in.Files && old == nil {
+		if in.clear, err = s.clearClosed(ctx, r); err != nil {
+			return nil, "", err
+		}
+	}
 	config, err := s.restoreLocked(ctx, r, names, in, old)
 	if err != nil {
 		return nil, "", err
 	}
-	s.restoredWordPressLive(id, in.Files, dbs)
+	s.restoredWordPressLive(ctx, r, in.Files, dbs)
 	return dbs, config, nil
 }
 
@@ -828,8 +843,11 @@ func (s *store) drillAccount(ctx context.Context, id string, in DrillInput, acto
 	if err != nil {
 		return DrillResult{}, err
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return DrillResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	now := time.Now().UTC()
@@ -873,8 +891,11 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 	if s.backup == nil {
 		return PruneResult{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return PruneResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
@@ -895,8 +916,11 @@ func (s *store) backupServer(ctx context.Context, in ServerCopyInput, actor stri
 	if s.backup == nil {
 		return ServerCopy{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()

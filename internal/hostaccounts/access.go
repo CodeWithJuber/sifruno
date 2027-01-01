@@ -292,6 +292,7 @@ func (s *store) accessTargets() ([]record, error) {
 // also makes OpenLiteSpeed read the changed .htaccess files' rewrite rules.
 // A website whose check fails keeps the rules it had.
 func (s *store) reloadForHtaccess(ctx context.Context) error {
+	s.followLiveFilling(ctx)
 	live, err := s.accessTargets()
 	if err != nil {
 		return err

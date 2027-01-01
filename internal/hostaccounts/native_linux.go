@@ -1354,6 +1354,20 @@ func (n *linuxSystem) EndProcesses(ctx context.Context, r record) error {
 	return errAccountBusy
 }
 
+// RestartPHP is one pass of EndProcesses that does not wait for the processes to
+// be gone: a busy website's PHP is there again at once, as a new process that has
+// read none of the website's files yet.
+func (n *linuxSystem) RestartPHP(ctx context.Context, r record) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrUnavailable
+	}
+	cred, e := n.processCredential(r)
+	if e != nil {
+		return e
+	}
+	return n.signalAs(ctx, cred)
+}
+
 // processCredential is the credential that ends an account's processes,
 // read from passwd and group now: see accountCredential.
 func (n *linuxSystem) processCredential(r record) (*syscall.Credential, error) {

@@ -16,6 +16,11 @@ import (
 // it is kept for. The panel asks for the way back at most every five minutes.
 const liveLockKept = 10 * time.Minute
 
+// backupLockWait is how long a backup operation waits for the others before it
+// answers that it has to. A website on its way to its test copy's content can
+// have the lock for hours, longer than any request waits; the caller asks again.
+const backupLockWait = time.Minute
+
 // backupLockHold is backupMu, locked and kept for one website's next step.
 type backupLockHold struct {
 	id    string
@@ -39,6 +44,27 @@ func (s *store) lockBackupFor(ctx context.Context, id string) (release func(), e
 		return s.backupMu.Unlock, nil
 	}
 	s.backupHold.mu.Unlock()
+	return s.waitBackupLock(ctx)
+}
+
+// takeBackupLock is waitBackupLock for an operation that can begin later. With
+// an id it takes the lock that is kept for that website at once.
+func (s *store) takeBackupLock(ctx context.Context, id string) (release func(), err error) {
+	waiting, stop := context.WithTimeout(context.WithoutCancel(ctx), orWait(s.backupLockWait, backupLockWait))
+	defer stop()
+	if id == "" {
+		release, err = s.waitBackupLock(waiting)
+	} else {
+		release, err = s.lockBackupFor(waiting, id)
+	}
+	if err != nil {
+		return nil, &BackupError{Step: "wait", Detail: "Another backup or restore on this server was still running. This one had not begun, and nothing was changed."}
+	}
+	return release, nil
+}
+
+// waitBackupLock takes backupMu in its turn, and gives up with ctx.
+func (s *store) waitBackupLock(ctx context.Context) (release func(), err error) {
 	if s.backupMu.TryLock() {
 		return s.backupMu.Unlock, nil
 	}

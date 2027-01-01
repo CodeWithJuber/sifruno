@@ -626,7 +626,8 @@ func TestHtaccessWatcherLeavesAFillingWebsiteAlone(t *testing.T) {
 }
 
 // A restore somebody asks for is a way back as well. With the files alone the
-// website is open, and the kept database stays until that is back too.
+// website is open, so the .htaccess watcher has it again, and the kept database
+// stays until that is back too.
 func TestRestoreEndsAStoppedWordPressLive(t *testing.T) {
 	b := newLiveBench(t)
 	b.breaks = func(_ record, path string, args []string) bool { return path == tarPath }
@@ -639,11 +640,14 @@ func TestRestoreEndsAStoppedWordPressLive(t *testing.T) {
 		if _, err := b.s.restoreAccount(context.Background(), b.live.ID, in, "test operator"); err != nil {
 			t.Fatal(err)
 		}
-		if want := i == 0; b.wayBack() != want || b.s.liveFilling[b.live.ID] != want {
+		if want := i == 0; b.wayBack() != want || b.s.liveFilling[b.live.ID] {
 			t.Errorf("restore %d: kept %v, held %v", i, b.wayBack(), b.s.liveFilling)
 		}
+		if state := b.liveState(t, false); i == 0 && (state.State != LiveFilling || state.Closed || state.Files || !state.Database) {
+			t.Errorf("with its files alone: %+v", state)
+		}
 	}
-	if state := b.liveState(t, false); state.State != LiveUndone {
+	if state := b.liveState(t, false); state.State != LiveUndone || state.Undone == nil || !state.Undone.ByRestore {
 		t.Errorf("state: %+v", state)
 	}
 }

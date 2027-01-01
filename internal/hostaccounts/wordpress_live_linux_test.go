@@ -89,6 +89,7 @@ func newLiveBench(t *testing.T) *liveBench {
 	t.Helper()
 	b := &liveBench{copyBench: newCopyBench(t)}
 	b.live, b.copied = b.from, b.to
+	b.f.tools().quota = map[int]quotaUsage{b.live.UID: {UsedKiB: 10 << 10}}
 	if err := os.Remove(filepath.Join(b.live.PublicHTML, "link")); err != nil {
 		t.Fatal(err)
 	}

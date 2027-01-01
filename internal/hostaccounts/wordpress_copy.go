@@ -197,9 +197,10 @@ func wordPressCopyUnpackArgs(public string) []string {
 
 // wordPressCopySizeArgs is what the files take on the disk, which is what a
 // disk limit counts. du matches a pattern without a / at the end of any path.
-func wordPressCopySizeArgs(public string) []string {
+// left are names at the top that stay behind too.
+func wordPressCopySizeArgs(public string, left ...string) []string {
 	args := []string{"--summarize", "--block-size=1", "--one-file-system"}
-	for _, left := range wordPressCopyLeft {
+	for _, left := range slices.Concat(wordPressCopyLeft, left) {
 		args = append(args, "--exclude="+public+"/"+left)
 	}
 	for _, left := range wordPressCopyLeftBelow {

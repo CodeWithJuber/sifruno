@@ -70,10 +70,12 @@ type WordPressLiveUndoInput struct {
 // backup. FilesFrom: files that were added or changed from then on are not there
 // any more. DatabaseFrom: nor is what came into the database from then on, when
 // the website had opened with its copy's content. Nil: nothing of it is lost.
+// ByRestore: an ordinary restore of a backup did it, and that says what came back.
 type WordPressLiveUndoResult struct {
 	Restored     bool       `json:"restored"`
 	FilesFrom    *time.Time `json:"files_from,omitempty"`
 	DatabaseFrom *time.Time `json:"database_from,omitempty"`
+	ByRestore    bool       `json:"by_restore,omitempty"`
 }
 
 // WordPressLiveStateInput asks how far PutWordPressLive came with Backup. Keep
@@ -86,12 +88,16 @@ type WordPressLiveStateInput struct {
 
 // WordPressLiveState is how far it came: LiveNone, or one of the others. Closed:
 // its visitors get 503. Replaced: its files or its database may be the copy's, all
-// or some of them. Result is that of a PutWordPressLive that ended well, and
-// Undone that of an UndoWordPressLive.
+// or some of them; Files and Database say which. Busy: something has the website
+// at this moment, such as an undo that is not finished. Result is that of a
+// PutWordPressLive that ended well, and Undone that of an UndoWordPressLive.
 type WordPressLiveState struct {
 	State    string                   `json:"state"`
 	Closed   bool                     `json:"closed"`
 	Replaced bool                     `json:"replaced"`
+	Files    bool                     `json:"files"`
+	Database bool                     `json:"database"`
+	Busy     bool                     `json:"busy"`
 	Result   *WordPressLiveResult     `json:"result,omitempty"`
 	Undone   *WordPressLiveUndoResult `json:"undone,omitempty"`
 }
@@ -146,6 +152,9 @@ const (
 	// wordPressLiveFresh is how long after it began an unfinished one has the
 	// backup lock kept for it. The panel has given up by then.
 	wordPressLiveFresh = 8 * time.Hour
+	// wordPressLiveOld is how long a website that people use again, with its
+	// files back but the copy's database, keeps the dump of its own.
+	wordPressLiveOld = 30 * 24 * time.Hour
 )
 
 // wordPressLiveRecord is the last time a copy was put live over an account, in
@@ -190,6 +199,21 @@ func (r wordPressLiveRecord) unsettled() bool {
 	return (r.State == LiveFilling || r.State == LiveDone) && time.Since(r.At) < wordPressLiveFresh
 }
 
+// whole: nothing of the website is its copy's: nothing was replaced yet, or all
+// of it was put back. Once it is open, only the end is not written down.
+func (r wordPressLiveRecord) whole() bool {
+	return r.State == LiveFilling && !r.Tables && !r.Files
+}
+
+// left: nobody said that the copy is to stay, and people have used the website
+// for so long that nothing takes it back any more. closed: it answers 503.
+func (r wordPressLiveRecord) left(closed bool) bool {
+	if r.State == LiveFilling {
+		return !closed && !r.Opened.IsZero() && time.Since(r.Opened) > wordPressLiveOld
+	}
+	return r.State == LiveDone && !r.unsettled()
+}
+
 // lost is what going back from here cannot bring back.
 func (r wordPressLiveRecord) lost() *WordPressLiveUndoResult {
 	out := &WordPressLiveUndoResult{Restored: true}
@@ -204,6 +228,36 @@ func (r wordPressLiveRecord) lost() *WordPressLiveUndoResult {
 		out.DatabaseFrom = &r.Opened
 	}
 	return out
+}
+
+// keep are the folders that stay when its files are put back.
+func (r wordPressLiveRecord) keep() []string {
+	if r.FilesOnly {
+		return []string{r.Uploads}
+	}
+	return nil
+}
+
+// reopened: a website that was to stay closed until it was whole has been open,
+// by a restore or by hand. Nobody knows since when, so what may be lost is
+// counted from the earliest moment it can have been.
+func (r *wordPressLiveRecord) reopened() {
+	before := r.Undone
+	if r.Opened.IsZero() {
+		r.Opened = r.At
+	}
+	r.Undone = r.lost()
+	if before != nil {
+		r.Undone.FilesFrom = earlier(r.Undone.FilesFrom, before.FilesFrom)
+		r.Undone.DatabaseFrom = earlier(r.Undone.DatabaseFrom, before.DatabaseFrom)
+	}
+}
+
+func earlier(a, b *time.Time) *time.Time {
+	if a == nil || b != nil && b.Before(*a) {
+		return b
+	}
+	return a
 }
 
 // wordPressLiveKept are the options of the live website that stay its own, as
@@ -263,6 +317,13 @@ func wordPressLiveClearArgs(public string, keep []string) [][]string {
 		slices.Concat([]string{public, "-xdev", "-mindepth", "1", "!", "-type", "d"}, stay, []string{"-delete"}),
 		slices.Concat([]string{public, "-xdev", "-mindepth", "1", "-type", "d", "-empty"}, stay, []string{"-delete"}),
 	}
+}
+
+// wordPressLiveFreedArgs lists the blocks of 512 bytes of every file the first
+// run of Clear deletes, one number on a line. A file with a second name is left
+// out: it may stay under that one.
+func wordPressLiveFreedArgs(public string, keep []string) []string {
+	return slices.Concat([]string{public, "-xdev", "-mindepth", "1", "!", "-type", "d", "-links", "1"}, wordPressLiveStay(public, keep), []string{"-printf", "%b\\n"})
 }
 
 // wordPressLiveLockedArgs finds a folder its own user may not write in.

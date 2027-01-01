@@ -248,6 +248,9 @@ type nativeSystem interface {
 	// signalling as that user, never as root. errAccountBusy: some were
 	// still running after its last pass. It changes no record.
 	EndProcesses(context.Context, record) error
+	// RestartPHP ends the same processes once and does not wait: the web
+	// server starts the website's PHP again with the next page.
+	RestartPHP(context.Context, record) error
 	SetState(context.Context, record, string) error
 	// ApplyLimits writes the account's user slice drop-in with these limits
 	// and reloads systemd. The UID must be in the account range and not the
@@ -326,9 +329,11 @@ type store struct {
 	backupMu sync.Mutex
 	// backupHold keeps backupMu for a website that is being filled from its
 	// test copy (store_backup_lock.go); backupLockKept is how long, zero for
-	// liveLockKept. Tests set a shorter one.
+	// liveLockKept, and backupLockWait how long others wait, zero for the
+	// constant of that name. Tests set shorter ones.
 	backupHold     backupLockState
 	backupLockKept time.Duration
+	backupLockWait time.Duration
 	// backupKeyMu guards making the backup key and password, so reading
 	// the backup status never waits for backupMu.
 	backupKeyMu sync.Mutex

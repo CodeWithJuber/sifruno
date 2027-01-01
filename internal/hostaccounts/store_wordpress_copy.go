@@ -48,6 +48,10 @@ type wordPressCopier interface {
 	Linked(ctx context.Context, r record, folder string) (string, error)
 	// Whole is what public_html takes, all of it.
 	Whole(ctx context.Context, r record) (uint64, error)
+	// Held is what its files take without the names in left at the top, and
+	// Freed what Clear with keep would give back to the website's disk limit.
+	Held(ctx context.Context, r record, left []string) (uint64, error)
+	Freed(ctx context.Context, r record, keep []string) (uint64, error)
 	// Newer: a file that Clear would delete was added or changed since.
 	Newer(ctx context.Context, r record, since time.Time, keep []string) (bool, error)
 	// Clear deletes what public_html holds but wordPressLiveStays and the
@@ -58,6 +62,10 @@ type wordPressCopier interface {
 	// it, nil when there is none.
 	KeepConfig(id string, config []byte) error
 	KeptConfig(id string) ([]byte, error)
+	// KeepOwn adds those of wordPressLiveOwn the website had once it was
+	// closed, by name, and KeptOwn reads them.
+	KeepOwn(id string, files map[string][]byte) error
+	KeptOwn(id string) (map[string][]byte, error)
 	// KeepDatabase adds the database as it is now, and LoadKept puts that back
 	// in place of what the database has then.
 	KeepDatabase(ctx context.Context, r record, db string, l backupLeftover) error

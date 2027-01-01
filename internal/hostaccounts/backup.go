@@ -110,8 +110,10 @@ type BackupError struct {
 func (e *BackupError) Error() string        { return "backup " + e.Step + " failed" }
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
-// The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place"}
+// The steps a BackupError can name. The panel explains each one. "wait": other
+// backup operations had the lock, and nothing was begun (takeBackupLock).
+// "closed": the website answers 503, half filled from its test copy.
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place", "wait", "closed"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -215,6 +217,9 @@ type RestoreInput struct {
 	// beforeCopy is the broker's own: it ends what writes into the home, just
 	// before the files go there. After an error nothing goes there.
 	beforeCopy func() error
+	// clear, when set, runs after that: what a closed website has of its test
+	// copy goes before the first file is written, so both never have to fit.
+	clear func() error
 	// back is the broker's own too: a website goes back to how it was before a
 	// test copy was put live (undoWordPressLive).
 	back *websiteBack
@@ -223,12 +228,10 @@ type RestoreInput struct {
 // websiteBack is a restore of public_html alone, over a website that answers
 // 503: nothing else of the home is unpacked, and public_html/wp-config.php, which
 // opens the website, is left to the caller. keep are folders of public_html that
-// stay as they are. need is what the staged files take. clear runs just before
-// the first file is written.
+// stay as they are. need is what the staged files take.
 type websiteBack struct {
-	keep  []string
-	need  uint64
-	clear func() error
+	keep []string
+	need uint64
 }
 
 // RestoreResult says what was restored.

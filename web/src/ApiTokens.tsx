@@ -144,7 +144,7 @@ function NewTokenForm({ names, create, onCreated, onCancel }: { names: readonly 
       <NativeSelect id="token-expiry" name="token-expiry" className="w-full" value={String(days)} onChange={(event) => setDays(Number(event.target.value))} aria-describedby="token-expiry-hint" data-testid="token-expiry">
         {expiryChoices.map((choice) => <NativeSelectOption key={choice} value={String(choice)}>{choice === 365 ? "1 year" : `${choice} days`}</NativeSelectOption>)}
       </NativeSelect>
-      <FieldDescription id="token-expiry-hint" className="text-start">Until about {new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(expiresOn(days))}.</FieldDescription>
+      <FieldDescription id="token-expiry-hint" className="text-start">Until about {(globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, { dateStyle: "medium" }).format(expiresOn(days)))}.</FieldDescription>
     </Field>
     {problem && <ProblemAlert problem={problem} testId="create-problem" />}
     <DialogFooter>

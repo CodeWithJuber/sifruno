@@ -1594,7 +1594,7 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
     try {
       const saved = await saveText(accountId, editing.path, editing.draft, editing.version);
       onChange({ ...editing, version: saved.version ?? "", saved: editing.draft, isNew: false });
-      setSavedAt(`Saved ${name} at ${new Date().toLocaleTimeString()}.`);
+      setSavedAt(`Saved ${name} at ${new Date().toLocaleTimeString(globalThis.panelLocale)}.`);
     } catch (failure) {
       setProblem(problemFrom(failure, "The file was not saved."));
     } finally {

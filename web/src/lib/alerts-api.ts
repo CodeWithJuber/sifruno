@@ -190,7 +190,7 @@ export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
   // The panel's one style for a date with its time (formatDateTime in format.ts).
-  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (globalThis.panelDate ?? String)(d.toLocaleString(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short" }));
 }
 
 // How long ago, in minutes, hours or days; "just now" under a minute.

@@ -174,7 +174,7 @@ export function ActivityView() {
 function monthName(month: string): string {
   const [year, number] = month.split("-").map(Number);
   if (!year || !number) return month;
-  return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1)));
+  return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1))));
 }
 
 // AI spending: this month's limit and what of it is used, as one row.

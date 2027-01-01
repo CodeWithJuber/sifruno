@@ -39,7 +39,7 @@ export function OwnCertificate({ site, admin, locked, busy, status, failure, onI
   const [errors, setErrors] = useState<Partial<Record<PemBox, string>>>({});
   const chainRef = useRef<HTMLTextAreaElement>(null);
   const keyRef = useRef<HTMLTextAreaElement>(null);
-  const ends = ownEnds(site.https.not_after, new Date(), language);
+  const ends = ownEnds(site.https.not_after, new Date(), globalThis.panelLocale ?? language);
   const freeOff = certificatesNotSetUp(site);
 
   const forget = () => { setKey(""); if (keyRef.current) keyRef.current.value = ""; };

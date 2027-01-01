@@ -475,15 +475,15 @@ export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<st
 export function repeatText(e: Pick<ActivityEntry, "count" | "since" | "at">, locale?: string): string | undefined {
   if (e.count <= 1) return undefined;
   const sameDay = dayKey(e.since) === dayKey(e.at);
-  return `${e.count.toLocaleString(locale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
+  return `${e.count.toLocaleString(locale ?? globalThis.panelLocale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
 }
 
 export function skippedText(n: number, locale?: string, record: RecordKind = "changes"): string | undefined {
   if (n <= 0) return undefined;
-  if (record === "signIns") return `${n.toLocaleString(locale)} more ${n === 1 ? "sign-in" : "sign-ins"} by this login ${n === 1 ? "was" : "were"} not listed: too many in a short time.`;
+  if (record === "signIns") return `${n.toLocaleString(locale ?? globalThis.panelLocale)} more ${n === 1 ? "sign-in" : "sign-ins"} by this login ${n === 1 ? "was" : "were"} not listed: too many in a short time.`;
   return n === 1
     ? "1 more change by this login was not listed: too many in a short time."
-    : `${n.toLocaleString(locale)} more changes by this login were not listed: too many in a short time.`;
+    : `${n.toLocaleString(locale ?? globalThis.panelLocale)} more changes by this login were not listed: too many in a short time.`;
 }
 
 // ---- Words for times -------------------------------------------------------------
@@ -492,14 +492,14 @@ export function skippedText(n: number, locale?: string, record: RecordKind = "ch
 export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
-  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (globalThis.panelDate ?? String)(d.toLocaleString(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short" }));
 }
 
 // The time of day only, for a row under its day's heading.
 export function timeOf(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
-  return d.toLocaleTimeString(locale, { timeStyle: "short" });
+  return d.toLocaleTimeString(locale ?? globalThis.panelLocale, { timeStyle: "short" });
 }
 
 // The local day an instant falls on, as YYYY-MM-DD; "" when unreadable.
@@ -517,7 +517,7 @@ export function dayHeading(iso: string, now: Date, locale?: string): string {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (key === dayKey(yesterday)) return "Yesterday";
-  return new Date(iso).toLocaleDateString(locale, { dateStyle: "full" });
+  return (globalThis.panelDate ?? String)(new Date(iso).toLocaleDateString(locale ?? globalThis.panelLocale, { dateStyle: "full" }));
 }
 
 // Entries under their day, in the order given (newest first).

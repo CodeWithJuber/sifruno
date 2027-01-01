@@ -31,7 +31,8 @@ import (
 // backup file, read
 // their website's email, make and change its mailboxes and forwarders, choose
 // its catch-all and write its mail's records into its zone
-// (website_email.go, issue #158), and read the host's name and contact. It
+// (website_email.go, issue #158), check whether its mail should reach
+// inboxes (website_mail_health.go), and read the host's name and contact. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or limits, see or change the named plans, take a backup by itself, set up backup storage, see the
@@ -222,6 +223,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/email/forwarders/delete":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/catch-all":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/email/dns":                       ownWebsite,
+	"GET /api/v1/websites/sites/{account_id}/email/health":                     ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/email/move":                       adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/look":                 adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/email/move/file":                 adminOnly,

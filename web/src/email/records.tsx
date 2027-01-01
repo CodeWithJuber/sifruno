@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { CopyValue } from "@/components/dns-help";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -58,10 +57,11 @@ const Records = ({ records, domain }: { records: EmailRecord[]; domain: string }
   {records.map((r) => <Record key={`${r.type} ${r.name}`} record={r} domain={domain} />)}
 </ul>;
 
-export function MailRecords({ email, canWrite, busy, disabled, problem, onOpen, onWrite }: {
-  email: WebsiteEmail; canWrite: boolean; busy: boolean; disabled: boolean; problem?: Problem; onOpen: () => void; onWrite: () => Promise<boolean>;
+// asking: the dialog that writes the records is open. The page holds it, so
+// that Mail health's "Write the records" opens the same dialog.
+export function MailRecords({ email, canWrite, busy, disabled, problem, onOpen, onWrite, asking, setAsking }: {
+  email: WebsiteEmail; canWrite: boolean; busy: boolean; disabled: boolean; problem?: Problem; onOpen: () => void; onWrite: () => Promise<boolean>; asking: boolean; setAsking: (asking: boolean) => void;
 }) {
-  const [asking, setAsking] = useState(false);
   const changes = email.dns.state === "hosted" ? dnsChanges(email) : [];
   const right = email.records.filter((r) => r.state === "ok"), rest = email.records.filter((r) => r.state !== "ok");
   const allOk = email.records.length > 0 && rest.length === 0;

@@ -42,6 +42,8 @@ func Dir(path string) (string, error) {
 			return "", errors.New("refusing to change permissions on a nonempty directory without a Sifruno state marker")
 		}
 		if err = os.WriteFile(marker, []byte("private Sifruno application state\n"), 0600); err != nil {
+			// Half a marker, as on a full disk, would be refused from now on.
+			_ = os.Remove(marker)
 			return "", err
 		}
 	} else if err != nil {

@@ -4,9 +4,14 @@ package sitefiles
 
 import (
 	"archive/zip"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 )
 
 // pullRepo is a repository with a branch, its pull request 4, and a fork's
@@ -48,7 +53,7 @@ func TestGitPullsAndPackLeaveTheWebsiteAlone(t *testing.T) {
 	before := deployGit(t, home, false)
 
 	a, _ = call(t, home, Request{Op: OpGitPulls}, nil)
-	if a.Error != "" || len(a.Git.Pulls.Open) != 1 || a.Git.Pulls.Open[0] != (GitPull{4, "feature/menu", branch}) {
+	if a.Error != "" || len(a.Git.Pulls.Open) != 1 || !reflect.DeepEqual(a.Git.Pulls.Open[0], GitPull{4, "feature/menu", branch, nil}) {
 		t.Fatalf("pulls: %+v %+v", a, a.Git)
 	}
 	a, _ = call(t, home, Request{Op: OpGitPack, Branch: "feature/menu"}, nil)
@@ -102,4 +107,112 @@ func TestGitPackIsBounded(t *testing.T) {
 	a, _ := call(t, home, Request{Op: OpGitPack, Branch: "feature/menu"}, nil)
 	wantError(t, a, ErrTooLarge)
 	missing(t, filepath.Join(dir, GitPackFile))
+}
+
+// gitSize is what the website's Git folder takes of its quota, without the
+// archive of a pack.
+func gitSize(t *testing.T, home string) (total int64) {
+	t.Helper()
+	dir := filepath.Join(home, GitFolder)
+	if err := filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || path == filepath.Join(home, GitPackFile) {
+			return err
+		}
+		info, err := e.Info()
+		total += info.Size()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return total
+}
+
+// A pack fetches only what the website's own deploy does not have, and leaves
+// nothing of it but the archive in the website's quota.
+func TestGitPackFetchesTheDifferenceAndKeepsNone(t *testing.T) {
+	r := newRepo(t)
+	const large = 2 << 20
+	all := noise(large + large/4)
+	r.commit("First version", map[string]string{"index.html": "production", "photo.bin": all[:large]})
+	r.git("checkout", "--quiet", "-b", "feature/menu")
+	r.commit("New menu", map[string]string{"menu.bin": all[large:]})
+	r.git("checkout", "--quiet", "main")
+	dir, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+
+	program, limit := gitProgram, maxGitPack
+	t.Cleanup(func() { gitProgram, maxGitPack = program, limit })
+	arrived := filepath.Join(t.TempDir(), "arrived")
+	watch := filepath.Join(t.TempDir(), "git")
+	write(t, watch, "#!/bin/sh\n"+program+" \"$@\" || exit $?\ncase \"$*\" in *' fetch '*) cat \"$GIT_DIR\"/objects/pack/*.pack | wc -c > "+arrived+";; esac\n", 0o755)
+	gitProgram = watch
+	fetched := func() int {
+		n, err := strconv.Atoi(strings.TrimSpace(content(t, arrived)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	// Before the first deploy there is nothing to leave out.
+	a, _ := call(t, home, Request{Op: OpGitPack, Branch: "feature/menu"}, nil)
+	if a.Error != "" || fetched() < large {
+		t.Fatalf("the first pack: %+v, %d bytes", a, fetched())
+	}
+	deployGit(t, home, false)
+	before := gitSize(t, dir)
+	for range 2 {
+		a, _ = call(t, home, Request{Op: OpGitPack, Branch: "feature/menu"}, nil)
+		if a.Error != "" || a.Git.Pack.Files != 3 {
+			t.Fatalf("pack: %+v %+v", a, a.Git)
+		}
+		if n := fetched(); n < large/4 || n > large/2 {
+			t.Errorf("%d bytes were fetched for a difference of %d", n, large/4)
+		}
+		if after := gitSize(t, dir); after != before {
+			t.Errorf("the website's Git folder went from %d to %d bytes", before, after)
+		}
+	}
+
+	// One that was cut off by the system goes with the next Git job.
+	write(t, filepath.Join(dir, GitFolder, "preview.git/objects/pack/tmp_pack_x"), "left", 0o600)
+	a, _ = call(t, home, Request{Op: OpGitPulls}, nil)
+	if a.Error != "" {
+		t.Fatalf("pulls: %+v", a)
+	}
+	missing(t, filepath.Join(dir, GitFolder, "preview.git"))
+
+	// A branch that sends more than a preview may have is stopped on the way.
+	maxGitPack = 1000
+	write(t, watch, "#!/bin/sh\ncase \"$*\" in *' fetch '*) head -c 5000 /dev/zero > \"$GIT_DIR/objects/pack/tmp_pack_x\"; exec sleep 60;; esac\nexec "+program+" \"$@\"\n", 0o755)
+	began := time.Now()
+	a, _ = call(t, home, Request{Op: OpGitPack, Branch: "feature/menu"}, nil)
+	wantError(t, a, ErrTooLarge)
+	if time.Since(began) > 30*time.Second {
+		t.Error("the fetch was not ended")
+	}
+	if after := gitSize(t, dir); after != before {
+		t.Errorf("a stopped pack left %d bytes", after-before)
+	}
+}
+
+// An answer without the website's own branch says nothing about the others,
+// and a list that is too long is not taken for too many files.
+func TestGitPullsRefusesAListItCannotTrust(t *testing.T) {
+	r, _ := pullRepo(t)
+	_, home := newHome(t)
+	connectGit(t, home, source("public_html", ""))
+	program := gitProgram
+	t.Cleanup(func() { gitProgram = program })
+	long := filepath.Join(t.TempDir(), "git")
+	write(t, long, "#!/bin/sh\ncase \"$*\" in *' ls-remote '*) exec yes refs;; esac\nexec "+program+" \"$@\"\n", 0o755)
+	gitProgram = long
+	a, _ := call(t, home, Request{Op: OpGitPulls}, nil)
+	wantError(t, a, ErrGitTooManyRefs)
+	gitProgram = program
+
+	r.git("checkout", "--quiet", "--detach")
+	r.git("branch", "-D", "main")
+	a, _ = call(t, home, Request{Op: OpGitPulls}, nil)
+	wantError(t, a, ErrGitOwnBranch)
 }

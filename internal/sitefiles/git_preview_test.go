@@ -19,14 +19,14 @@ func refs(lines ...string) string { return strings.Join(lines, "\n") + "\n" }
 // A fork's pull request has a ref in the repository, and anyone can open one:
 // only a commit that is the head of a branch of the repository counts.
 func TestGitPullsLeavesForksOut(t *testing.T) {
-	got := gitPulls(refs(
+	got, own := gitPulls(refs(
 		branchCommit+"\trefs/heads/feature/menu",
 		mainCommit+"\trefs/heads/main",
 		branchCommit+"\trefs/pull/7/head",
 		forkCommit+"\trefs/pull/8/head",
 	), "main")
 	want := GitPulls{Open: []GitPull{{Number: 7, Branch: "feature/menu", Commit: branchCommit}}}
-	if !reflect.DeepEqual(got, want) {
+	if !own || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
@@ -36,18 +36,18 @@ func TestGitPullsReadsEveryHost(t *testing.T) {
 		said []string
 		want []GitPull
 	}{
-		"GitLab's merge requests":                     {[]string{branchCommit + "\trefs/heads/a", branchCommit + "\trefs/merge-requests/12/head"}, []GitPull{{12, "a", branchCommit}}},
+		"GitLab's merge requests":                     {[]string{branchCommit + "\trefs/heads/a", branchCommit + "\trefs/merge-requests/12/head"}, []GitPull{{12, "a", branchCommit, nil}}},
 		"a merge result is not a head":                {[]string{branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/12/merge"}, nil},
 		"the branch the website deploys":              {[]string{branchCommit + "\trefs/heads/main", branchCommit + "\trefs/pull/12/head"}, nil},
 		"a branch without commits of its own":         {[]string{branchCommit + "\trefs/heads/main", branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/12/head"}, nil},
-		"the newest of two requests":                  {[]string{branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/2/head", branchCommit + "\trefs/pull/12/head"}, []GitPull{{12, "a", branchCommit}}},
-		"two branches at one commit":                  {[]string{branchCommit + "\trefs/heads/b", branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/2/head"}, []GitPull{{2, "a", branchCommit}}},
-		"newest first":                                {[]string{branchCommit + "\trefs/heads/a", otherCommit + "\trefs/heads/b", branchCommit + "\trefs/pull/2/head", otherCommit + "\trefs/pull/10/head"}, []GitPull{{10, "b", otherCommit}, {2, "a", branchCommit}}},
+		"the newest of two requests":                  {[]string{branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/2/head", branchCommit + "\trefs/pull/12/head"}, []GitPull{{12, "a", branchCommit, nil}}},
+		"two branches at one commit":                  {[]string{branchCommit + "\trefs/heads/b", branchCommit + "\trefs/heads/a", branchCommit + "\trefs/pull/2/head"}, []GitPull{{2, "a", branchCommit, []string{"b"}}}},
+		"newest first":                                {[]string{branchCommit + "\trefs/heads/a", otherCommit + "\trefs/heads/b", branchCommit + "\trefs/pull/2/head", otherCommit + "\trefs/pull/10/head"}, []GitPull{{10, "b", otherCommit, nil}, {2, "a", branchCommit, nil}}},
 		"a branch that only ends like a pull request": {[]string{forkCommit + "\trefs/heads/refs/pull/3/head"}, nil},
 		"what is no ref":                              {[]string{"warning", "x\trefs/heads/a", branchCommit + "\trefs/heads/a b", branchCommit + "\trefs/pull/0/head", branchCommit + "\trefs/pull/99999999999999999999/head"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := gitPulls(refs(tc.said...), "main")
+			got, _ := gitPulls(refs(tc.said...), "main")
 			if !reflect.DeepEqual(got.Open, tc.want) || got.More {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
@@ -61,9 +61,21 @@ func TestGitPullsIsBounded(t *testing.T) {
 		c := fmt.Sprintf("%040x", i)
 		said = append(said, c+fmt.Sprintf("\trefs/heads/b%d", i), c+fmt.Sprintf("\trefs/pull/%d/head", i))
 	}
-	got := gitPulls(refs(said...), "main")
+	got, _ := gitPulls(refs(said...), "main")
 	if len(got.Open) != MaxGitPulls || !got.More || got.Open[0].Number != MaxGitPulls+5 {
 		t.Fatalf("%d requests, more %v, first %+v", len(got.Open), got.More, got.Open[0])
+	}
+}
+
+func TestGitPullsBoundsTheBranchesOfACommit(t *testing.T) {
+	said := []string{branchCommit + "\trefs/pull/3/head"}
+	for i := 40; i > 10; i-- {
+		said = append(said, branchCommit+fmt.Sprintf("\trefs/heads/b%d", i))
+	}
+	found, _ := gitPulls(refs(said...), "main")
+	got := found.Open
+	if len(got) != 1 || got[0].Branch != "b11" || len(got[0].Also) != MaxGitBranches-1 || got[0].Also[0] != "b12" || got[0].Also[MaxGitBranches-2] != "b30" {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -100,12 +112,21 @@ func TestGitPreviewAnswersAreChecked(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
-	check("pulls", OpGitPulls, true, func(g *GitStatus) { g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit}}} })
+	check("pulls", OpGitPulls, true, func(g *GitStatus) { g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit, nil}}} })
 	check("no pulls", OpGitPulls, false, func(g *GitStatus) {})
 	check("pulls of a status", OpGitStatus, false, func(g *GitStatus) { g.Pulls = &GitPulls{} })
-	check("the deployed branch", OpGitPulls, false, func(g *GitStatus) { g.Pulls = &GitPulls{Open: []GitPull{{1, "main", branchCommit}}} })
+	check("the deployed branch", OpGitPulls, false, func(g *GitStatus) { g.Pulls = &GitPulls{Open: []GitPull{{1, "main", branchCommit, nil}}} })
+	check("the deployed branch beside another", OpGitPulls, false, func(g *GitStatus) {
+		g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit, []string{"main"}}}}
+	})
+	check("a branch that is no name", OpGitPulls, false, func(g *GitStatus) {
+		g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit, []string{"--upload-pack=x"}}}}
+	})
+	check("too many branches", OpGitPulls, false, func(g *GitStatus) {
+		g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit, strings.Split(strings.Repeat("b", MaxGitBranches), "")}}}
+	})
 	check("one number twice", OpGitPulls, false, func(g *GitStatus) {
-		g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit}, {1, "b", otherCommit}}}
+		g.Pulls = &GitPulls{Open: []GitPull{{1, "a", branchCommit, nil}, {1, "b", otherCommit, nil}}}
 	})
 	check("a pack", OpGitPack, true, func(g *GitStatus) { p := pack; g.Pack = &p })
 	check("a large pack", OpGitPack, false, func(g *GitStatus) { p := pack; p.Size = MaxUploadBytes + 1; g.Pack = &p })

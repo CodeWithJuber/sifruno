@@ -638,7 +638,7 @@ func (r *Runner) reconcile(e *entry, url string, found hostaccounts.GitPulls) {
 	}
 	e.waiting = nil
 	for _, pull := range found.Open {
-		if taken[pull.Branch] || ended[pull.Branch] != "" || open[pull.Branch] != pull {
+		if taken[pull.Branch] || ended[pull.Branch] != "" || open[pull.Branch].Number != pull.Number {
 			continue
 		}
 		if len(e.previews) >= MaxPerSite || all >= MaxPerServer {

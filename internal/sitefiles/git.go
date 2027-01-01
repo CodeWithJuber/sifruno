@@ -147,11 +147,13 @@ const (
 	ErrGitInto         = "git_into"          // the website folder of the settings, or one on the way to it, is a file
 	ErrGitFolder       = "git_folder"        // GitFolder is a link or a file
 	ErrGitHalf         = "git_half"          // git stopped while it put files in place
+	ErrGitOwnBranch    = "git_own_branch"    // the host's list lacks the branch the website deploys
+	ErrGitTooManyRefs  = "git_too_many_refs" // the host's list of branches and pull requests is too long
 	ErrGitFailed       = "git_failed"        // git refused for another reason (Detail)
 )
 
 func init() {
-	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostError, ErrGitHostKey, ErrGitPinnedKey, ErrGitCertificate, ErrGitMemory, ErrGitBadName, ErrGitInto, ErrGitFolder, ErrGitHalf, ErrGitFailed} {
+	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostError, ErrGitHostKey, ErrGitPinnedKey, ErrGitCertificate, ErrGitMemory, ErrGitBadName, ErrGitInto, ErrGitFolder, ErrGitHalf, ErrGitOwnBranch, ErrGitTooManyRefs, ErrGitFailed} {
 		errorCodes[code] = true
 	}
 }

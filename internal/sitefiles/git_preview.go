@@ -35,16 +35,22 @@ const GitPackFile = GitFolder + "/preview.zip"
 const (
 	// MaxGitPulls bounds the pull requests one answer names.
 	MaxGitPulls = 200
-	// MaxGitPackBytes bounds the files of one pack before they are packed. The
+	// MaxGitBranches bounds the branches of one pull request that an answer
+	// names.
+	MaxGitBranches = 20
+	// MaxGitPackBytes bounds what a pack fetches, and the files of one pack before they are packed. The
 	// archive is at most MaxUploadBytes, which is how it reaches the preview.
 	MaxGitPackBytes = 512 << 20
 )
 
-// GitPull is a pull request of a branch of the repository itself.
+// GitPull is a pull request of a branch of the repository itself. Also are the
+// other branches at the same commit: the refs do not say which of them it is
+// for.
 type GitPull struct {
-	Number int    `json:"number"`
-	Branch string `json:"branch"`
-	Commit string `json:"commit"`
+	Number int      `json:"number"`
+	Branch string   `json:"branch"`
+	Commit string   `json:"commit"`
+	Also   []string `json:"also,omitempty"`
 }
 
 // GitPulls are the pull requests found, the newest first. More says that
@@ -70,9 +76,10 @@ var gitPullRef = regexp.MustCompile(`^refs/(?:pull|merge-requests)/([1-9][0-9]{0
 
 // gitPulls reads what ls-remote said. production is the branch the website
 // itself deploys: it has no preview, and neither has a branch at the same
-// commit.
-func gitPulls(said, production string) GitPulls {
-	branches, requests := map[string]string{}, map[string]int{}
+// commit. own says whether that branch is in the answer; one without it is no
+// list of this repository's branches, whatever else it holds.
+func gitPulls(said, production string) (out GitPulls, own bool) {
+	branches, requests := map[string][]string{}, map[string]int{}
 	live := ""
 	for line := range strings.Lines(said) {
 		commit, ref, ok := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
@@ -82,8 +89,8 @@ func gitPulls(said, production string) GitPulls {
 		if name, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
 			if name == production {
 				live = commit
-			} else if first := branches[commit]; GitBranch(name) && (first == "" || name < first) {
-				branches[commit] = name
+			} else if GitBranch(name) {
+				branches[commit] = append(branches[commit], name)
 			}
 		} else if m := gitPullRef.FindStringSubmatch(ref); m != nil {
 			if n, err := strconv.Atoi(m[1]); err == nil {
@@ -91,17 +98,23 @@ func gitPulls(said, production string) GitPulls {
 			}
 		}
 	}
-	var out GitPulls
 	for commit, n := range requests {
-		if branch := branches[commit]; branch != "" && commit != live {
-			out.Open = append(out.Open, GitPull{Number: n, Branch: branch, Commit: commit})
+		names := branches[commit]
+		if len(names) == 0 || commit == live {
+			continue
 		}
+		slices.Sort(names)
+		pull := GitPull{Number: n, Branch: names[0], Commit: commit}
+		if len(names) > 1 {
+			pull.Also = slices.Clone(names[1:min(len(names), MaxGitBranches)])
+		}
+		out.Open = append(out.Open, pull)
 	}
 	slices.SortFunc(out.Open, func(a, b GitPull) int { return b.Number - a.Number })
 	if len(out.Open) > MaxGitPulls {
 		out.Open, out.More = out.Open[:MaxGitPulls], true
 	}
-	return out
+	return out, live != ""
 }
 
 // validGitPulls checks an answer's pull requests; production is the branch of
@@ -112,8 +125,13 @@ func validGitPulls(p GitPulls, production string) bool {
 	}
 	numbers := map[int]bool{}
 	for _, r := range p.Open {
-		if r.Number < 1 || numbers[r.Number] || r.Branch == production || !GitBranch(r.Branch) || !gitCommit.MatchString(r.Commit) {
+		if r.Number < 1 || numbers[r.Number] || !gitCommit.MatchString(r.Commit) || len(r.Also) >= MaxGitBranches {
 			return false
+		}
+		for _, branch := range append([]string{r.Branch}, r.Also...) {
+			if branch == production || !GitBranch(branch) {
+				return false
+			}
 		}
 		numbers[r.Number] = true
 	}

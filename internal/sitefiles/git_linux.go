@@ -5,6 +5,7 @@ package sitefiles
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -110,7 +111,15 @@ type gitJob struct {
 	lock *os.File
 	// index, when it is set, is the index git uses instead of its own.
 	index string
+	// bare, when it is set, is the repository git works in instead of
+	// gitOwnRepo.
+	bare string
 }
+
+// gitOwnRepo is the website's repository, in GitFolder.
+const gitOwnRepo = "repo.git"
+
+func (j *gitJob) repo() string { return cmp.Or(j.bare, gitOwnRepo) }
 
 func (j *gitJob) close() {
 	if j.lock != nil {
@@ -479,19 +488,20 @@ var gitSettingsArgs = []string{
 	"-c", "fetch.unpackLimit=1", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "-c", "advice.detachedHead=false",
 }
 
-// limitedBuffer keeps at most limit bytes and says when there were more.
+// limitedBuffer keeps at most limit bytes and says when there were more. It
+// has no ReadFrom, which a copy would use instead of Write.
 type limitedBuffer struct {
-	bytes.Buffer
+	kept  bytes.Buffer
 	limit int
 	over  bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.kept.Len()+len(p) > b.limit {
 		b.over = true
 		return 0, errors.New("more output than expected")
 	}
-	return b.Buffer.Write(p)
+	return b.kept.Write(p)
 }
 
 // endBuffer keeps the last bytes written to it.
@@ -512,7 +522,7 @@ func (j *gitJob) run(ctx context.Context, into, sshCommand string, args ...strin
 	cmd := exec.CommandContext(ctx, gitProgram, append(append([]string{}, gitSettingsArgs...), args...)...) // #nosec G204 -- a fixed program; the arguments are checked (ValidGitSource)
 	cmd.Dir = j.dir
 	cmd.Env = append([]string{
-		"PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=" + j.dir, "GIT_DIR=" + j.dir + "/repo.git",
+		"PATH=/usr/bin:/bin", "LC_ALL=C", "HOME=" + j.dir, "GIT_DIR=" + j.dir + "/" + j.repo(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ATTR_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0",
 		"GIT_ALLOW_PROTOCOL=" + gitProtocols, "GIT_SSH_COMMAND=" + sshCommand,
 	}, gitEnv...)
@@ -532,7 +542,7 @@ func (j *gitJob) run(ctx context.Context, into, sshCommand string, args ...strin
 	err := cmd.Run()
 	switch {
 	case err == nil:
-		return out.Bytes(), nil
+		return out.kept.Bytes(), nil
 	case ctx.Err() != nil:
 		return nil, gitRefuse(ErrTimeLimit)
 	case out.over:
@@ -993,7 +1003,7 @@ func (j *gitJob) room(need int64) error {
 // arriving is the size of the pack that a fetch is writing.
 func (j *gitJob) arriving() int64 {
 	total := int64(0)
-	entries, _ := fs.ReadDir(j.root.FS(), gitPacks)
+	entries, _ := fs.ReadDir(j.root.FS(), j.repo()+gitPacks)
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && strings.HasPrefix(e.Name(), "tmp_") {
 			total += info.Size()
@@ -1003,9 +1013,9 @@ func (j *gitJob) arriving() int64 {
 }
 
 // fetch gets the branch's newest commit, as ref. It is stopped when it would fill
-// the disk, or brings more than a deploy takes: only then is it known how
-// much a Git host sends.
-func (j *gitJob) fetch(ctx context.Context, command string, source GitSource, ref string) error {
+// the disk, or brings more than limit: only then is it known how much a Git
+// host sends.
+func (j *gitJob) fetch(ctx context.Context, command string, source GitSource, ref string, limit int64) error {
 	if err := j.room(0); err != nil {
 		return err
 	}
@@ -1022,7 +1032,7 @@ func (j *gitJob) fetch(ctx context.Context, command string, source GitSource, re
 			case <-tick.C:
 			}
 			err := j.room(0)
-			if err == nil && j.arriving() > maxGitFetch {
+			if err == nil && j.arriving() > limit {
 				err = gitRefuse(ErrTooLarge)
 			}
 			if err != nil {
@@ -1109,7 +1119,7 @@ func (j *gitJob) deploy(s *server, replace, unless string) (*GitStatus, error) {
 			return j.answer(saved, &GitRun{Commit: unless, Same: true})
 		}
 	}
-	if err := j.fetch(ctx, command, source, gitRef); err != nil {
+	if err := j.fetch(ctx, command, source, gitRef, maxGitFetch); err != nil {
 		return nil, hostRefusal(err, host, port)
 	}
 	last, tree, err := j.commit(ctx, source, gitRef)
@@ -1288,14 +1298,18 @@ func firstNames(names []string) []string {
 	return first
 }
 
-// gitPacks is where a fetch writes what arrives.
-const gitPacks = "repo.git/objects/pack"
+// gitPacks is where a fetch writes what arrives, in the repository.
+const gitPacks = "/objects/pack"
 
 // tidy removes what a git that was ended half way left in the repository:
 // its lock files, for this job holds the only lock that counts, and the pack
-// that did not arrive whole, which can be large.
+// that did not arrive whole, which can be large. The repository of a pack goes
+// whole.
 func (j *gitJob) tidy() error {
-	stale := []string{"index.lock", "placing.index", "placing.index.lock", "kept.index", "kept.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock", gitPreview + ".lock"}
+	if err := j.root.RemoveAll(gitPreviewRepo); err != nil {
+		return err
+	}
+	stale := []string{"index.lock", "placing.index", "placing.index.lock", "kept.index", "kept.index.lock", "shallow.lock", "config.lock", "HEAD.lock", "packed-refs.lock", "gc.pid", "gc.pid.lock", gitRef + ".lock", gitPlacing + ".lock"}
 	for i, name := range stale {
 		stale[i] = "repo.git/" + name
 	}
@@ -1308,13 +1322,13 @@ func (j *gitJob) tidy() error {
 			stale = append(stale, "repo.git/"+gitKeptRef+e.Name())
 		}
 	}
-	entries, err := fs.ReadDir(j.root.FS(), gitPacks)
+	entries, err := fs.ReadDir(j.root.FS(), gitOwnRepo+gitPacks)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	for _, e := range entries {
 		if n := e.Name(); strings.HasPrefix(n, "tmp_") || strings.HasPrefix(n, ".tmp-") || strings.HasSuffix(n, ".keep") {
-			stale = append(stale, gitPacks+"/"+n)
+			stale = append(stale, gitOwnRepo+gitPacks+"/"+n)
 		}
 	}
 	for _, name := range stale {

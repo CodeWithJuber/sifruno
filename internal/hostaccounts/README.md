@@ -2432,11 +2432,17 @@ and reads nothing that a repository holds. Proof on the dev VM:
   asks the Git server for its branches and its pull requests
   (`git ls-remote`: `refs/heads/*`, `refs/pull/N/head` and
   `refs/merge-requests/N/head`) and answers with the pull requests whose commit
-  is the newest of a branch there, at most 200. A fork's commit is on no such
-  branch. The website's own branch, and one at the same commit, are left out.
+  is the newest of a branch there, at most 200, each with up to 20 branches at
+  that commit. A fork's commit is on no such branch. The website's own branch,
+  and one at the same commit, are left out. A list without the website's own
+  branch is refused (`git_own_branch`), and so is one over 40 MiB
+  (`git_too_many_refs`).
 - `git_pack` fetches one branch by its name, `refs/heads/NAME` and nothing else,
   and leaves its files as `.sifruno-git/preview.zip`, at most 512 MiB of files
-  and 64 MiB packed. The panel downloads it, puts it into the preview's account
+  and 64 MiB packed. It fetches into a repository of its own that borrows the
+  website's (`.sifruno-git/preview.git`), so only the difference to the last
+  deploy arrives, at most 512 MiB, and deletes that repository when the archive
+  is made. The panel downloads it, puts it into the preview's account
   with the operations for files above, and deletes it. So the key that opens the
   repository never leaves the website, and there is no operation that puts one
   account's files into another's. Needs a helper of the same release.

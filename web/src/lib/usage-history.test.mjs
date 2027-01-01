@@ -29,7 +29,8 @@ test("the answer is read strictly", () => {
   const flagged = answer({ days: [{ date: "2027-01-02", disk_bytes: 0, part: true }] });
   assert.deepEqual(lib.parseUsageHistory(flagged), flagged);
   assert.deepEqual(lib.parseUsageHistory(answer({ days: [], months: [] })), answer({ days: [], months: [] }));
-  for (const bad of [null, {}, answer({ today: "2027-02-30" }), answer({ today: "today" }), answer({ days: null }), answer({ months: null }), answer({ days: [day("2027-1-2")] }),
+  assert.deepEqual(lib.parseUsageHistory(answer({ since: "2026-12-31" })), answer({ since: "2026-12-31" }));
+  for (const bad of [null, {}, answer({ since: "2026-12" }), answer({ since: null }), answer({ today: "2027-02-30" }), answer({ today: "today" }), answer({ days: null }), answer({ months: null }), answer({ days: [day("2027-1-2")] }),
     answer({ days: [day("2027-01-01", { disk_bytes: -1 })] }), answer({ days: [day("2027-01-01", { traffic_bytes: "5" })] }), answer({ days: [day("2027-01-01", { part: 1 })] }),
     answer({ months: [month("2027-13")] }), answer({ months: [month("2027-01", { traffic_bytes: 1.5 })] }), answer({ days: Array.from({ length: 31 }, () => day("2027-01-01")) }),
     answer({ months: Array.from({ length: 13 }, () => month("2027-01")) })]) assert.equal(lib.parseUsageHistory(bad), undefined, JSON.stringify(bad)?.slice(0, 120));
@@ -40,8 +41,8 @@ test("every day and month has its place, on the server's calendar", () => {
   assert.equal(days.length, 30);
   assert.deepEqual([days[0].key, days.at(-1).key], ["2026-12-04", "2027-01-02"]);
   assert.deepEqual(days.slice(-4).map((s) => [s.key, s.disk, s.traffic, s.note]), [
-    ["2026-12-30", undefined, undefined, undefined], ["2026-12-31", 100 * MB, 5 * MB, "with the days before it"],
-    ["2027-01-01", MB, undefined, undefined], ["2027-01-02", 100 * MB, 5 * MB, "from the first reading on"],
+    ["2026-12-30", undefined, undefined, undefined], ["2026-12-31", 100 * MB, 5 * MB, "with days before it"],
+    ["2027-01-01", MB, undefined, undefined], ["2027-01-02", 100 * MB, 5 * MB, "not the whole day"],
   ]);
   const months = lib.slots(answer({ today: "2027-03-31" }), "months");
   assert.deepEqual(months.map((s) => s.key), ["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"]);
@@ -67,20 +68,25 @@ test("the words beside a chart, and for a screen reader", () => {
   assert.equal(words({ days: [day("2026-12-31"), day("2027-01-02", { disk_bytes: 150 * MB })] }, "disk"), `150 MB, 50 MB more than on ${labels["2026-12-31"]}`);
   assert.equal(words({ days: [day("2026-12-31"), day("2027-01-02", { disk_bytes: 60 * MB })] }, "disk"), `60 MB, 40 MB less than on ${labels["2026-12-31"]}`);
   assert.equal(words({ days: [day("2026-12-31"), day("2027-01-02", { disk_bytes: 100 * MB + 9 })] }, "disk"), `100 MB, as on ${labels["2026-12-31"]}`);
+  // Less than a hundredth, and still another number in the table.
+  assert.equal(words({ days: [day("2026-12-31", { disk_bytes: 1000 * GB }), day("2027-01-02", { disk_bytes: 991 * GB })] }, "disk"), `991 GB, 9 GB less than on ${labels["2026-12-31"]}`);
+  // The highest day stands for several.
+  assert.equal(words({ days: [day("2026-12-31", { traffic_bytes: 9 * MB, includes_earlier: true }), day("2027-01-02")] }, "traffic"), `14 MB in all, most 9 MB on ${labels["2026-12-31"]} (with days before it)`);
   assert.match(words({ months: [month("2026-12", { highest_disk_bytes: GB }), month("2027-01")] }, "disk", "months"), /^Highest 1 GB in .*2026$/);
   assert.match(words({}, "traffic", "months"), /^2 GB in all, most 1 GB in /);
   const list = lib.slots(answer({ days: [day("2026-12-31", { includes_earlier: true })] }), "days");
   assert.equal(plain(lib.chartSentence(list, "traffic", "days")), "Traffic in the last 30 days: 5 MB in all.");
-  assert.match(plain(lib.slotWords(list.at(-3), "traffic")), /: 5 MB, with the days before it$/);
+  assert.match(plain(lib.slotWords(list.at(-3), "traffic")), /: 5 MB, with days before it$/);
   assert.match(plain(lib.slotWords(list.at(-3), "disk")), /: 100 MB$/);
   assert.match(lib.slotWords(list.at(-1), "disk"), /: not recorded$/);
 });
 
 test("it says since when it records, while that is within the chart", () => {
-  const list = lib.slots(answer(), "days");
-  assert.equal(lib.recordedSince(list), `Recorded since ${list.at(-3).long}.`);
-  assert.equal(lib.recordedSince(lib.slots(answer({ days: [] }), "days")), "");
-  assert.equal(lib.recordedSince(lib.slots(answer({ days: [day("2026-12-04")] }), "days")), "");
+  const list = lib.slots(answer(), "days"), months = lib.slots(answer(), "months");
+  assert.equal(lib.recordedSince(list, "2026-12-31"), `Recorded since ${list.at(-3).long}.`);
+  assert.equal(lib.recordedSince(months, "2026-12-31"), `Recorded since ${months.at(-2).long}.`);
+  // Longer than the chart: the days missing at its start are only not recorded.
+  for (const since of [undefined, "2026-10-01", "2026-12-04"]) assert.equal(lib.recordedSince(list, since), "", since);
 });
 
 test("asking", async () => {

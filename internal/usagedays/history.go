@@ -23,13 +23,13 @@ const (
 	monthSlots = 40
 
 	magic    = "SFRDAY01"
-	slotSize = 40
+	slotSize = 48
 	// FileSize is the size of one account's history.
 	FileSize = len(magic) + (daySlots+monthSlots)*slotSize
 
 	flagCounted = 1 // the traffic is known
 	flagEarlier = 2 // it includes traffic of the days before
-	flagPart    = 4 // counting began during the day
+	flagPart    = 4 // not the whole day's
 )
 
 // slot is a day or a month.
@@ -37,8 +37,12 @@ type slot struct {
 	key     uint32 // dayKey or monthKey; 0 is no slot
 	flags   uint32
 	disk    uint64 // KiB: the day's last reading, the month's highest
-	traffic uint64 // bytes: what was added that day, the month's total
+	traffic uint64 // bytes: what was added that day, or that month
 	readAt  int64  // Unix seconds of the last reading in it
+	// total is the Panel helper's count at the month's last reading, which
+	// the next one is measured against. It falls when the logs are counted
+	// again; a month's traffic does not. A day has none.
+	total uint64
 }
 
 func (s slot) has(flag uint32) bool { return s.flags&flag != 0 }
@@ -75,16 +79,17 @@ func (s slot) encode() []byte {
 	le.PutUint64(out[8:], s.disk)
 	le.PutUint64(out[16:], s.traffic)
 	le.PutUint64(out[24:], uint64(s.readAt))
-	le.PutUint32(out[36:], crc32.ChecksumIEEE(out[:36])) // 32 to 35 are unused
+	le.PutUint64(out[32:], s.total)
+	le.PutUint32(out[44:], crc32.ChecksumIEEE(out[:44])) // 40 to 43 are unused
 	return out
 }
 
 func decode(raw []byte) (slot, bool) {
 	le := binary.LittleEndian
-	if le.Uint32(raw[36:]) != crc32.ChecksumIEEE(raw[:36]) {
+	if le.Uint32(raw[44:]) != crc32.ChecksumIEEE(raw[:44]) {
 		return slot{}, false
 	}
-	s := slot{key: le.Uint32(raw[0:]), flags: le.Uint32(raw[4:]), disk: le.Uint64(raw[8:]), traffic: le.Uint64(raw[16:]), readAt: int64(le.Uint64(raw[24:]))}
+	s := slot{key: le.Uint32(raw[0:]), flags: le.Uint32(raw[4:]), disk: le.Uint64(raw[8:]), traffic: le.Uint64(raw[16:]), readAt: int64(le.Uint64(raw[24:])), total: le.Uint64(raw[32:])}
 	return s, s.key != 0
 }
 

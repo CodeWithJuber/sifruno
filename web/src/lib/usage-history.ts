@@ -10,11 +10,12 @@ export interface UsageDay {
   date: string; // YYYY-MM-DD, on the server's clock
   disk_bytes: number;
   traffic_bytes?: number; // absent: not known
-  part?: boolean; // counting began during the day
-  includes_earlier?: boolean; // the panel was off before: the days before are in it
+  part?: boolean; // not the whole day's: counting began during it, or again
+  includes_earlier?: boolean; // the panel was off before: days before it are in it
 }
 export interface UsageMonth { month: string; highest_disk_bytes: number; traffic_bytes: number }
-export interface UsageHistory { today: string; days: UsageDay[]; months: UsageMonth[] }
+// since: the first day something is known of, also one before those listed.
+export interface UsageHistory { today: string; since?: string; days: UsageDay[]; months: UsageMonth[] }
 export type UsageRange = "days" | "months";
 
 export const shownDays = 30, shownMonths = 12;
@@ -49,10 +50,10 @@ function parseMonth(v: unknown): UsageMonth | undefined {
 }
 
 export function parseUsageHistory(v: unknown): UsageHistory | undefined {
-  if (!object(v) || calendarDate(v.today, dayPattern) === undefined || !Array.isArray(v.days) || v.days.length > shownDays || !Array.isArray(v.months) || v.months.length > shownMonths) return undefined;
+  if (!object(v) || calendarDate(v.today, dayPattern) === undefined || (v.since !== undefined && calendarDate(v.since, dayPattern) === undefined) || !Array.isArray(v.days) || v.days.length > shownDays || !Array.isArray(v.months) || v.months.length > shownMonths) return undefined;
   const days = v.days.map(parseDay), months = v.months.map(parseMonth);
   if (days.some((d) => !d) || months.some((m) => !m)) return undefined;
-  return { today: v.today as string, days: days as UsageDay[], months: months as UsageMonth[] };
+  return { today: v.today as string, ...(v.since !== undefined ? { since: v.since as string } : {}), days: days as UsageDay[], months: months as UsageMonth[] };
 }
 
 const timeoutMs = 30_000;
@@ -98,7 +99,7 @@ const written = (at: number, options: Intl.DateTimeFormatOptions) => new Intl.Da
 // One bar's place. disk and traffic undefined: nothing was written down.
 export interface Slot { key: string; label: string; long: string; disk?: number; traffic?: number; note?: string }
 
-const partNote = "from the first reading on", earlierNote = "with the days before it";
+const partNote = "not the whole day", earlierNote = "with days before it";
 
 // The last 30 days or 12 months, oldest first, each with its place whether
 // or not something was written down.
@@ -151,12 +152,14 @@ export function chartWords(list: readonly Slot[], kind: Kind, range: UsageRange)
   const most = known.reduce((a, b) => b[kind] > a[kind] ? b : a);
   if (kind === "traffic") {
     const sum = known.reduce((n, s) => n + s.traffic, 0);
-    return known.length === 1 || sum === 0 ? `${formatBytes(sum)} in all` : `${formatBytes(sum)} in all, most ${formatBytes(most.traffic)} ${range === "days" ? "on" : "in"} ${most.label}`;
+    // A day that stands for several says so, also as the highest.
+    return known.length === 1 || sum === 0 ? `${formatBytes(sum)} in all` : `${formatBytes(sum)} in all, most ${formatBytes(most.traffic)} ${range === "days" ? "on" : "in"} ${most.label}${most.note === earlierNote ? ` (${earlierNote})` : ""}`;
   }
   if (range === "months") return known.length === 1 ? formatBytes(last.disk) : `Highest ${formatBytes(most.disk)} in ${most.label}`;
+  if (known.length === 1) return formatBytes(last.disk);
   const grown = last.disk - first.disk;
-  // Less than what the words can show is no change.
-  if (known.length === 1 || Math.abs(grown) < Math.max(1 << 20, last.disk / 100)) return known.length === 1 ? formatBytes(last.disk) : `${formatBytes(last.disk)}, as on ${first.label}`;
+  // What reads the same is no change.
+  if (formatBytes(first.disk) === formatBytes(last.disk)) return `${formatBytes(last.disk)}, as on ${first.label}`;
   return `${formatBytes(last.disk)}, ${formatBytes(Math.abs(grown))} ${grown > 0 ? "more" : "less"} than on ${first.label}`;
 }
 
@@ -169,8 +172,9 @@ export function slotWords(slot: Slot, kind: Kind): string {
 // The chart in a sentence, for a screen reader.
 export const chartSentence = (list: readonly Slot[], kind: Kind, range: UsageRange) => `${kind === "traffic" ? "Traffic" : "Disk used"} ${usageRanges[range].over}: ${chartWords(list, kind, range)}.`;
 
-// Said while the record does not yet reach back over the whole chart.
-export function recordedSince(list: readonly Slot[]): string {
-  const first = list.findIndex((s) => s.disk !== undefined);
+// Said while the record does not yet reach back over the whole chart. Days
+// missing for another reason, such as a panel that was off, are not that.
+export function recordedSince(list: readonly Slot[], since: string | undefined): string {
+  const first = list.findIndex((s) => since !== undefined && since.startsWith(s.key));
   return first > 0 ? `Recorded since ${list[first]!.long}.` : "";
 }

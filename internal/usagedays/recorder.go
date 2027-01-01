@@ -20,14 +20,14 @@ import (
 
 const (
 	// Interval is how often every website is read. What a website sends
-	// between the last reading of a month and the month's end is lost.
+	// between the last reading of a month and the month's end is lost: minutes
+	// as a rule, and days when the panel was off.
 	Interval = 15 * time.Minute
 	// retryAfter is how soon a reading that failed is tried again, such as
 	// the first one while the server starts.
 	retryAfter = 2 * time.Minute
-	readWait   = 2 * time.Minute
 	// longGap is a time without a reading after which a new day's traffic is
-	// said to include that of the days before it.
+	// said to include that of days before it.
 	longGap = 2 * time.Hour
 
 	// ShownDays and ShownMonths are how much Read gives, this day and this
@@ -60,10 +60,11 @@ type Day struct {
 	// known, because the traffic before the first reading was still being
 	// counted.
 	TrafficBytes *int64
-	// Part: counting began during the day, so the day had more.
+	// Part: not the whole day's, because counting began during it or had to
+	// begin again.
 	Part bool
-	// IncludesEarlier: the panel was off before, so the days before it are
-	// counted in this one.
+	// IncludesEarlier: the panel was off before, so days before it, of the
+	// same month, are counted in this one.
 	IncludesEarlier bool
 }
 
@@ -71,13 +72,17 @@ type Day struct {
 type Month struct {
 	Month            string // YYYY-MM
 	HighestDiskBytes int64
-	TrafficBytes     int64 // the whole month's, also from before the first reading
+	TrafficBytes     int64 // up to its last reading, also from before the first one
 }
 
 // History is what is known about one website, oldest first. A day or month
 // without a reading is left out.
 type History struct {
-	Today  string // YYYY-MM-DD, on the server's clock
+	Today string // YYYY-MM-DD, on the server's clock
+	// Since is the first day something is known of, also one before the days
+	// and months given here: the day itself, or the first of its month. Empty
+	// when nothing is known.
+	Since  string
 	Days   []Day
 	Months []Month
 }
@@ -93,6 +98,7 @@ type Recorder struct {
 
 	// Record's own.
 	recorded time.Time       // the last one that worked, since the panel started
+	before   map[string]bool // the websites it listed
 	told     map[string]bool // problems already logged
 }
 
@@ -146,9 +152,8 @@ func (r *Recorder) problem(key string, err error, line string) {
 // Record reads every website once, and says whether that worked. It is not
 // for several callers at once.
 func (r *Recorder) Record(ctx context.Context) bool {
-	readCtx, cancel := context.WithTimeout(ctx, readWait)
-	defer cancel()
-	items, err := r.config.Usage.UsageAll(readCtx)
+	// The Panel helper's client sets its own time limit.
+	items, err := r.config.Usage.UsageAll(ctx)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -160,18 +165,21 @@ func (r *Recorder) Record(ctx context.Context) bool {
 	listed := make(map[string]bool, len(items))
 	var unwritten error
 	for _, u := range items {
-		month, err := time.Parse("2006-01", u.TrafficMonth)
-		if !accountName.MatchString(u.AccountID) || err != nil || u.DiskUsedKiB < 0 || u.TrafficBytes < 0 {
+		if !accountName.MatchString(u.AccountID) {
 			continue
 		}
-		listed[u.AccountID] = true
+		listed[u.AccountID] = true // whatever its numbers say, it is there
+		month, err := time.Parse("2006-01", u.TrafficMonth)
+		if err != nil || u.DiskUsedKiB < 0 || u.TrafficBytes < 0 {
+			continue
+		}
 		if err := r.add(u, monthKey(month), now); err != nil {
 			unwritten = err
 		}
 	}
 	r.problem("write", unwritten, "a website's use could not be written down")
 	r.problem("remove", r.sweep(listed), "a deleted website's history could not be removed")
-	r.recorded = now
+	r.recorded, r.before = now, listed
 	return true
 }
 
@@ -188,13 +196,23 @@ func (r *Recorder) add(u hostaccounts.SiteUsage, month uint32, now time.Time) er
 		if kept := monthRing.upTo(raw, month, monthSlots); len(kept) > 0 {
 			last = kept[len(kept)-1]
 		}
-	case errors.Is(err, fs.ErrNotExist) && !r.recorded.IsZero():
+		// Every reading writes a day and a month. When only one of them has the
+		// last reading, the other was lost: how far the month was counted is
+		// not known then, or not what today had.
+		if kept := dayRing.upTo(raw, today, daySlots); len(kept) > 0 && kept[len(kept)-1].readAt > last.readAt {
+			last = slot{readAt: kept[len(kept)-1].readAt}
+		} else if day.key == 0 && last.readAt != 0 && dayKey(time.Unix(last.readAt, 0).In(now.Location())) == today {
+			day = slot{key: today, flags: flagPart}
+		}
+	case errors.Is(err, fs.ErrNotExist) && r.before != nil && !r.before[u.AccountID]:
 		// A website made since the last reading: all it sent was since then.
+		// One that was there before and has no file is another matter: the file
+		// was lost, or could not be written.
 		last = slot{key: month, flags: flagCounted, readAt: r.recorded.Unix()}
 	case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errDamaged):
 		return err
 	}
-	day, last = next(day, last, u, today, month, now.Unix())
+	day, last = next(day, last, u, month, now)
 	return store(r.root, u.AccountID, day, last)
 }
 
@@ -205,39 +223,55 @@ func (r *Recorder) add(u hostaccounts.SiteUsage, month uint32, now time.Time) er
 // month. What was added since the last reading is this day's, but only after
 // a reading that had counted all there was: before that, the total still
 // grows by traffic of the days before.
-func next(day, last slot, u hostaccounts.SiteUsage, today, month uint32, at int64) (slot, slot) {
-	total, disk := uint64(u.TrafficBytes), uint64(u.DiskUsedKiB)
+func next(day, last slot, u hostaccounts.SiteUsage, month uint32, now time.Time) (slot, slot) {
+	total, disk, today, at := uint64(u.TrafficBytes), uint64(u.DiskUsedKiB), dayKey(now), now.Unix()
+	counted := last.has(flagCounted)
+	// since is when what is new began to be sent. The rest of an earlier month
+	// is not in the total any more.
+	since := time.Unix(last.readAt, 0).In(now.Location())
+	if first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()); month > last.key && since.Before(first) {
+		since = first
+	}
 	var added uint64
 	switch {
-	case !last.has(flagCounted):
+	case !counted:
 	case month > last.key:
 		added = total
-	case month == last.key && total > last.traffic:
-		// A total that fell was counted again from the logs.
-		added = total - last.traffic
+	case month == last.key && total > last.total:
+		added = total - last.total
 	}
 	d := day
 	if d.key != today {
 		d = slot{key: today}
-		if gap := at - last.readAt; added > 0 && gap > int64(longGap/time.Second) {
+		if added > 0 && now.Sub(since) > longGap && dayKey(since) != today {
 			d.flags |= flagEarlier
 		}
 	}
 	d.disk, d.traffic, d.readAt = disk, d.traffic+added, at
-	m := last
-	if m.key != month {
-		m = slot{key: month, flags: last.flags & flagCounted}
-	}
-	if u.TrafficComplete {
-		m.flags |= flagCounted
-	}
-	if last.has(flagCounted) {
+	if counted {
 		d.flags |= flagCounted
 	} else {
 		// Nothing says what this day had before this reading.
 		d.flags |= flagPart
 	}
-	m.disk, m.traffic, m.readAt = max(m.disk, disk), total, at
+	m := last
+	if m.key != month {
+		m = slot{key: month, flags: last.flags & flagCounted}
+	}
+	switch {
+	case u.TrafficComplete:
+		m.flags |= flagCounted
+	case month == last.key && total < last.total:
+		// Counted again from the logs, in parts: until that is done, what the
+		// total grows by was sent before.
+		m.flags &^= flagCounted
+	}
+	if counted {
+		m.traffic += added
+	} else {
+		m.traffic = max(m.traffic, total)
+	}
+	m.disk, m.total, m.readAt = max(m.disk, disk), total, at
 	return d, m
 }
 
@@ -282,6 +316,14 @@ func (r *Recorder) Read(id string) (History, error) {
 	}
 	if err != nil {
 		return out, err
+	}
+	if kept := dayRing.upTo(raw, dayKey(now), daySlots); len(kept) > 0 {
+		out.Since = dayOf(kept[0].key)
+	}
+	if kept := monthRing.upTo(raw, monthKey(now), monthSlots); len(kept) > 0 {
+		if first := monthOf(kept[0].key); out.Since == "" || first < out.Since[:len(first)] {
+			out.Since = first + "-01"
+		}
 	}
 	for _, s := range dayRing.upTo(raw, dayKey(now), ShownDays) {
 		d := Day{Date: dayOf(s.key), DiskBytes: int64(s.disk) << 10, Part: s.has(flagPart), IncludesEarlier: s.has(flagEarlier)}

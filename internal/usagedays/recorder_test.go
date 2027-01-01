@@ -131,6 +131,9 @@ func TestDaysAndMonths(t *testing.T) {
 	s.at("2027-01-01 01:00", use(alpha, 91, 20, "2027-01", true))
 	h := s.read(alpha)
 	want(t, days(h), []string{"2026-12-30 300ns part", "2026-12-31 100ns", "2027-01-01 20ns"})
+	if h.Since != "2026-12-30" {
+		t.Fatalf("known since %q", h.Since)
+	}
 	if h.Today != "2027-01-01" || h.Days[0].DiskBytes != 120*mib || h.Days[1].DiskBytes != 90*mib || h.Days[2].DiskBytes != 91*mib {
 		t.Fatalf("disk: %+v", h.Days)
 	}
@@ -174,6 +177,88 @@ func TestPanelOffForDays(t *testing.T) {
 	s.at("2027-01-04 00:00", use(alpha, 1, 60, "2027-01", true))
 	// Nothing was sent meanwhile: nothing to say.
 	want(t, days(s.read(alpha)), []string{"2026-12-28 50ns part", "2026-12-31 800ns earlier", "2027-01-03 60ns earlier", "2027-01-04 0s"})
+	// The month is a new one, so nothing of the days before is in its first.
+	s.at("2027-02-01 10:00", use(alpha, 1, 30, "2027-02", true))
+	want(t, days(s.read(alpha)), []string{"2027-01-03 60ns earlier", "2027-01-04 0s", "2027-02-01 30ns"})
+}
+
+// The logs are counted again, in parts: that is no traffic of today.
+func TestCountedAgainInParts(t *testing.T) {
+	s := newServer(t)
+	s.at("2026-12-29 23:00", use(alpha, 1, 9000, "2026-12", true))
+	s.at("2026-12-30 09:00", use(alpha, 1, 9200, "2026-12", true))
+	s.at("2026-12-30 09:15", use(alpha, 1, 4000, "2026-12", false))
+	s.at("2026-12-30 09:30", use(alpha, 1, 8000, "2026-12", false))
+	s.at("2026-12-30 09:45", use(alpha, 1, 9300, "2026-12", true))
+	s.at("2026-12-30 10:00", use(alpha, 1, 9350, "2026-12", true))
+	h := s.read(alpha)
+	want(t, days(h), []string{"2026-12-29 unknown part", "2026-12-30 250ns part earlier"})
+	if h.Months[0].TrafficBytes != 9350 {
+		t.Fatalf("the month: %+v", h.Months)
+	}
+}
+
+// What could not be written down the first time is not today's traffic later.
+func TestFirstWriteFails(t *testing.T) {
+	s := newServer(t)
+	// A folder in the file's place: it cannot be written, as on a full disk.
+	blocked := filepath.Join(s.dir, alpha+".tmp")
+	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.at("2026-12-30 09:00", use(alpha, 1, 9000, "2026-12", true))
+	if len(s.log) == 0 {
+		t.Fatal("a write that failed was not logged")
+	}
+	if err := os.RemoveAll(blocked); err != nil {
+		t.Fatal(err)
+	}
+	s.at("2026-12-30 09:15", use(alpha, 1, 9100, "2026-12", true))
+	want(t, days(s.read(alpha)), []string{"2026-12-30 unknown part"})
+	// Nor after a file was lost while the panel ran.
+	s.at("2026-12-30 09:30", use(alpha, 1, 9200, "2026-12", true))
+	if err := os.Remove(filepath.Join(s.dir, alpha)); err != nil {
+		t.Fatal(err)
+	}
+	s.at("2026-12-30 09:45", use(alpha, 1, 9300, "2026-12", true))
+	want(t, days(s.read(alpha)), []string{"2026-12-30 unknown part"})
+}
+
+// A damaged slot is lost, and does not spoil what is counted after it.
+func TestOneSlotDamaged(t *testing.T) {
+	damage := func(s *server, place int) {
+		t.Helper()
+		f, err := os.OpenFile(filepath.Join(s.dir, alpha), os.O_RDWR, 0)
+		if err == nil {
+			_, err = f.WriteAt([]byte{0xff, 0xff}, int64(place+17))
+		}
+		if err = errors.Join(err, f.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	begin := func() *server {
+		s := newServer(t)
+		s.at("2026-12-31 23:00", use(alpha, 1, 9000, "2026-12", true))
+		s.at("2027-01-01 01:00", use(alpha, 1, 1000, "2027-01", true))
+		return s
+	}
+	s := begin()
+	damage(s, monthRing.place(monthKey(s.now)))
+	s.at("2027-01-01 01:15", use(alpha, 1, 1010, "2027-01", true))
+	s.at("2027-01-01 01:30", use(alpha, 1, 1030, "2027-01", true))
+	h := s.read(alpha)
+	want(t, days(h)[1:], []string{"2027-01-01 1.02µs part"})
+	if h.Months[1].TrafficBytes != 1030 {
+		t.Fatalf("the month: %+v", h.Months)
+	}
+	s = begin()
+	damage(s, dayRing.place(dayKey(s.now)))
+	s.at("2027-01-01 01:15", use(alpha, 1, 1010, "2027-01", true))
+	h = s.read(alpha)
+	want(t, days(h)[1:], []string{"2027-01-01 10ns part"})
+	if h.Months[1].TrafficBytes != 1010 {
+		t.Fatalf("the month: %+v", h.Months)
+	}
 }
 
 func TestNeverBelowZero(t *testing.T) {
@@ -189,11 +274,13 @@ func TestNeverBelowZero(t *testing.T) {
 	s.at("2026-12-30 10:00", use(alpha, 1, 230, "2026-12", true))
 	h := s.read(alpha)
 	want(t, days(h), []string{"2026-12-30 530ns part"})
-	if len(h.Months) != 1 || h.Months[0].TrafficBytes != 230 {
+	// A month has all its days had.
+	if len(h.Months) != 1 || h.Months[0].TrafficBytes != 1530 {
 		t.Fatalf("months after the clock was put right: %+v", h.Months)
 	}
-	// Answers that make no sense change nothing.
+	// Answers that make no sense change nothing, and take nothing away.
 	s.at("2026-12-30 10:15", use(alpha, 1, -5, "2026-12", true), use("../x", 1, 5, "2026-12", true), use(beta, 1, 5, "soon", true), use(beta, -1, 5, "2026-12", true))
+	want(t, days(s.read(alpha)), []string{"2026-12-30 530ns part"})
 	if got := s.read("../x"); got.Days != nil {
 		t.Fatal("a name that is no account was read")
 	}
@@ -214,6 +301,9 @@ func TestLongHistoryKeepsItsSize(t *testing.T) {
 	h := s.read(alpha)
 	if len(h.Days) != ShownDays || len(h.Months) != ShownMonths {
 		t.Fatalf("%d days and %d months", len(h.Days), len(h.Months))
+	}
+	if h.Since != "2025-01-01" {
+		t.Fatalf("known since %s", h.Since)
 	}
 	if last := h.Days[ShownDays-1]; last.Date != h.Today || *last.TrafficBytes != 10 || last.DiskBytes != 500*mib {
 		t.Fatalf("the newest day: %+v", last)

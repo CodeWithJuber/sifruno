@@ -59,9 +59,10 @@ func TestWebsiteUsageHistory(t *testing.T) {
 	}
 	record(now, "2026-12", 5000)
 	record(now.Add(time.Hour), "2026-12", 5400)
-	record(now.Add(24*time.Hour), "2027-01", 70)
-	want := `{"days":[{"date":"2026-12-31","disk_bytes":2097152,"part":true,"traffic_bytes":400},{"date":"2027-01-01","disk_bytes":2097152,"includes_earlier":true,"traffic_bytes":70}],` +
-		`"months":[{"highest_disk_bytes":2097152,"month":"2026-12","traffic_bytes":5400},{"highest_disk_bytes":2097152,"month":"2027-01","traffic_bytes":70}],"today":"2027-01-01"}`
+	// Two days later: what January has so far is of both its days.
+	record(now.Add(48*time.Hour), "2027-01", 70)
+	want := `{"days":[{"date":"2026-12-31","disk_bytes":2097152,"part":true,"traffic_bytes":400},{"date":"2027-01-02","disk_bytes":2097152,"includes_earlier":true,"traffic_bytes":70}],` +
+		`"months":[{"highest_disk_bytes":2097152,"month":"2026-12","traffic_bytes":5400},{"highest_disk_bytes":2097152,"month":"2027-01","traffic_bytes":70}],"since":"2026-12-31","today":"2027-01-02"}`
 	if got := read(mine); got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}

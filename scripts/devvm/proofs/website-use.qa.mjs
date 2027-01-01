@@ -337,9 +337,9 @@ try {
     const sum = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].join(" ");
     const { csrf_token } = await (await fetch("/api/v1/session")).json();
     performance.clearResourceTimings(); // the browser lists 250 at most, and this tab has been open a while
-    const up = await fetch(`${files}/upload?path=big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
+    const up = await fetch(`${files}/upload?path=public_html/big.bin&overwrite=false`, { method: "POST", headers: { "Content-Type": "application/octet-stream", "X-CSRF-Token": csrf_token }, body: bytes });
     await up.text();
-    const back = await fetch(`${files}/download?path=big.bin`);
+    const back = await fetch(`${files}/download?path=public_html/big.bin`);
     const same = await sum(await back.arrayBuffer()) === await sum(bytes);
     // A request is listed once its answer has been read whole.
     const over = performance.getEntriesByType("resource").filter((e) => /\/files\/(up|down)load/.test(e.name)).map((e) => e.nextHopProtocol);

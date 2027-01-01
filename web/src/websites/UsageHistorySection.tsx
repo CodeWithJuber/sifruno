@@ -30,24 +30,24 @@ export function UsageHistorySection({ accountId }: { accountId: string }) {
       </div>
       {problem && <ProblemAlert problem={problem} onRetry={retry} testId="usage-history-problem" />}
       {!data && !problem && <div aria-busy="true"><span className="sr-only">Loading disk use and traffic by day</span><Skeleton className="h-24 w-full" /></div>}
-      {data && !recorded && <div className="text-sm text-foreground" data-testid="usage-history-empty">Nothing is recorded yet. The first day shows here within 15 minutes.</div>}
+      {data && !recorded && <div className="text-sm text-foreground" data-testid="usage-history-empty">Nothing is recorded yet. The server is asked every 15 minutes, and today shows here after the first answer.</div>}
       {data && recorded && ranges.map((r) => <TabsContent key={r} value={r} className="flex flex-col gap-4">
-        <Charts list={slots(data, r)} range={r} />
+        <Charts list={slots(data, r)} since={data.since} range={r} />
       </TabsContent>)}
     </Tabs>
     {recorded && <Disclosure label="What is counted" className="mt-1">
       <div className="flex flex-col gap-2" data-testid="usage-history-counted">
         <p>Traffic is what the website sent to its visitors: pages, pictures and downloads. Email, backups and SFTP are not in it.</p>
-        <p>The server is asked every 15 minutes, and its clock says which day it is. Disk used is the day's last reading, and the month's highest. What is sent in the last minutes of a month can be missing.</p>
+        <p>The server is asked every 15 minutes, and its clock says which day it is. Disk used is the day's last reading, and the month's highest. What is sent after the last time it was asked in a month is missing: minutes as a rule, more if the panel was off then.</p>
       </div>
     </Disclosure>}
   </section>;
 }
 
-function Charts({ list, range }: { list: Slot[]; range: UsageRange }) {
+function Charts({ list, since: first, range }: { list: Slot[]; since?: string; range: UsageRange }) {
   // The day under the pointer, in both charts at once.
   const [active, setActive] = useState<string>();
-  const since = recordedSince(list);
+  const since = recordedSince(list, first);
   const rows = list.filter((s) => s.disk !== undefined).reverse();
   return <>
     <div className="grid gap-6 md:grid-cols-2" onPointerLeave={() => setActive(undefined)}>
@@ -92,7 +92,7 @@ function Bars({ kind, title, list, range, active, onActive }: { kind: Kind; titl
         {list.map((s) => {
           const value = s[kind];
           return <div key={s.key} className="flex h-full min-w-0 flex-1 items-end justify-center px-px" onPointerEnter={() => onActive(s.key)} onPointerDown={() => onActive(s.key)}>
-            {value !== undefined && value > 0 && <div className={cn("min-h-0.5 w-full max-w-6 rounded-t-[4px] bg-primary", pointed && pointed !== s && "opacity-40")} style={{ height: `${Math.min(100, value / top * 100)}%` }} />}
+            {value !== undefined && value > 0 && <div className={cn("min-h-0.5 w-full max-w-6 rounded-t-[4px] bg-primary forced-colors:bg-[Highlight]", pointed && pointed !== s && "opacity-40")} style={{ height: `${Math.min(100, value / top * 100)}%` }} />}
           </div>;
         })}
       </div>

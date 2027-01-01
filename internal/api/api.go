@@ -26,6 +26,7 @@ import (
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
+	"sifruno/internal/malwareweekly"
 	"sifruno/internal/operator"
 	"sifruno/internal/outmail"
 	"sifruno/internal/phplimits"
@@ -143,6 +144,10 @@ type Options struct {
 	// SpaceMail writes to customers whose website runs out of disk space
 	// (space_mail.go). Nil answers 503 on its routes.
 	SpaceMail *spacemail.Sender
+	// MalwareWeekly scans every website once a week and writes when a scan
+	// finds something (website_malware.go); off until an admin turns it
+	// on. Nil answers 503 on its route.
+	MalwareWeekly *malwareweekly.Weekly
 	// AIHelp keeps the service that explains error logs (ai_help.go); off
 	// until an admin turns it on. Nil answers 503 on its routes.
 	// AIHelpClient makes the requests; nil is a client with no more limits
@@ -233,6 +238,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerDNSCheck(api, o)
 	registerWebsitePHPSettings(api, o)
 	registerWebsiteProtection(api, o)
+	registerWebsiteMalware(api, o)
 	registerPHPLimits(api, o)
 	registerWebsiteWordPressUpdates(api, o)
 	registerWebsiteWordPressLogin(api, o)

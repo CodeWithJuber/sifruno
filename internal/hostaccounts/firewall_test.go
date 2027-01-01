@@ -375,6 +375,21 @@ func TestFirewallOnEmptiesPageCaches(t *testing.T) {
 	if got := emptied(); len(got) != 0 {
 		t.Fatalf("a mode change or a website turned off: %q", got)
 	}
+	// Detect only to Block: a page cached while it only logged was not
+	// refused, so the websites it checks are emptied; one it does not
+	// check is not.
+	if _, err := server(true, "block"); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); !slices.Equal(got, []string{two}) {
+		t.Fatalf("detect to block: %q", got)
+	}
+	if _, err := server(true, "detect"); err != nil {
+		t.Fatal(err)
+	}
+	if got := emptied(); len(got) != 0 {
+		t.Fatalf("block to detect: %q", got)
+	}
 	// One website on again: that website only.
 	f.failure = "sites-reject"
 	if err := site(one, false); !errors.Is(err, ErrWebRejected) {

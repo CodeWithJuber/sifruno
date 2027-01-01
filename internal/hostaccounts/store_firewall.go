@@ -216,16 +216,22 @@ func (s *store) firewallChecks(id string) bool {
 	return s.fwServer.settled().Enabled && !s.fwSites[id].Off
 }
 
+// firewallBlocks reports whether the firewall refuses what its rules match
+// on a website: it checks it, in Block. s.mu is held.
+func (s *store) firewallBlocks(id string) bool {
+	return s.firewallChecks(id) && s.fwServer.settled().Mode == "block"
+}
+
 // changeFirewall puts a change in force: the new server setting (Revision
 // 0: unchanged) and the websites' settings it changes. s.mu is held and
 // items come from mutationReady. A config the test refuses is undone and
 // answers ErrWebRejected. Once the change is in force it answers the live
-// websites it turned the firewall on for, whose page caches the caller
-// empties after s.mu is released (emptyFirewallCaches).
+// websites it turned the firewall on for, or turned to Block, whose page
+// caches the caller empties after s.mu is released (emptyFirewallCaches).
 func (s *store) changeFirewall(ctx context.Context, items []record, subject string, server firewallState, sites map[string]SiteFirewall) ([]record, error) {
-	checked := map[string]bool{}
+	checked, blocked := map[string]bool{}, map[string]bool{}
 	for _, r := range items {
-		checked[r.Account.ID] = s.firewallChecks(r.Account.ID)
+		checked[r.Account.ID], blocked[r.Account.ID] = s.firewallChecks(r.Account.ID), s.firewallBlocks(r.Account.ID)
 	}
 	undo := firewallUndo{Sites: map[string]SiteFirewall{}}
 	if server.Revision != 0 {
@@ -252,7 +258,8 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 		}
 		var turnedOn []record
 		for _, r := range items {
-			if r.Web.enabled() && !checked[r.Account.ID] && s.firewallChecks(r.Account.ID) {
+			id := r.Account.ID
+			if r.Web.enabled() && (!checked[id] && s.firewallChecks(id) || !blocked[id] && s.firewallBlocks(id)) {
 				turnedOn = append(turnedOn, r)
 			}
 		}
@@ -277,11 +284,11 @@ func (s *store) changeFirewall(ctx context.Context, items []record, subject stri
 }
 
 // emptyFirewallCaches empties the page caches of the websites a change
-// turned the firewall on for. OpenLiteSpeed answers a page it has cached
-// before the firewall sees the request, so a page cached while the
-// firewall was off would be served unchecked until it expires, up to a
-// week. A page cached while the firewall is on was checked when it was
-// made. It runs after s.mu is released, as a restore's does: emptying a
+// turned the firewall on for, or turned to Block. OpenLiteSpeed answers a
+// page it has cached before the firewall sees the request, so a page
+// cached while the firewall was off, or only logging in Detect only, would
+// be served unchecked, or not refused, until it expires, up to a week. A
+// page cached while the firewall blocks was checked when it was made. It runs after s.mu is released, as a restore's does: emptying a
 // store is file work. A failure is logged and does not undo the change,
 // which is in force; the website's own purge still works.
 func (s *store) emptyFirewallCaches(ctx context.Context, sites []record) {

@@ -479,7 +479,10 @@ export function AppShell() {
     setPaletteOpen(true);
   }, [menuQuery]);
 
-  const heading = page ? t(page.title) : t("Page not found");
+  // A customer's page ends the breadcrumb with its username, and draws its
+  // own heading; one this login may not open is an ordinary admin page.
+  const customerName = page?.id === "customer" && !adminPage ? pathname.split("/")[3] : "";
+  const heading = customerName ? "" : page ? t(page.title) : t("Page not found");
   const subtitle = page?.subtitle ?? "";
   const parent = page?.parent ? pageById(page.parent) : undefined;
   // A website's page sits under the list and the website ("Websites ›
@@ -565,7 +568,7 @@ export function AppShell() {
             </div>
           </header>
           {signedIn && auth.session?.view_as && <ViewAsBanner customer={auth.session.view_as} admin={auth.session.username} onBack={endViewAs} />}
-          <main id="panel-main" tabIndex={-1} aria-labelledby={heading || websiteId ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
+          <main id="panel-main" tabIndex={-1} aria-labelledby={heading || websiteId || customerName ? "page-title" : undefined} className="mx-auto w-full max-w-300 min-w-0 flex-1 px-4 py-6 outline-none md:px-6">
             {/* The page's own first lines: where it sits, its name, when its
                 readings came in, Refresh, and at the end the page's buttons
                 (components/page-actions.tsx). A long name in the breadcrumb is
@@ -576,7 +579,7 @@ export function AppShell() {
                   <BreadcrumbList className="flex-nowrap">
                     {!(websiteId && onlySite) && <><BreadcrumbItem className="shrink-0"><BreadcrumbLink render={<Link to={parent.path} activeOptions={{ exact: true }} />}>{t(parent.label)}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
                     {crumb && !overview && <><BreadcrumbItem className="min-w-0"><BreadcrumbLink render={<Link to="/websites/sites/$accountId" params={{ accountId: panelId ?? "" }} />} className="block truncate" translate="no" title={crumb} data-testid="breadcrumb-crumb">{crumb}</BreadcrumbLink></BreadcrumbItem><BreadcrumbSeparator /></>}
-                    <BreadcrumbItem className={overview ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : page && t(page.label)}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className={overview || customerName ? "min-w-0" : "shrink-0"}><BreadcrumbPage className="min-w-0">{overview && crumb ? <bdi className="block truncate" translate="no" title={crumb}>{crumb}</bdi> : customerName ? <bdi className="block truncate" translate="no" title={customerName}>{customerName}</bdi> : page && t(page.label)}</BreadcrumbPage></BreadcrumbItem>
                   </BreadcrumbList>
                 </Breadcrumb>}
                 {!heading && <PageRefresh resource={active} onRefresh={refresh} />}

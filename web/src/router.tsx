@@ -2,7 +2,7 @@ import { lazy } from "react";
 import type { ReactNode } from "react";
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { StatusRoute } from "@/StatusRoute";
-import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, CertificatesView, DnsView, MailQueueView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
+import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, CustomersView, CustomerView, BackupStorageView, CertificatesView, DnsView, MailQueueView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
 
 // Every page has its own URL, so back, reload and shared links work. The Go
 // server already answers unknown extension-less paths with index.html.
@@ -101,6 +101,14 @@ function SiteEmailRoute() {
   return <SiteEmail key={accountId} accountId={accountId} />;
 }
 
+// One customer's page, by its username. Under logins/, so a username cannot
+// be taken for one of Customers' other pages, such as plans.
+const customerRoute = createRoute({ getParentRoute: () => rootRoute, path: "/customers/logins/$username", component: CustomerRoute });
+function CustomerRoute() {
+  const { username } = customerRoute.useParams();
+  return <CustomerView username={username} />;
+}
+
 const routeTree = rootRoute.addChildren([
   route("/", HomeView),
   route("/websites", WebsitesView),
@@ -117,6 +125,7 @@ const routeTree = rootRoute.addChildren([
   route("/customers", CustomersView),
   route("/customers/accounts", ShellRendered),
   route("/customers/plans", PlansView),
+  customerRoute,
   route("/email", EmailView),
   route("/account", AccountView),
   route("/setup", CustomerSetupView),

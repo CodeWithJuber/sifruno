@@ -21,7 +21,7 @@ const msg = <Text extends string>(text: Text): Text => text;
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "customer" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -97,6 +97,9 @@ export const pages: readonly Page[] = [
   { id: "site-terminal", path: "/websites/sites/$accountId/terminal", label: msg("Terminal"), title: "", subtitle: "", icon: SquareTerminal, testId: "nav-site-terminal", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/terminal$/ },
   { id: "site-settings", path: "/websites/sites/$accountId/settings", label: msg("Settings"), title: "", subtitle: "", icon: Settings, testId: "nav-site-settings", parent: "websites", pattern: /^\/websites\/sites\/[^/]+\/settings$/ },
   { id: "customers", path: "/customers", label: msg("Customers"), title: msg("Customers"), subtitle: "", icon: Users, testId: "nav-customers", menu: "main", group: "hosting", keywords: "customer login logins clients setup link", needs: ["GET /api/v1/session/my-customers", ...websitesRead] },
+  // One customer's page (customers/CustomerPage.tsx): admins only. Its
+  // heading is the customer's username, which the page draws.
+  { id: "customer", path: "/customers/logins/$username", label: msg("Customer"), title: msg("Customer"), subtitle: "", icon: UserRound, testId: "nav-customer", parent: "customers", pattern: /^\/customers\/logins\/[^/]+$/ },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: msg("Plans"), title: msg("Plans"), subtitle: "Limits for websites, and what their customers can use, under one name such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
   // Which website's email: its own page is in the website's panel (site-email).

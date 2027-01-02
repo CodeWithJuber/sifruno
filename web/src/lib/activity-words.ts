@@ -612,7 +612,7 @@ export const keptText = [
 
 // What of the record is about one customer, as the server picks it
 // (activityAbout in internal/api/activity.go).
-export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, and what others changed on them or on the websites it has now. Not shown: websites it no longer has, and what the record keeps without the customer's name, such as making the login, making a website for it or starting to view as it.";
+export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, what others changed on them or on the websites it has now, and the making of the login and, with New website, of those websites. Not shown: websites it no longer has, and the start of a move. Before version 0.9.10 the record did not name the customer when its login was made or an admin started to view the panel as it, so those are missing.";
 export const signInsOfCustomerText = "Shown here: this customer's own login and the people who sign in for it.";
 
 // When the record has nothing to show: a title and a sentence.

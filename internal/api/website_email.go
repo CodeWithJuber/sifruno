@@ -669,6 +669,8 @@ func dnsWriteFailed(err error, what, domain string, written, rest []emailDNSSet)
 		why, status = "the server refused the record", http.StatusUnprocessableEntity
 	case errors.Is(err, hostaccounts.ErrDNSOff):
 		why, status = "this server no longer hosts DNS", http.StatusConflict
+	case errors.Is(err, hostaccounts.ErrBusy):
+		why = "the server was busy with other work"
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		why = "the hosting account has an unfinished change"
 	}
@@ -737,6 +739,8 @@ func websiteEmailError(err error, over, invalid string) error {
 		return huma.Error422UnprocessableEntity(emailWeakPassword, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity(invalid, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	default:

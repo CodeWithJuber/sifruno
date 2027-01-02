@@ -421,6 +421,8 @@ func cronNowError(err error) error {
 		return huma.Error409Conflict(cronNowRunning, technical)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(cronNowRefused, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, technical)
 	default:
@@ -435,6 +437,8 @@ func siteToolsReadError(err error, recovery string) error {
 	switch {
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return huma.Error404NotFound(websiteNotFound, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(recovery, technical)
 	case errors.Is(err, hostaccounts.ErrUnavailable):

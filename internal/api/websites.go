@@ -247,6 +247,7 @@ const (
 	websiteNoRevision  = "expected_revision must be the revision the website's entry had."
 	websiteBusy        = "The hosting account was busy with another change, or its folders were changed, so nothing changed."
 	websiteRecovery    = "The hosting account has an unfinished change, and the server refuses every other change until someone has checked it. Nothing changed."
+	websiteServerBusy  = "The server was busy with other work and did not get to this in time. Nothing was changed. Try again in a minute."
 	websiteNoAnswer    = "The server did not answer, so the panel cannot tell whether the change was made. Reload the page to see the website as it is now."
 	websiteRefused     = "The server refused the request as invalid, so nothing changed."
 	websiteNoQuota     = "The Panel helper did not report this site's disk quota, so the panel cannot change PHP and keep the quota. Nothing changed. Update and restart the Panel helper, then try again."
@@ -539,6 +540,8 @@ func registerWebsites(a huma.API, o Options) {
 			switch {
 			case errors.Is(err, hostaccounts.ErrConflict):
 				return nil, huma.Error409Conflict(websiteFolderRefused, technical)
+			case errors.Is(err, hostaccounts.ErrBusy):
+				return nil, serverBusy(err)
 			case errors.Is(err, hostaccounts.ErrRecovery):
 				return nil, huma.Error503ServiceUnavailable(websiteFolderNeedsCheck, technical)
 			}
@@ -639,6 +642,8 @@ func websiteChangeError(err error, rejected string) error {
 		return huma.Error404NotFound(websiteNotFound, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity(websiteRefused, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, technical)
 	default:
@@ -915,11 +920,20 @@ func websiteLimits(l hostaccounts.AccountLimits) *WebsiteLimits {
 	return &WebsiteLimits{Processes: l.Processes, MemoryMiB: l.MemoryMiB, CPUPercent: l.CPUPercent, IOMiBPerSecond: l.IOMiBPerSecond, IOPS: l.IOPS}
 }
 
+// serverBusy says that the Panel helper was at other work until the request's
+// time was over: nothing is wrong and nothing was changed.
+func serverBusy(err error) error {
+	return huma.Error503ServiceUnavailable(websiteServerBusy, errors.New("account service: "+err.Error()))
+}
+
 // websitesListFailed tells a broker that refuses to list (it waits for a
 // check) from one that did not answer, so the admin looks in the right place.
 // The detail says it in plain words for both readers; the broker and where
 // to look go under Technical details.
 func websitesListFailed(err error) error {
+	if errors.Is(err, hostaccounts.ErrBusy) {
+		return serverBusy(err)
+	}
 	if errors.Is(err, hostaccounts.ErrRecovery) {
 		return huma.Error503ServiceUnavailable(websitesListRecovery, errors.New("account service: "+err.Error()+"; it refuses to list until it is checked: check its log (journalctl -u sifruno-broker), put it right, then reload"))
 	}

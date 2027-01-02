@@ -80,7 +80,7 @@ func serveMailMove(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			writeError(w, ErrInvalid)
 			return
 		}
-		// ctx has the 45 seconds of other requests. Whether somebody still waits
+		// ctx has the time of other requests (requestTime). Whether somebody still waits
 		// for the answer to this one, only the request's own says.
 		result, err := s.openMailFile(r.Context(), id, in.Input, file, in.Actor)
 		if err != nil {

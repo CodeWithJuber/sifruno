@@ -77,6 +77,9 @@ func lastBackups(ctx context.Context, o Options, addOnly bool) (list []WebsiteLa
 	if err != nil && ctx.Err() == nil && errors.Is(listCtx.Err(), context.DeadlineExceeded) {
 		return list, backupWebsitesSlow, "account service: no list within " + backupWebsitesWait.String() + ": " + err.Error()
 	}
+	if errors.Is(err, hostaccounts.ErrBusy) {
+		return list, backupWebsitesSlow, "account service: " + err.Error()
+	}
 	if errors.Is(err, hostaccounts.ErrRecovery) {
 		return list, backupWebsitesRecovery, "account service: " + err.Error() + "; it refuses to list until it is checked: check its log (journalctl -u sifruno-broker), put it right, then reload"
 	}

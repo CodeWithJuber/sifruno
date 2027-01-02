@@ -318,8 +318,8 @@ func (s *store) backupReady(ctx context.Context, id string) (record, []string, e
 	if ctx.Err() != nil || s.healthy() != nil {
 		return record{}, nil, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return record{}, nil, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return record{}, nil, err
 	}
 	items, err := s.records()
 	if err != nil {

@@ -1042,7 +1042,7 @@ func (s *store) refresh(ctx context.Context, reconcile bool) error {
 		}
 		if e != nil {
 			if errors.Is(e, ErrUnavailable) {
-				return ErrUnavailable
+				return e
 			}
 			before := r.Account
 			logRecovery("conflict", r, "check of what only root changes", e)
@@ -1111,8 +1111,8 @@ func (s *store) sshKeys(ctx context.Context, id string) (SSHKeysResult, error) {
 	if s.healthy() != nil {
 		return SSHKeysResult{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return SSHKeysResult{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return SSHKeysResult{}, err
 	}
 	items, err := s.records()
 	if err != nil {
@@ -1721,13 +1721,13 @@ func (s *store) mutationReady(ctx context.Context) ([]record, error) {
 		return nil, ErrInvalid
 	}
 	if ctx.Err() != nil {
-		return nil, ErrUnavailable
+		return nil, ErrBusy
 	}
 	if s.healthy() != nil {
 		return nil, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return nil, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return nil, err
 	}
 	items, e := s.records()
 	if e != nil {

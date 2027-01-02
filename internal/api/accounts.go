@@ -72,6 +72,8 @@ func accountError(err error) error {
 		return huma.Error404NotFound("Managed account not found")
 	case errors.Is(err, hostaccounts.ErrWebRejected):
 		return huma.Error422UnprocessableEntity("The web server's configuration test failed with this change, so the server kept its old configuration and the account is unchanged")
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		if homes := (*hostaccounts.HomesError)(nil); errors.As(err, &homes) && homes.Path != "" {
 			return huma.Error503ServiceUnavailable(homes.Path + " is not the home of a website, so the server refuses every change until it is gone. Move it somewhere else on the server, then try again")

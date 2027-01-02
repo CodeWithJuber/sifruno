@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- **A busy server says that it is busy.** While a long job held the websites, a
+  page that had waited too long said that the hosting accounts wait for a check,
+  or that somebody changed them outside Sifruno, and sent you to a log that named
+  no fault. It now says that the server was busy, that nothing was changed, and
+  to try again in a minute.
 - **A slow server knows which services start with it.** Systemd can take some
   seconds to list them, and the panel stopped waiting after three: Services then
   showed no start type, and an AI assistant was told that the services are not

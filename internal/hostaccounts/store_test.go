@@ -53,6 +53,8 @@ type fakeNative struct {
 	calls             int
 	failure           string
 	changed           bool
+	// verifyErr is what VerifyAccount answers instead of a check.
+	verifyErr error
 	// refuseState names a state SetState fails to set, changing nothing.
 	refuseState string
 	// stateTimeLeft is how long the context of the last SetState had left.
@@ -490,6 +492,9 @@ func (f *fakeNative) VerifyAccountIdentity(r record) error {
 // that check, it compares only an active or suspended state, so a delete's
 // empty target state passes.
 func (f *fakeNative) VerifyAccount(_ context.Context, r record) error {
+	if f.verifyErr != nil {
+		return f.verifyErr
+	}
 	if f.full != nil {
 		f.full[r.Account.Username]++
 	}
@@ -1166,7 +1171,7 @@ func TestInputLimitsAndUnavailableService(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, e = s.create(ctx, CreateInput{"validacct", "valid.test", "", "Canceled request"}, "test operator"); e != ErrUnavailable {
+	if _, e = s.create(ctx, CreateInput{"validacct", "valid.test", "", "Canceled request"}, "test operator"); e != ErrBusy {
 		t.Fatal(e)
 	}
 	if f.calls != 0 {

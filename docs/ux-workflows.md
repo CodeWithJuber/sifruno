@@ -96,7 +96,7 @@ Account       at the foot
 | Job | How it is done today |
 |---|---|
 | New customer | Customers > New customer: who, their websites, or **New website** and then the login, then the setup link with **Copy message**, or sent by email |
-| One customer at a glance | Customers > the customer's username: details, sign-in, websites, people, reseller, with the row's actions |
+| One customer at a glance | Customers > the customer's username: details, last sign-in, websites, people, reseller, recent activity, with the row's actions |
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
@@ -141,6 +141,7 @@ Account       at the foot
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |
+| What one customer did, and what was done for it | Customers > the customer's username > **Recent activity**, then **All activity** for the rest |
 
 ## The Customer's menu and jobs
 

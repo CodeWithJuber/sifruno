@@ -25,6 +25,8 @@ test("the address of a page", () => {
   assert.equal(api.activityAddress("251", true), "/api/v1/activity?limit=50&failed=true&cursor=251");
   assert.equal(api.activityAddress("", false, true), "/api/v1/activity?limit=50&sign_ins=true");
   assert.equal(api.activityAddress("251", false, true), "/api/v1/activity?limit=50&sign_ins=true&cursor=251");
+  assert.equal(api.activityAddress("251", true, false, "bakery.co", 10), "/api/v1/activity?limit=10&failed=true&customer=bakery.co&cursor=251");
+  assert.equal(api.activityAddress("", false, true, "bakery", 1), "/api/v1/activity?limit=1&sign_ins=true&customer=bakery");
   assert.equal(api.readRoute, "GET /api/v1/activity");
 });
 
@@ -69,6 +71,22 @@ test("the record of sign-ins: its address, its entries and its own words for a f
   await withFetch(async () => json({ detail: "no" }, 503), async () => {
     await assert.rejects(api.getActivity({ signIns: true }), (e) => e.message === "The record of sign-ins could not be loaded");
     await assert.rejects(api.getActivity({ signIns: true, cursor: "6" }), (e) => e.message === "Older sign-ins could not be loaded");
+  });
+});
+
+test("one customer's part: what is asked, and a name that is none is never sent", async () => {
+  const sent = [];
+  await withFetch(async (url) => { sent.push(url); return json({ items: [item()], next_cursor: "" }); }, async () => {
+    await api.getActivity({ customer: "bakery", limit: 10 });
+    await api.getActivity({ customer: "bakery", signIns: true, limit: 1 });
+    await api.getActivity({ customer: "bakery", failed: true, cursor: "9" });
+    for (const name of ["Bakery", "ab", "../bakery", "bakery&sign_ins=true", "a".repeat(33), "bakery\n"]) {
+      await assert.rejects(api.getActivity({ customer: name }), (e) => e.status === 0 && /no username has/.test(e.why) && /Open Customers/.test(e.next) && !e.technical.includes(name));
+    }
+  });
+  assert.deepEqual(sent, ["/api/v1/activity?limit=10&customer=bakery", "/api/v1/activity?limit=1&sign_ins=true&customer=bakery", "/api/v1/activity?limit=50&failed=true&customer=bakery&cursor=9"]);
+  await withFetch(async () => json({ detail: "No customer of this server has this username, so nothing was shown." }, 404), async () => {
+    await assert.rejects(api.getActivity({ customer: "nobody" }), (e) => e.status === 404 && /No customer/.test(e.why) && /Open Customers/.test(e.next));
   });
 });
 

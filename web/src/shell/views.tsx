@@ -171,8 +171,11 @@ export function ActivityView() {
   const shell = useShell();
   const trail = useResource("/api/v1/trail", validTrail, shell.revision);
   useReport("activity", trail);
+  // One customer's part of the record is an address of its own
+  // (/activity?customer=bakery), so a reload and a shared link keep it.
+  const [customer, setCustomer] = useSearchParam("customer");
   return <div className="flex min-w-0 flex-col gap-8">
-    <ActivityLog />
+    <ActivityLog customer={customer} onEveryone={() => setCustomer("")} />
     <DataState resource={trail} retry={shell.refresh}>{trail.data && <Trail report={trail.data} />}</DataState>
   </div>;
 }

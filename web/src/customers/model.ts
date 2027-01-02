@@ -64,7 +64,9 @@ export function useCustomers(mine: boolean, resource: PageId = "customers") {
 
   const reloadLogins = useCallback(() => setAttempt((value) => value + 1), []);
   const reloadSites = useCallback(() => setSitesAttempt((value) => value + 1), []);
-  const reload = useCallback(() => { reloadLogins(); reloadSites(); }, [reloadLogins, reloadSites]);
+  // How many changes were made here: each is one more line in Activity.
+  const [changes, setChanges] = useState(0);
+  const reload = useCallback(() => { reloadLogins(); reloadSites(); setChanges((value) => value + 1); }, [reloadLogins, reloadSites]);
   const byId = useMemo(() => new Map(sites.map((site) => [site.account_id, site])), [sites]);
   const siteOf = useCallback((id: string) => byId.get(id), [byId]);
   const domainOf = useCallback((id: string) => byId.get(id)?.domain, [byId]);
@@ -152,11 +154,11 @@ export function useCustomers(mine: boolean, resource: PageId = "customers") {
 
   // A website the server changed, as it answered (Suspend or Resume
   // websites), so its row shows the new state before the list is read again.
-  const applySite = useCallback((site: Website) => setSites((now) => mergeSites(now, [site])), []);
+  const applySite = useCallback((site: Website) => { setSites((now) => mergeSites(now, [site])); setChanges((value) => value + 1); }, []);
 
   const count = !list ? 0 : mine ? list.items.length : loginCount(list);
   const full = list ? count >= list.capacity : false;
-  return { api, applySite, count, list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, reloadLogins, reloadSites, sitesLoading, viewAs, turnOn, create, saveProfile, saveReseller, fresh, relink, apply };
+  return { api, applySite, changes, count, list, sites, sitesRead, loading, problem, sitesProblem, notice: said, busy, full, siteOf, domainOf, unownedAfter, reload, reloadLogins, reloadSites, sitesLoading, viewAs, turnOn, create, saveProfile, saveReseller, fresh, relink, apply };
 }
 
 export type CustomersModel = ReturnType<typeof useCustomers>;

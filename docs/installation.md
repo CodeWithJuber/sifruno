@@ -659,7 +659,17 @@ This server keeps the second tokens in `servers/manage.json`, beside the list an
 
 ### One customer's page
 
-On **Customers**, a customer's username opens that customer's own page, at `/customers/logins/USERNAME`. It shows the name and contact email you keep, whether sign-in is on, whether two-step sign-in is set up, the customer's websites with their state, plan and disk, the people who sign in for it and, for a reseller, its customers. The actions of the customer's row are there too, in the menu at the top. It is the admin's: a customer or reseller who opens the address is told so. It does not show when the customer last signed in or what it changed; **Activity** lists that for everyone together.
+On **Customers**, a customer's username opens that customer's own page, at `/customers/logins/USERNAME`. It shows the name and contact email you keep, whether sign-in is on, whether two-step sign-in is set up, the customer's websites with their state, plan and disk, the people who sign in for it and, for a reseller, its customers. The actions of the customer's row are there too, in the menu at the top. It is the admin's: a customer or reseller who opens the address is told so.
+
+**Last sign-in** is the newest sign-in of the customer's own login or of one of its people, and names the person. The panel reads it from its record of sign-ins, which keeps the newest ones of everyone; "Not in the record" means that no sign-in of this customer is among them, not that nobody ever signed in.
+
+**Recent activity** has the last ten changes about the customer, in the words of **Activity**. **All activity** opens that page for this customer alone, changes and sign-ins; the address keeps the customer, and **Show everyone** goes back to the whole list. A customer's part is:
+
+- what its own login and its people changed, and what an admin did while viewing the panel as one of them;
+- what an admin, a reseller, an API token or the panel itself changed on those logins;
+- what anyone changed on a website the customer has now, also from before it was this customer's.
+
+Changes on a website it no longer has are not in it. Neither are making the login, making a website for it and starting to view the panel as it: the record keeps those without the customer's name. An earlier login of the same username that was removed is not mixed in. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
 ### More domains on a website
 

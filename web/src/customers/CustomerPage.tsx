@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLoginActions } from "@/customers/actions";
 import { inlineLink, Mine, panel } from "@/customers/common";
+import { ActivityLink, LastSignIn, RecentActivity } from "@/customers/CustomerActivity";
 import { LoginMenu, tones } from "@/customers/LoginMenu";
 import { useCustomers } from "@/customers/model";
 import type { CustomersModel } from "@/customers/model";
@@ -25,9 +26,9 @@ import { StatusBadge } from "@/WebsitesPage";
 // email and sign-in, its websites, the people who sign in for it and, for a
 // reseller, its customers. Every action of its row on Customers is here too,
 // with the same dialogs (actions.tsx). The logins and the websites are read
-// apart, so one failed read leaves the rest of the page usable. The API
-// answers no last sign-in and no record of changes for one customer, so the
-// page shows neither.
+// apart, and so are its last sign-in and its newest changes
+// (CustomerActivity.tsx), so one failed read leaves the rest of the page
+// usable.
 
 export function CustomerPage({ username }: { username: string }) {
   return <Mine value={false}><Page username={username} /></Mine>;
@@ -85,10 +86,13 @@ function Page({ username }: { username: string }) {
       <div>{toList}</div>
     </Part>}
     {login && <>
-      <Details login={login} />
+      <Details login={login} changes={model.changes} />
       <Websites login={login} model={model} />
       <People login={login} onManage={actions.offered.onPeople && (() => actions.offered.onPeople?.(login))} />
       <Reseller login={login} logins={list?.items ?? []} />
+      <Part id="activity" title="Recent activity" testId="customer-activity" action={<ActivityLink username={login.username} />}>
+        <RecentActivity key={login.username} username={login.username} model={model} />
+      </Part>
     </>}
     {actions.dialogs}
   </div>;
@@ -104,7 +108,7 @@ function Part({ id, title, testId, hideTitle, action, children }: { id: string; 
   </section>;
 }
 
-function Details({ login }: { login: CustomerLogin }) {
+function Details({ login, changes }: { login: CustomerLogin; changes: number }) {
   const state = loginState(login);
   const none = <span className="text-muted-foreground">Not set</span>;
   const rows: [string, string, ReactNode][] = [
@@ -112,6 +116,7 @@ function Details({ login }: { login: CustomerLogin }) {
     ["email", "Contact email", login.email ? <bdi translate="no">{login.email}</bdi> : none],
     ["sign-in", "Sign-in", <>{state.label}{login.setup === "pending" && login.setup_expires_at && !login.disabled && <span className="text-muted-foreground tabular-nums"> until <time dateTime={login.setup_expires_at}>{formatDateTime(login.setup_expires_at)}</time></span>}</>],
     ["two-step", "Two-step sign-in", login.setup === "done" ? "Set up" : <span className="text-muted-foreground">Not yet: they set it up with the setup link</span>],
+    ["last-sign-in", "Last sign-in", <LastSignIn key={login.username} username={login.username} changes={changes} />],
     ["added", "Login made", <time dateTime={login.created_at} className="tabular-nums">{formatDateTime(login.created_at, "date")}</time>],
   ];
   return <Part id="details" title="Details" testId="customer-details">

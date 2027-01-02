@@ -57,6 +57,22 @@ test("the page offers every action of the row's menu, through the same dialogs",
   }
 });
 
+test("the page shows its activity with the Activity page's own rows and words", () => {
+  const part = read("customers/CustomerActivity.tsx"), page = read("customers/CustomerPage.tsx"), activity = read("shell/Activity.tsx");
+  // One drawing of an entry, used by both; no sentence of its own.
+  assert.match(part, /import \{ EntryDays \} from "@\/shell\/Activity";/);
+  assert.match(part, /<EntryDays record="changes" /);
+  assert.equal(activity.match(/<EntryDays /g)?.length, 1);
+  assert.match(part, /export const recentChanges = 10;/);
+  // Read for this customer alone, and again for another one.
+  assert.match(part, /getActivity\(\{ customer: username, signIns, limit, signal \}\)/);
+  for (const name of ["LastSignIn", "RecentActivity"]) assert.match(page, new RegExp(`<${name} key=\\{login\\.username\\} username=\\{login\\.username\\}`));
+  // The link carries the filter, and the Activity page keeps it in its address.
+  assert.match(part, /to="\/activity" search=\{\{ customer: username \}\}/);
+  assert.match(read("shell/views.tsx"), /useSearchParam\("customer"\)/);
+  assert.equal(activity.match(/signIns, customer, signal/g)?.length, 2, "the newest page and the older ones");
+});
+
 test("the list names each customer with a link to its page, except a reseller's list", () => {
   assert.match(read("Customers.tsx"), /\{mine \? <bdi [^>]*data-testid="login-name">[^\n]*\n\s*: <Link to="\/customers\/logins\/\$username"/);
 });

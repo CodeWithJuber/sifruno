@@ -13,13 +13,12 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 ## Still open
 
 1. **A website can sit on several customer logins, or on none.** The panel shows whose it is and the Admin changes it, but no single Customer owns it, so nothing says who pays when two logins have it.
-2. **No page for one Customer.** What an Admin does for a Customer is in its row on Customers and in dialogs. There is no page with its details, websites, sign-in and activity together.
-3. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
-4. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
-5. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
-6. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
-7. **Nobody hears of a failed cron job.** Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs. Logs show their last lines without statistics.
-8. **SFTP takes keys only**, no password.
+2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
+3. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
+4. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
+5. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
+6. **Nobody hears of a failed cron job.** Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs. Logs show their last lines without statistics.
+7. **SFTP takes keys only**, no password.
 
 ## Fixed since
 
@@ -97,6 +96,7 @@ Account       at the foot
 | Job | How it is done today |
 |---|---|
 | New customer | Customers > New customer: who, their websites, or **New website** and then the login, then the setup link with **Copy message**, or sent by email |
+| One customer at a glance | Customers > the customer's username: details, sign-in, websites, people, reseller, with the row's actions |
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |

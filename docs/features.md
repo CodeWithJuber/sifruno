@@ -186,6 +186,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Customers.** A login with a name and an email address, for 1 to 64 websites. The customer chooses its password through a setup link, which you copy or the panel emails. | Customers, **New customer** | Admin; a reseller for its own | On. Sending needs [outgoing email](#alerts-notices-and-the-status-page) |
+| **A page for one customer.** † Its details, sign-in, websites with state, plan and disk, people and, for a reseller, its customers, with every action of its row. | Customers, the customer's username | Admin | On |
 | **View as customer.** See the panel as one customer does, and go back with one press. | Customers, the row's menu | Admin | On |
 | **Suspend, resume or close a customer.** All its websites at once, with a reason. Closing asks for each website whether to keep or delete it. | Customers, the row's menu | Admin | On |
 | **People who can sign in.** A customer gives up to 10 people, such as a web designer, a login of their own for the same websites. | Account | Customer | On |

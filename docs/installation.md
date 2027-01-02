@@ -657,6 +657,10 @@ With a second token an admin of this panel can, on a server of the list: suspend
 
 This server keeps the second tokens in `servers/manage.json`, beside the list and with the same protection. Each is sent only to the address it was saved for: after a change of the address you save it again. Only an admin's own session can use it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
+### One customer's page
+
+On **Customers**, a customer's username opens that customer's own page, at `/customers/logins/USERNAME`. It shows the name and contact email you keep, whether sign-in is on, whether two-step sign-in is set up, the customer's websites with their state, plan and disk, the people who sign in for it and, for a reseller, its customers. The actions of the customer's row are there too, in the menu at the top. It is the admin's: a customer or reseller who opens the address is told so. It does not show when the customer last signed in or what it changed; **Activity** lists that for everyone together.
+
 ### More domains on a website
 
 On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.

@@ -60,6 +60,7 @@ const BackupStorage = lazy(() => import("@/BackupStorage").then((m) => ({ defaul
 const Updates = lazy(() => import("@/Updates").then((m) => ({ default: m.Updates })));
 const FilesSitePicker = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.FilesSitePicker })));
 const Customers = lazy(() => import("@/Customers").then((m) => ({ default: m.Customers })));
+const CustomerPage = lazy(() => import("@/customers/CustomerPage").then((m) => ({ default: m.CustomerPage })));
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
 const Email = lazy(() => import("@/Email").then((m) => ({ default: m.Email })));
 const CustomerSignIn = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSignIn })));
@@ -280,6 +281,12 @@ export function SecurityView() {
 export function CustomersView() {
   const { viewer } = useShell();
   return <Customers key={viewer.restricted ? "own" : "all"} mine={viewer.restricted} />;
+}
+
+// One customer's page, an admin's. Keyed by the username, so moving from one
+// customer to another starts fresh.
+export function CustomerView({ username }: { username: string }) {
+  return <CustomerPage key={username} username={username} />;
 }
 
 export function PlansView() {

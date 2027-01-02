@@ -58,7 +58,7 @@ import { LoginMenu, tones } from "@/customers/LoginMenu";
 // panel as a customer, its people, suspending and closing) and with words that
 // are true for someone who is a host to its customers and has one itself.
 //
-// What a screen about one customer shares with the list is
+// What the list and one customer's page (customers/CustomerPage.tsx) share is
 // under customers/: the reads and changes (model.ts), the dialogs
 // (actions.tsx, forms.tsx) and the menu (LoginMenu.tsx).
 
@@ -255,7 +255,8 @@ function LoginSites({ login, info, read }: { login: CustomerLogin; info: LoginWe
   </span>;
 }
 
-// One row per login. A table while the container has room for its columns;
+// One row per login, its name a link to the customer's own page (an admin's
+// list only). A table while the container has room for its columns;
 // narrower (a phone) each row stacks, parted by a line, with the menu beside
 // the name. The disk line names itself there because the column heading is
 // gone. A name is never split unless it is longer than its column can spare.
@@ -277,6 +278,7 @@ function LoginTable({ rows, sitesRead, busy, readOnly, onViewAs, onTurnOn, onCha
   // Close customer, for an admin's own session once the websites were read.
   onClose?: (login: CustomerLogin) => void;
 }) {
+  const mine = useMine();
   const head = "h-10 px-3 text-start font-medium whitespace-nowrap";
   return <div className="@container">
     <table className="w-full text-sm @max-3xl:block" aria-labelledby="logins-heading" data-testid="logins-list">
@@ -295,7 +297,8 @@ function LoginTable({ rows, sitesRead, busy, readOnly, onViewAs, onTurnOn, onCha
           return <tr key={login.username} className="border-b border-border last:border-0 @max-3xl:relative @max-3xl:flex @max-3xl:flex-col @max-3xl:gap-1 @max-3xl:py-3" data-testid="login-row" data-username={login.username}>
             <th scope="row" className="px-3 py-3 text-start align-top font-medium @max-3xl:min-w-0 @max-3xl:p-0 @max-3xl:pe-12">
               <span className="flex max-w-72 min-w-0 flex-col items-start gap-1 @max-3xl:max-w-none">
-                <bdi className="max-w-full min-w-0 break-words text-foreground" translate="no" data-testid="login-name">{login.username}</bdi>
+                {mine ? <bdi className="max-w-full min-w-0 break-words text-foreground" translate="no" data-testid="login-name">{login.username}</bdi>
+                  : <Link to="/customers/logins/$username" params={{ username: login.username }} className="max-w-full min-w-0 break-words text-primary underline-offset-4 hover:underline" translate="no" data-testid="login-name">{login.username}</Link>}
                 {login.name && <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-person">{login.name}</bdi>}
                 {login.email && <bdi className="max-w-full min-w-0 text-xs font-normal wrap-anywhere text-muted-foreground" translate="no" data-testid="login-email">{login.email}</bdi>}
                 {reseller && <span className="text-xs font-normal wrap-anywhere text-muted-foreground" data-testid="login-reseller">{reseller}</span>}

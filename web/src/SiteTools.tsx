@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -13,10 +13,11 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusLight } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronPresets, cronRunWords, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -80,12 +81,18 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     {cron.cron && (cron.jobs.length === 0
       ? <div className="border-t border-border pt-4 text-sm text-muted-foreground" data-testid="cron-empty">No cron jobs yet. A cron job runs a command on a schedule, such as WordPress's own cron.</div>
       : <CronTable cron={cron.cron} headingId={`${ids}-heading`} zone={zone} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
+    {cron.cron && !cron.cron.recorded && cron.jobs.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm" data-testid="cron-not-recorded">
+      <span className="max-w-prose min-w-0 grow basis-64">How these jobs end is not kept: they were saved before the panel could do that, or changed outside it. Save them again, and each job's next run shows here. The jobs stay as they are listed.</span>
+      <BusyButton type="button" variant="outline" size="sm" busy={cron.busy === "again"} disabled={Boolean(cron.busy)} busyLabel="Saving…" onClick={() => { cron.reset(); void cron.again(); }} data-testid="cron-again">Save them again</BusyButton>
+    </div>}
     {cron.full && <div className="text-sm text-muted-foreground" data-testid="cron-full">{maxJobs} cron jobs is the most a website can have. Remove one to add another.</div>}
     {!adding && removing === undefined && <Outcome text={cron.notice} testId="cron-outcome" />}
     {failure && !adding && removing === undefined && <ProblemAlert problem={failure.problem} onRetry={async () => { await cron.retry(); cron.forget(failure); }} testId="cron-save-problem" />}
     <Disclosure label="How cron jobs run">
       <span>Each command runs with /bin/sh in the home folder of <code translate="no">{site.username}</code>, within the website's resource limits. Root never runs them.</span>
-      <span>Output is not kept. To keep it, add <code translate="no">&gt;&gt; ~/cron.log 2&gt;&amp;1</code> to the command.</span>
+      <span>A job worked when its command ends with exit code 0. Any other code is a failure, and the last lines it printed are shown here.</span>
+      <span>What a job printed when it worked is not kept. To keep all of it, add <code translate="no">&gt;&gt; ~/cron.log 2&gt;&amp;1</code> to the command; then only that file has it.</span>
+      <span>The results are in the home folder, in <code translate="no">.sifruno-cron</code>. The website can write there itself, so they say what the website reports.</span>
     </Disclosure>
 
     <AddCronJob zone={zone} open={adding} onOpenChange={setAdding} busy={cron.busy === "add"} problem={cron.failed("add")}
@@ -198,6 +205,7 @@ function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCro
         <TableRow className="hover:bg-transparent">
           <TableHead scope="col" className="ps-0">When</TableHead>
           <TableHead scope="col">Command</TableHead>
+          <TableHead scope="col">Last run{zone ? ` (${zone})` : ""}</TableHead>
           <TableHead scope="col">Next run{zone ? ` (${zone})` : ""}</TableHead>
           <TableHead scope="col" className="pe-0 text-end"><span className="sr-only">Actions</span></TableHead>
         </TableRow>
@@ -205,7 +213,9 @@ function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCro
       <tbody className={`${stacked} @max-[40rem]:divide-y @max-[40rem]:divide-border @max-[40rem]:border-t @max-[40rem]:border-border`}>
         {cron.jobs.map((job, index) => {
           const words = scheduleWords(job.schedule);
-          return <TableRow key={`${index}-${job.schedule}-${job.command}`} data-testid="cron-row" className={`${stacked} @max-[40rem]:relative @max-[40rem]:py-3 @max-[40rem]:hover:bg-transparent`}>
+          const runs = cronRunWords(job);
+          const output = job.last_run?.result === "failed" ? job.last_run.output : undefined;
+          return <Fragment key={`${index}-${job.schedule}-${job.command}`}><TableRow data-testid="cron-row" className={`${stacked} ${output ? "border-b-0" : ""} hover:bg-transparent @max-[40rem]:relative @max-[40rem]:py-3`}>
             <th scope="row" className={`px-3 py-2 ps-0 text-start align-top font-normal ${stackedCell} @max-[40rem]:pe-12`}>
               <span className="flex flex-col gap-1">
                 <span className="text-foreground">{words ?? "Custom schedule"}</span>
@@ -215,13 +225,29 @@ function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCro
             <TableCell className={`${stackedCell} align-top whitespace-normal @max-[40rem]:py-2`}>
               <code dir="ltr" className="block text-start wrap-anywhere text-foreground" data-testid="cron-row-command">{job.command}</code>
             </TableCell>
-            <TableCell className={`${stackedCell} align-top tabular-nums @max-[40rem]:text-muted-foreground`} data-testid="cron-row-next"><span className="hidden @max-[40rem]:inline">Next run </span>{serverClock(job.next_run)}</TableCell>
+            <TableCell className={`${stackedCell} align-top whitespace-normal`} data-testid="cron-row-last">
+              <span className="sr-only">Last run: </span>
+              <span className="flex min-w-44 flex-col gap-1">
+                {runs.map((run) => <span key={run.text} className="flex flex-col" data-testid="cron-run" data-tone={run.tone}>
+                  <StatusLight tone={run.tone} label={run.text} />
+                  {run.when && <span className="ps-4 text-muted-foreground tabular-nums">{run.when}</span>}
+                  {run.next && <span className="max-w-64 ps-4 text-xs text-muted-foreground @max-[40rem]:max-w-none">{run.next}</span>}
+                </span>)}
+              </span>
+            </TableCell>
+            <TableCell className={`${stackedCell} align-top whitespace-nowrap tabular-nums @max-[40rem]:pt-2 @max-[40rem]:text-muted-foreground`} data-testid="cron-row-next"><span className="hidden @max-[40rem]:inline">Next run </span>{serverClock(job.next_run)}</TableCell>
             <TableCell className={`${stackedCell} pe-0 text-end align-top @max-[40rem]:absolute @max-[40rem]:end-0 @max-[40rem]:top-2`}>
               <RowMenu label={`Actions for cron job ${index + 1}, ${job.schedule} ${job.command}`} disabled={Boolean(busy)} testId="cron-actions">
                 <RowItem danger onClick={() => onRemove(index)} testId="cron-remove">Remove cron job</RowItem>
               </RowMenu>
             </TableCell>
-          </TableRow>;
+          </TableRow>
+          {output && <TableRow className={`${stacked} hover:bg-transparent @max-[40rem]:border-t-0 @max-[40rem]:pb-3`}>
+            <TableCell colSpan={5} className={`${stackedCell} px-0 pt-0 whitespace-normal`}>
+              <Disclosure label="Last lines it printed" technical open testId="cron-row-output">{output}</Disclosure>
+            </TableCell>
+          </TableRow>}
+          </Fragment>;
         })}
       </tbody>
     </table>

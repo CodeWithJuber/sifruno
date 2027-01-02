@@ -2,7 +2,10 @@
 # Runs inside the dev VM as root (proof.sh site-tools copies it in). Proves a
 # site's scheduled jobs, logs and usage at the broker: a job the broker
 # writes runs as the site's user, in its user slice, under the limits.d
-# nproc, within two minutes; a refused job changes nothing; the access log
+# nproc, within two minutes; a refused job changes nothing; the job list says
+# how each job's last run ended, for one that works, one that fails and one
+# that is killed, also with the disk limit used up, and a crontab from the
+# release before runs on until it is saved again; the access log
 # tail shows a request just made; disk use grows after the user writes a
 # file; traffic grows after requests; delete takes the crontab and the
 # traffic counter away. Prints PASS/FAIL per check.
@@ -55,12 +58,17 @@ echo "  /etc/pam.d/crond: $(grep -v '^#' /etc/pam.d/crond | grep -v '^$' | paste
 echo "  authselect: $(authselect current 2>/dev/null | head -1)"
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
+# Where the broker puts the file the jobs' lines read (cron_runs.go).
+CRON_RUN=/usr/local/lib/sifruno/bin/cron-run.sh
+install -d -o root -g root -m 0755 /usr/local/lib/sifruno /usr/local/lib/sifruno/bin
 systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
 systemctl reset-failed sifruno-broker-proof 2>/dev/null
 systemd-run --quiet --unit sifruno-broker-proof --collect \
   "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
 wait_for 60 test -S "$SOCKET"
 check "the broker started with --web-user $ols_user" test -S "$SOCKET"
+echo "  $CRON_RUN: $(stat -c '%U:%G %a' "$CRON_RUN" 2>&1), SELinux $(stat -c %C "$CRON_RUN" 2>&1)"
+check "the file the jobs' lines read is root's and 0644" test "$(stat -c '%U:%G %a' "$CRON_RUN")" = "root:root 644"
 
 echo
 echo "## 2. A live site"
@@ -96,6 +104,53 @@ before="$(sha256sum "$SPOOL/$SITE_USER" | cut -d' ' -f1)"
 refuses_percent() { ! drive set-cron --id "$id" --revision "$rev" --job '* * * * * date +%s' --reason 'Refused'; }
 check "a job with % is refused" refuses_percent
 check "the refusal changed nothing" test "$(sha256sum "$SPOOL/$SITE_USER" | cut -d' ' -f1)" = "$before"
+
+echo
+echo "## 3b. The job list says how each last run ended"
+# runs PYTHON: an expression over the job list, j[0] the first job.
+runs() { drive cron --id "$id" | python3 -c "import json,sys; d=json.load(sys.stdin); j=d['jobs']; sys.exit(0 if ($1) else 1)"; }
+ended() { drive cron --id "$id" | field "['jobs'][$1]['last_run']['ended']"; }
+set="$(drive set-cron --id "$id" --revision "$rev" \
+  --job "* * * * * echo 'it'\\''s fine' > ~/cron-ok.txt # a comment" \
+  --job '* * * * * echo "no such table" >&2; exit 3' \
+  --job '* * * * * echo before; kill -9 $$' \
+  --job '* * * * * pgrep -fc cron-count-me > ~/cron-count.txt; true' --reason 'Jobs that end in different ways')" || fail "the broker writes four jobs"
+rev="$(printf '%s' "$set" | revision)"
+check "a job that has not run is not known yet" runs "d['recorded'] and len(j) == 4 and 'last_run' not in j[1]"
+check "the one that works is listed as worked within two minutes" wait_for 130 runs "j[0].get('last_run', {}).get('result') == 'worked'"
+check "its command ran as written" test "$(cat "/home/$SITE_USER/cron-ok.txt")" = "it's fine"
+check "the one that fails is listed with its exit code and last lines" wait_for 70 runs "j[1].get('last_run', {}).get('exit_code') == 3 and j[1]['last_run']['output'] == 'no such table'"
+check "the one that is killed is listed as 137" wait_for 70 runs "j[2].get('last_run', {}).get('exit_code') == 137 and j[2]['last_run']['output'].startswith('before')"
+check "a job that counts itself has run" wait_for 70 test -s "/home/$SITE_USER/cron-count.txt"
+check "it finds its command in one process, as under crond alone" test "$(cat "/home/$SITE_USER/cron-count.txt")" = 1
+drive cron --id "$id" | python3 -m json.tool | sed 's/^/    /'
+echo "  the records: $(find "/home/$SITE_USER/.sifruno-cron" -type f -printf '%f %u %m %s; ' 2>&1)"
+# With the disk limit used up, a record that is there is still renewed.
+runuser -u "$SITE_USER" -- dd if=/dev/zero of="/home/$SITE_USER/full.bin" bs=64K count=8192 status=none 2>/dev/null
+check "the disk limit is used up" bash -c "! runuser -u $SITE_USER -- sh -c 'head -c 1048576 /dev/zero > /home/$SITE_USER/more.bin'"
+full_before="$(ended 1)"
+renewed() { test "$(ended 1)" != "$full_before"; }
+check "a job's record is renewed all the same" wait_for 130 renewed
+rm -f "/home/$SITE_USER/full.bin" "/home/$SITE_USER/more.bin"
+# The crontab the release before wrote: plain lines. They run, the list says
+# that no record is kept, and a save of the same jobs changes that.
+printf '%s\n' '# Managed by Sifruno. The panel rewrites this file from its list of scheduled jobs.' 'MAILTO=""' '* * * * * date > ~/cron-plain.txt' >"$SPOOL/.proof-$SITE_USER"
+chmod 0600 "$SPOOL/.proof-$SITE_USER"
+set="$(drive set-cron --id "$id" --revision "$rev" --job '* * * * * date > ~/cron-plain.txt' --reason 'One plain job')" || fail "the broker writes the plain job"
+rev="$(printf '%s' "$set" | revision)"
+mv -f "$SPOOL/.proof-$SITE_USER" "$SPOOL/$SITE_USER"
+rm -f "/home/$SITE_USER/cron-plain.txt"
+check "an earlier crontab is told apart" runs "not d['recorded'] and len(j) == 1"
+check "its job runs on" wait_for 130 test -s "/home/$SITE_USER/cron-plain.txt"
+set="$(drive set-cron --id "$id" --revision "$rev" --job '* * * * * date > ~/cron-plain.txt' --reason 'The same again')" || fail "the same list is saved again"
+rev="$(printf '%s' "$set" | revision)"
+check "saving the same jobs keeps their results from then on" wait_for 130 runs "d['recorded'] and j[0].get('last_run', {}).get('result') == 'worked'"
+# An uninstall takes the file the lines read; the jobs go on without it.
+mv "$CRON_RUN" "$CRON_RUN.away"
+rm -f "/home/$SITE_USER/cron-plain.txt"
+check "without $CRON_RUN the job still runs" wait_for 130 test -s "/home/$SITE_USER/cron-plain.txt"
+check "and no run is listed as the last one" runs "not d['recorded'] and d.get('record_fault') and 'last_run' not in j[0]"
+mv "$CRON_RUN.away" "$CRON_RUN"
 
 echo
 echo "## 4. The access log tail shows a request just made"

@@ -11,7 +11,13 @@ import type { WebsiteUsage } from "./websites-api";
 export interface CronJob { schedule: string; command: string }
 // next_run: RFC 3339 on the server's clock, or empty when the schedule names
 // no date that comes (31 February).
-export interface CronEntry extends CronJob { next_run: string }
+// running_since and last_run are what the website's own record says of its
+// runs; without either, how the job last ended is not known yet.
+export interface CronEntry extends CronJob { next_run: string; running_since?: string; last_run?: CronRun }
+// How one run ended. stopped: ended before it could say, such as by a restart
+// of the server; it has no end and no code. output is the end of what a
+// failed run printed: shown as text, never as markup.
+export interface CronRun { result: "worked" | "failed" | "stopped"; started: string; ended?: string; exit_code: number; output?: string }
 export interface WebsiteCron {
   jobs: CronEntry[];
   max_jobs: number;
@@ -20,6 +26,12 @@ export interface WebsiteCron {
   // The hosting account's revision; a change sends it back.
   revision: number;
   state: string;
+  // false: the installed jobs keep no record of how they end (an update came
+  // after they were saved, or they were changed outside the panel).
+  recorded: boolean;
+  // The server could not write the file that keeps how jobs end, so saving
+  // them again may not help either.
+  record_fault?: true;
 }
 export type LogKind = "access" | "error";
 // lines hold what visitors sent: they are shown as text, never as markup.
@@ -207,6 +219,39 @@ export function serverClock(value: string, locale?: string): string {
   return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(wall));
 }
 
+// How a job's last run went, in words. when is the run's start as serverClock
+// gives it; next is what the code usually means, where it is one of the few
+// the shell gives a meaning. A run that goes on comes before the one that
+// ended, whose failure stays in view (failed).
+export interface CronRunWords { tone: "success" | "danger" | "info" | "neutral"; text: string; when?: string; next?: string }
+const codeMeans: Record<number, string> = {
+  126: "The command was found but could not be run. Check that the file may be executed.",
+  127: "The command was not found. Cron looks in /usr/bin and /bin only: write the program's whole path.",
+  137: "It was killed, often because the website reached its memory limit.",
+};
+export function cronRunWords(job: CronEntry, locale?: string): CronRunWords[] {
+  const out: CronRunWords[] = [];
+  if (job.running_since) out.push({ tone: "info", text: "Running since", when: serverClock(job.running_since, locale) });
+  const run = job.last_run;
+  if (run) {
+    const when = serverClock(run.started, locale);
+    if (run.result === "worked") out.push({ tone: "success", text: "Worked", when });
+    else if (run.result === "stopped") out.push({ tone: "danger", text: "Stopped before it finished", when, next: "The server restarted, the website was suspended, or something ended it." });
+    else out.push({ tone: "danger", text: `Failed with exit code ${run.exit_code}`, when, next: codeMeans[run.exit_code] });
+  }
+  return out.length ? out : [{ tone: "neutral", text: "Not known yet" }];
+}
+
+// Why no result is kept, for who reads the page: what happened, what it
+// means, and the next step. The step for a fault of the server is an admin's;
+// a customer's page names the host there.
+export function cronNotKept(cron: WebsiteCron): { why: string; next: string; button: string; fault: boolean } | undefined {
+  if (cron.recorded || cron.jobs.length === 0) return undefined;
+  return cron.record_fault
+    ? { fault: true, why: "How these jobs end cannot be kept: the server could not write the file that does it. The jobs run as usual.", next: "Check that the server's disk has room and that the folder under Technical details belongs to root, with no right to write for others. Then try again.", button: "Try again" }
+    : { fault: false, why: "How these jobs end is not kept: they were saved before the panel could do that, or changed outside it.", next: "Save them again, and each job's next run shows here. The jobs stay as they are listed.", button: "Save them again" };
+}
+
 // From this share of a limit the panel warns that it is close: the disk
 // gauge changes colour and the Overview says so.
 export const usageWarningPercent = 80;
@@ -262,16 +307,36 @@ const text = (v: unknown): v is string => typeof v === "string";
 const whole = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const runTime = (v: unknown): v is string => v === "" || (text(v) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/.test(v));
 
+function parseCronRun(v: unknown): CronRun | undefined {
+  if (!object(v) || (v.result !== "worked" && v.result !== "failed" && v.result !== "stopped")) return undefined;
+  if (!runTime(v.started) || v.started === "" || !(v.ended === undefined || (runTime(v.ended) && v.ended !== ""))) return undefined;
+  if (!whole(v.exit_code) || v.exit_code > 255 || !(v.output === undefined || text(v.output))) return undefined;
+  return { result: v.result, started: v.started, exit_code: v.exit_code, ...(v.ended === undefined ? {} : { ended: v.ended as string }), ...(v.output === undefined ? {} : { output: v.output }) };
+}
+
 export function parseWebsiteCron(v: unknown): WebsiteCron | undefined {
   if (!object(v) || !Array.isArray(v.jobs) || v.jobs.length > maxJobs || v.max_jobs !== maxJobs || !runTime(v.server_time) || v.server_time === "") return undefined;
-  if (!whole(v.revision) || v.revision < 1 || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state)) return undefined;
+  if (!whole(v.revision) || v.revision < 1 || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state) || !(v.recorded === undefined || typeof v.recorded === "boolean") || !(v.record_fault === undefined || typeof v.record_fault === "boolean")) return undefined;
+  const recorded = v.recorded !== false;
   const jobs: CronEntry[] = [];
   for (const j of v.jobs) {
     if (!object(j) || !text(j.schedule) || !text(j.command) || !runTime(j.next_run)) return undefined;
     if (scheduleProblem(j.schedule) || commandProblem(j.command)) return undefined;
-    jobs.push({ schedule: j.schedule, command: j.command, next_run: j.next_run as string });
+    const job: CronEntry = { schedule: j.schedule, command: j.command, next_run: j.next_run as string };
+    if (j.running_since !== undefined) {
+      if (!runTime(j.running_since) || j.running_since === "") return undefined;
+      job.running_since = j.running_since;
+    }
+    if (j.last_run !== undefined) {
+      const run = parseCronRun(j.last_run);
+      if (!run) return undefined;
+      job.last_run = run;
+    }
+    // A run from before the record stopped may not be the last one.
+    if (!recorded) { delete job.last_run; delete job.running_since; }
+    jobs.push(job);
   }
-  return { jobs, max_jobs: maxJobs, server_time: v.server_time as string, revision: v.revision, state: v.state };
+  return { jobs, max_jobs: maxJobs, server_time: v.server_time as string, revision: v.revision, state: v.state, recorded, ...(v.record_fault ? { record_fault: true as const } : {}) };
 }
 
 export function parseWebsiteLog(v: unknown, kind: LogKind): WebsiteLog | undefined {

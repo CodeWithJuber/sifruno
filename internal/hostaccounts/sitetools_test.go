@@ -29,11 +29,19 @@ type fakeSiteTools struct {
 	failCron      string
 	cronDirGone   bool
 	cronObjectBad bool
-	logs          map[string]LogTail
-	quota         map[int]quotaUsage
-	quotaCalls    [][]int
-	dirs          map[string]*memLogDir
-	states        map[string][]byte
+	// cronRecords are the records the accounts' homes hold, by name.
+	// cronRunGone stands for a server without cron_run.sh, cronRunStuck for
+	// one where it cannot be written either. cronSince is since when it is
+	// there.
+	cronRecords  map[string]cronRecord
+	cronRunGone  bool
+	cronRunStuck bool
+	cronSince    int64
+	logs         map[string]LogTail
+	quota        map[int]quotaUsage
+	quotaCalls   [][]int
+	dirs         map[string]*memLogDir
+	states       map[string][]byte
 }
 
 func (f *fakeNative) tools() *fakeSiteTools {
@@ -70,6 +78,26 @@ func (f *fakeNative) VerifyCron(r record, content []byte) error {
 		return nil
 	}
 	return ErrRecovery
+}
+
+func (f *fakeNative) CronRecords(_ Account, names []string) ([]cronRecord, int64) {
+	t, out := f.tools(), make([]cronRecord, len(names))
+	for i, name := range names {
+		out[i] = t.cronRecords[name]
+	}
+	if t.cronRunGone {
+		return out, 0
+	}
+	return out, max(t.cronSince, 1)
+}
+
+func (f *fakeNative) InstallCronRun() error {
+	t := f.tools()
+	if t.cronRunGone && t.cronRunStuck {
+		return ErrUnavailable
+	}
+	t.cronRunGone = false
+	return nil
 }
 
 func (f *fakeNative) TailLog(_ context.Context, site, kind string) (LogTail, error) {
@@ -267,10 +295,13 @@ func TestStoredCronWithFormatCharactersStillReads(t *testing.T) {
 
 func TestCrontabContent(t *testing.T) {
 	jobs := []CronJob{{Schedule: "*/5 * * * *", Command: "php ~/public_html/wp-cron.php > /dev/null 2>&1"}, {Schedule: "0 3 * * 1-5", Command: "~/bin/report.sh"}}
+	end := func(j CronJob) string {
+		return `';[ -r /usr/local/lib/sifruno/bin/cron-run.sh ]&&c="$c" exec /bin/sh /usr/local/lib/sifruno/bin/cron-run.sh ` + cronRecordName(j) + `;exec /bin/sh -c "$c"` + "\n"
+	}
 	want := "# Managed by Sifruno. The panel rewrites this file from its list of scheduled jobs.\n" +
 		"MAILTO=\"\"\n" +
-		"*/5 * * * * php ~/public_html/wp-cron.php > /dev/null 2>&1\n" +
-		"0 3 * * 1-5 ~/bin/report.sh\n"
+		"*/5 * * * * c='php ~/public_html/wp-cron.php > /dev/null 2>&1" + end(jobs[0]) +
+		"0 3 * * 1-5 c='~/bin/report.sh" + end(jobs[1])
 	if got := string(renderCrontab(jobs)); got != want {
 		t.Fatalf("crontab\n%s\nwant\n%s", got, want)
 	}
@@ -278,10 +309,10 @@ func TestCrontabContent(t *testing.T) {
 		t.Fatal("no jobs must be no file")
 	}
 	// Every line ends with a newline, and the file has exactly the job
-	// lines and the two fixed lines: no variable a tenant could set.
-	lines := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
-	if len(lines) != 4 || strings.Count(want, "=") != 1 {
-		t.Fatalf("lines %q", lines)
+	// lines and the two fixed lines: no variable a tenant could set, and no
+	// "%", which crond would turn into a new line.
+	if strings.Count(want, "\n") != 4 || strings.Contains(want, "%") {
+		t.Fatalf("crontab %q", want)
 	}
 	if cronDigest(jobs) == cronDigest([]CronJob{jobs[1], jobs[0]}) || !cronDigestPattern.MatchString(cronDigest(jobs)) || cronDigest(nil) != emptyCronDigest {
 		t.Fatal("digest")
@@ -899,7 +930,7 @@ func TestSiteToolsRoutes(t *testing.T) {
 	if code != 200 || json.Unmarshal([]byte(out), &res) != nil || len(res.Jobs) != 1 || res.Account.Revision != a.Revision+1 {
 		t.Fatalf("set %d %s", code, out)
 	}
-	if !bytes.Contains(f.tools().crontabs[a.Username], []byte("*/5 * * * * php ~/public_html/wp-cron.php > /dev/null 2>&1\n")) {
+	if !bytes.Contains(f.tools().crontabs[a.Username], []byte("c='php ~/public_html/wp-cron.php > /dev/null 2>&1';")) {
 		t.Fatalf("crontab %q", f.tools().crontabs[a.Username])
 	}
 	rev := res.Account.Revision

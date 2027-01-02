@@ -1,0 +1,148 @@
+# 2027-01-02 dev VM run: proof.sh site-tools, scheduled jobs with how each last run went, logs and usage: 36 passed, 0 failed
+# The Panel helper of a joined build (e94696d7: this change with the three others of the day) was asked directly, with the real cron daemon and SELinux enforcing. The Cron jobs page and the Overview were not opened in this run.
+# Scheduled jobs, logs and usage at the broker
+# 2027-01-02T04:08:54Z  openlitespeed-1.9.6-2.el9.x86_64 cronie-1.5.7-16.el9.x86_64  SELinux Enforcing
+# site user cron62934, domain cron62934.proof.test
+
+## 1. crond and the broker with the web operation
+PASS  crond is running (the installer installs cronie and starts it)
+  /var/spool/cron: root:root 700, SELinux system_u:object_r:user_cron_spool_t:s0
+  /etc/pam.d/crond: auth       include    system-auth;account    required   pam_access.so;account    include    system-auth;session    required   pam_loginuid.so;session    include    system-auth
+  authselect: No existing configuration detected.
+PASS  the broker started with --web-user lswrkr
+  /usr/local/lib/sifruno/bin/cron-run.sh: root:root 644, SELinux system_u:object_r:bin_t:s0
+PASS  the file the jobs' lines read is root's and 0644
+
+## 2. A live site
+PASS  the site serves
+
+## 3. A scheduled job runs as the site's user, in its slice
+  /var/spool/cron/cron62934: root:root 600 links 1, SELinux system_u:object_r:user_cron_spool_t:s0
+    # Managed by Sifruno. The panel rewrites this file from its list of scheduled jobs.
+    MAILTO=""
+    * * * * * c='id -u > ~/cron-ran.txt; cat /proc/self/cgroup >> ~/cron-ran.txt; ulimit -u >> ~/cron-ran.txt';[ -r /usr/local/lib/sifruno/bin/cron-run.sh ]&&c="$c" exec /bin/sh /usr/local/lib/sifruno/bin/cron-run.sh 49018067f7ed917b;exec /bin/sh -c "$c"
+PASS  the crontab is root's, 0600, one link
+PASS  the job list shows the job with its next run
+PASS  the job ran within two minutes
+  the job wrote: 20008 0::/user.slice/user-20008.slice/session-249.scope 4096
+PASS  it ran as the site's user (UID 20008)
+PASS  its file belongs to the site's user
+PASS  it ran in user-20008.slice
+PASS  its process limit is the limits.d nproc (4096)
+  user-20008.slice TasksMax: TasksMax=100
+  crond's log: Jan  2 04:10:05 sifruno-dev CROND[14141]: (cron62934) CMDEND (c='id -u > ~/cron-ran.txt; cat /proc/self/cgroup >> ~/cron-ran.txt; ulimit -u >> ~/cron-ran.txt';[ -r /usr/local/lib/sifruno/bin/cron-run.sh ]&&c="$c" exec /bin/sh /usr/local/lib/sifruno/bin/cron-run.sh 49018067f7ed917b;exec /bin/sh -c "$c")
+PASS  a job with % is refused
+PASS  the refusal changed nothing
+
+## 3b. The job list says how each last run ended
+PASS  a job that has not run is not known yet
+PASS  the one that works is listed as worked within two minutes
+PASS  its command ran as written
+PASS  the one that fails is listed with its exit code and last lines
+PASS  the one that is killed is listed as 137
+PASS  a job that counts itself has run
+PASS  it finds its command in one process, as under crond alone
+    {
+        "account": {
+            "id": "791979ea786d6b8b869d4f397c8284ae",
+            "username": "cron62934",
+            "domain": "cron62934.proof.test",
+            "plan": "default",
+            "home": "/home/cron62934",
+            "public_html": "/home/cron62934/public_html",
+            "state": "active",
+            "uid": 20008,
+            "gid": 20008,
+            "revision": 4,
+            "created_at": "2027-01-02T04:09:07.361234916Z",
+            "updated_at": "2027-01-02T04:10:08.355357634Z",
+            "limits": {
+                "processes": 100,
+                "memory_mib": 1024,
+                "cpu_percent": 100,
+                "io_mib_per_second": 50,
+                "iops": 2000
+            }
+        },
+        "jobs": [
+            {
+                "schedule": "* * * * *",
+                "command": "echo 'it'\\''s fine' > ~/cron-ok.txt # a comment",
+                "next_run": "2027-01-02T04:12:00Z",
+                "last_run": {
+                    "result": "worked",
+                    "started": "2027-01-02T04:11:10Z",
+                    "ended": "2027-01-02T04:11:11Z",
+                    "exit_code": 0
+                }
+            },
+            {
+                "schedule": "* * * * *",
+                "command": "echo \"no such table\" >&2; exit 3",
+                "next_run": "2027-01-02T04:12:00Z",
+                "last_run": {
+                    "result": "failed",
+                    "started": "2027-01-02T04:11:08Z",
+                    "ended": "2027-01-02T04:11:10Z",
+                    "exit_code": 3,
+                    "output": "no such table"
+                }
+            },
+            {
+                "schedule": "* * * * *",
+                "command": "echo before; kill -9 $$",
+                "next_run": "2027-01-02T04:12:00Z",
+                "last_run": {
+                    "result": "failed",
+                    "started": "2027-01-02T04:11:09Z",
+                    "ended": "2027-01-02T04:11:11Z",
+                    "exit_code": 137,
+                    "output": "before"
+                }
+            },
+            {
+                "schedule": "* * * * *",
+                "command": "pgrep -fc cron-count-me > ~/cron-count.txt; true",
+                "next_run": "2027-01-02T04:12:00Z",
+                "last_run": {
+                    "result": "worked",
+                    "started": "2027-01-02T04:11:09Z",
+                    "ended": "2027-01-02T04:11:11Z",
+                    "exit_code": 0
+                }
+            }
+        ],
+        "server_time": "2027-01-02T04:11:14Z",
+        "recorded": true
+    }
+  the records: 49018067f7ed917b.run cron62934 644 17; 49018067f7ed917b.end cron62934 644 24; 64185b20deee7c4f.run cron62934 644 17; e63d29f5e662bec2.run cron62934 644 17; b15654f252047869.run cron62934 644 17; e47887844497fd34.run cron62934 644 17; 64185b20deee7c4f.end cron62934 644 38; b15654f252047869.end cron62934 644 33; e47887844497fd34.end cron62934 644 24; e63d29f5e662bec2.end cron62934 644 24;
+PASS  the disk limit is used up
+PASS  a job's record is renewed all the same
+PASS  an earlier crontab is told apart
+PASS  its job runs on
+PASS  saving the same jobs keeps their results from then on
+PASS  without /usr/local/lib/sifruno/bin/cron-run.sh the job still runs
+PASS  and no run is listed as the last one
+
+## 4. The access log tail shows a request just made
+  GET /proof-tail-62934 answered 404
+PASS  the tail holds the request
+PASS  the error log tail reads
+
+## 5. Disk use grows after the user writes a file
+  disk used: 172 KiB, then 20652 KiB; limit 204800 KiB
+PASS  it grew by at least 20 MiB
+PASS  the limit is the 200 MiB quota
+
+## 6. Traffic grows after requests
+PASS  five 100 KiB responses were counted
+  traffic this month: 1265, then 513265 bytes (2027-01)
+  counter: /var/lib/sifruno-broker/usage/791979ea786d6b8b869d4f397c8284ae.json root:root 600
+PASS  the counter file is root's and 0600
+
+## 7. Delete takes the crontab and the counter
+PASS  the crontab is gone
+PASS  the counter is gone
+PASS  the Linux user is gone
+
+RESULT: all checks passed

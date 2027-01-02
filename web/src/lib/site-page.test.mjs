@@ -763,3 +763,23 @@ test("recent activity says which .htaccess access rules apply, and why others do
   assert.equal(problem.detail, "public_html/odd/.htaccess, line 2: a directive this panel does not know. public_html/big/.htaccess: the file larger than 1 MB. Part of the website was not checked: more files or folders than the check reads. And 1 more. The web server ignores these rules, as it did before. Change or remove what is named; the panel checks the website again after each .htaccess change.");
   assert.equal(items.find((i) => i.id === "access").title, "Applied the access rules of 1 .htaccess file");
 });
+
+test("the checklist names a cron job whose last run failed, and has no line otherwise", () => {
+  const at = "2026-11-24T10:05:00+04:00";
+  const entry = (command, last_run) => ({ schedule: "0 3 * * *", command, next_run: at, ...(last_run ? { last_run } : {}) });
+  const failed = { result: "failed", started: at, ended: at, exit_code: 3, output: "secret" };
+  const check = (...jobs) => line(page.healthChecklist(site(), { failed: true }, { failed: true }, now, true, true, true, { jobs, max_jobs: 50, server_time: at, revision: 4, state: "active", recorded: true }), "cron");
+  assert.equal(line(page.healthChecklist(site(), { failed: true }, { failed: true }, now, true), "cron"), undefined);
+  assert.equal(check(), undefined);
+  assert.equal(check(entry("new"), entry("worked", { result: "worked", started: at, ended: at, exit_code: 0 })), undefined);
+  const one = check(entry("fine"), entry("php ~/report.php", failed));
+  assert.equal(one.state, "attention");
+  assert.equal(one.fix, "cron");
+  // A customer can act on it itself, so the line names no host.
+  assert.equal(one.host, undefined);
+  assert.match(one.detail, /^The last run of “php ~\/report\.php” failed with exit code 3, .*2026.*\.$/);
+  assert.doesNotMatch(one.detail, /secret/);
+  assert.match(check(entry("a", { result: "stopped", started: at, exit_code: 0 })).detail, /“a” was stopped before it finished/);
+  assert.match(check(entry("a", failed), entry("b", failed)).detail, /^The last runs of 2 cron jobs failed\. The first is “a”/);
+  assert.match(check(entry("x".repeat(200), failed)).detail, /“x{57}…”/);
+});

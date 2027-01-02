@@ -26,7 +26,7 @@ import { limitsAnchor } from "@/lib/site-limits";
 import { standingWords } from "@/lib/plans-api";
 import { healthChecklist, recentActivity, siteTab, tabFromPath, tabLeftOut, tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
-import { diskUse, trafficUse } from "@/lib/site-tools-api";
+import { diskUse, getCron, trafficUse } from "@/lib/site-tools-api";
 import { deletedSummary, diskSpeedSummary, limitsSummary } from "@/lib/websites-api";
 import type { WebsiteDeleted, WebsiteDetail, WebsiteUsage } from "@/lib/websites-api";
 import { usageHistoryRoute } from "@/lib/usage-history";
@@ -385,7 +385,10 @@ export function WebsiteOverviewTab() {
   const partly = site.state === "partly_deleted";
   const toolsOff = usePlanToolsOff();
   const canFiles = siteTab("files").needs.every(viewer.can) && !toolsOff.includes("files");
-  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups")));
+  // How its cron jobs last ended: one read, for a reader who has that page.
+  const canCron = site.state === "active" && siteTab("cron").needs.every(viewer.can) && !toolsOff.includes("cron");
+  const cron = useRead(undefined, (signal) => getCron(site.account_id, { signal }), "The cron jobs could not be loaded.", canCron);
+  const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups"), canCron ? cron.data : undefined));
   const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
   const resources = useResourceUse(site.account_id, canResources);
   // The update check runs WP-CLI as the website's user, on a live WordPress website.

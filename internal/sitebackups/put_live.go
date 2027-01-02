@@ -929,7 +929,8 @@ func (n liveNames) reason(f *hostaccounts.WordPressCopyError) (why, next string)
 	case hostaccounts.CopySlow:
 		return "The WordPress of " + about + " did not answer within a minute.", "Try again when the website is less busy."
 	case hostaccounts.CopyPlace:
-		if _, at, ok := strings.Cut(f.Detail, "/public_html/"); ok {
+		// The Panel helper names the link from the website's home on.
+		if at, ok := strings.CutPrefix(f.Detail, "public_html/"); ok {
 			return "The uploads folder of " + about + ", or something in it, is a link that leads elsewhere: " + technical(at) + ". With Files only, files behind it could be lost.", "Put the files themselves where the link is, " + again
 		}
 		return "The plugins, themes or uploads of " + about + " are not in its public_html, or are behind a link.", "Put them into wp-content, " + again

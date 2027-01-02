@@ -194,7 +194,9 @@ for line in sys.stdin:
     check "no file of the panel holds it" bash -c "! grep -rqF -f '$dir/link.token' '$dir/state'"
     check "the mail password is not in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$dir/mail.password'"
     check "nor in the arguments of a process" bash -c "! ps -eo args= | grep -v grep | grep -qFf '$dir/mail.password'"
-    check "of the panel's files only the account's holds it" test "$(grep -rlFf "$dir/mail.password" "$dir/state")" = "$dir/state/outmail/settings.json"
+    holds="$(grep -rlFf "$dir/mail.password" "$dir/state" 2>&1)"
+    check "of the panel's files only the account's holds it" test "$holds" = "$dir/state/outmail/settings.json"
+    [ "$holds" = "$dir/state/outmail/settings.json" ] || printf '  it is in: %s\n' "${holds:-no file}"
     exit "$fails"
     ;;
   finish)

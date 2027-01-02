@@ -620,6 +620,10 @@ test("a WordPress update sends the parts named and the page's revision, and its 
   assert.equal(read.last_update.version, "6.8.1");
   assert.equal(read.last_update.snapshot, snapshotId);
   assert.equal(api.kindLabel[read.last_update.kind], "WordPress update");
+  // Whether nothing was updated, from a server that says so.
+  assert.equal("unchanged" in read.last_update, false);
+  assert.equal(api.parseSiteBackups(site({ last_update: { ...update, unchanged: true } })).last_update.unchanged, true);
+  assert.equal(api.parseSiteBackups(site({ last_update: { ...update, unchanged: "yes" } })), undefined);
   // An older server sends no last_update; one of another kind is refused.
   assert.equal("last_update" in api.parseSiteBackups(site()), false);
   assert.equal(api.parseSiteBackups(site({ last_update: { ...update, kind: "backup" } })), undefined);

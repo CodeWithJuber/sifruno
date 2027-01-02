@@ -9,7 +9,9 @@ import test from "node:test";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const moduleURL = (source) => `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source, { mode: "transform" })).toString("base64")}`;
-const api = await import(moduleURL(read("./wordpress-updates-api.ts")));
+const i18nURL = moduleURL(read("./i18n.ts"));
+const { setCatalog } = await import(i18nURL);
+const api = await import(moduleURL(read("./wordpress-updates-api.ts").replace('"@/lib/i18n"', JSON.stringify(i18nURL))));
 // What a screen shows is problemFrom's (websites/state.ts), whose hooks are
 // stand-ins that are never called.
 const hooksURL = moduleURL("export const useCallback = (f) => f, useEffect = () => {}, useMemo = (f) => f(), useRef = (v) => ({ current: v }), useState = (v) => [v, () => {}];");
@@ -134,7 +136,7 @@ test("a customer's errors name a step it can take, and its host where only the h
   };
   assert.ok(Object.keys(goWords).length >= 14, Object.keys(goWords).join());
   for (const [name, detail] of Object.entries(goWords).filter(([name]) => name !== "wordPressUpdatesRoute")) {
-    const status = name.endsWith("NotSetUp") || name.endsWith("NoAnswer") ? 503 : /StillOn|TooSoon|InTurn/.test(name) ? 429 : 409;
+    const status = name.endsWith("NotSetUp") || name.endsWith("NoAnswer") ? 503 : /StillOn|TooSoon|InTurn|Rest|TooOften/.test(name) ? 429 : 409;
     const p = await shown(status, { title: "x", status, detail });
     const all = `${p.why} ${p.next}`;
     assert.doesNotMatch(all, /whoever runs this server/i, name);
@@ -164,7 +166,7 @@ test("an update that did not start, or whose backup failed, says what its custom
       : new Response(JSON.stringify({ title: "x", status, detail }), { status });
     return backups.startWordPressUpdate(id, 4, { core: true, plugins: [], themes: [] }).then(() => assert.fail("started"), (e) => e);
   };
-  for (const [status, name] of [[409, "wordPressUpdateNoBackup"], [409, "wordPressUpdateBusySlot"], [503, "wordPressUpdateNotSetUp"]]) {
+  for (const [status, name] of [[429, "wordPressUpdateTooOften"], [422, "wordPressUpdateNotListed"], [409, "wordPressUpdateNoBackup"], [409, "wordPressUpdateBusySlot"], [503, "wordPressUpdateNotSetUp"]]) {
     const e = await start(status, goWords[name]);
     assert.equal(e.why, goWords[name], name);
     assert.equal(state.problemFrom(e, "unused", true).next, "", name);
@@ -184,4 +186,50 @@ test("how the website comes back names the Backups page only to who can restore 
     assert.doesNotMatch(asks[key], /Backups page/, key);
   }
   assert.match(asks.failed, /Ask Example Hosting \(your host\) to restore the one taken just before the update\./);
+});
+
+// What the Overview read of the website's backups.
+const job = (change) => ({ kind: "update", status: "succeeded", started_at: "2027-01-02T10:00:00Z", finished_at: "2027-01-02T10:05:00Z", actor: "customer:alice", snapshot: "e".repeat(64), message: "WordPress was updated.", ...change });
+const broke = job({ status: "failed", step: "home page", message: "WordPress was updated, but the home page no longer answers (HTTP 500)." });
+const at = (time) => new Date(`2027-01-02T${time}:00Z`);
+
+test("after a reload a running update is followed, and a result is announced for an hour, then a line", () => {
+  const read = (change) => ({ running: null, last_restore: null, ...change });
+  const view = (change, now = at("10:10")) => api.updateView(read(change), now);
+  assert.deepEqual(api.updateView(undefined), { kind: "none" });
+  assert.deepEqual([view({}), view({ last_update: null })], [{ kind: "none" }, { kind: "none" }], "an older server, and no update yet");
+  const running = { kind: "update", started_at: "2027-01-02T10:08:00Z", actor: "customer:alice" };
+  assert.deepEqual(view({ running, last_update: broke }), { kind: "running", job: running }, "not the last one's result");
+  assert.equal(view({ running: { ...running, kind: "backup" }, last_update: broke }).kind, "result", "another job is not an update");
+  for (const result of [job(), broke]) {
+    assert.deepEqual(view({ last_update: result }), { kind: "result", result });
+    assert.equal(view({ last_update: result }, at("11:04")).kind, "result");
+    assert.deepEqual(view({ last_update: result }, at("11:05")), { kind: "quiet", result });
+    assert.equal(view({ last_update: result }, new Date("2027-01-09T10:04:00Z")).kind, "quiet");
+    assert.equal(view({ last_update: result }, new Date("2027-01-09T10:05:00Z")).kind, "none", "the backup before it is no longer kept");
+    // This computer's clock is behind the server's.
+    assert.equal(view({ last_update: result }, at("09:00")).kind, "result");
+  }
+  // The website went back from it: nothing advises restoring once more.
+  const restore = { ...job({ kind: "restore", what: "both" }), started_at: "2027-01-02T10:06:00Z", finished_at: "2027-01-02T10:08:00Z" };
+  assert.equal(view({ last_update: broke, last_restore: restore }).kind, "none");
+  for (const other of [{ status: "failed" }, { what: "item" }, { started_at: "2027-01-02T09:00:00Z" }]) assert.equal(view({ last_update: broke, last_restore: { ...restore, ...other } }).kind, "result", JSON.stringify(other));
+});
+
+test("the backup is the way back only from an update that may have changed something", () => {
+  assert.equal(api.mayHaveChanged(broke), true);
+  assert.equal(api.mayHaveChanged({ ...broke, unchanged: true }), false, "busy, invalid, no WordPress, no WP-CLI");
+  assert.equal(api.mayHaveChanged({ ...broke, snapshot: undefined }), false, "its backup failed");
+  assert.equal(api.mayHaveChanged(job()), false);
+});
+
+test("the section's words are translated, and what it decides does not hang on them", () => {
+  setCatalog("hi", JSON.parse(read("../locales/hi.json")));
+  try {
+    const none = { core: [], plugins: [], themes: [] }, one = { ...none, plugins: [due.plugins[0]] };
+    assert.notEqual(api.updatesSummary(none), "Up to date");
+    assert.deepEqual([api.updatesDue(none), api.updatesDue(one), api.updatesDue(due)], [0, 1, 3]);
+    assert.match(api.updateList(due), /^WordPress 6\.8\.1 और 2 plugins$/);
+    assert.doesNotMatch(api.afterUpdateWords(true, "host").failed, /^The backup/);
+  } finally { setCatalog("en"); }
 });

@@ -13,7 +13,7 @@ const jobsURL = moduleURL(link(read("./wordpress-api.ts"), { "./sites-api": modu
 const jobsApi = await import(jobsURL);
 const own = await import(moduleURL(link(read("./reseller-websites.ts"), { "./your-host": moduleURL(read("./your-host.ts")), "./wordpress-api": jobsURL })));
 const auth = await import(moduleURL(read("./auth-api.ts")));
-const php = await import(moduleURL(read("./new-website-php.ts")));
+const php = await import(moduleURL(link(read("./new-website-php.ts"), { "./websites-api": moduleURL(link(read("./websites-api.ts"), { "./sites-api": moduleURL(read("./sites-api.ts")) })) })));
 const shell = await import(moduleURL(read("../shell/pages.ts").replace(/^import \{([^}]+)\} from "lucide-react";$/m, (_, names) => `const {${names}} = new Proxy({}, { get: () => () => null });`)));
 
 const id = (c) => c.repeat(32);
@@ -173,7 +173,7 @@ test("a reseller chooses among the PHP versions that are there", () => {
   const status = { installed: ["8.2"], installable: ["8.3"], installing: "" };
   const there = php.installedOnly(php.phpOptions(offered, status));
   assert.deepEqual(there.map((o) => o.version), ["8.2"]);
-  assert.equal(php.settlePhp("8.3", false, offered, status, "8.3"), "8.2");
+  assert.equal(php.settlePhp("8.3", false, offered, status, "8.3", true), "8.2");
   assert.equal(php.installedOnly(php.phpOptions(offered, undefined)).length, 3);
   assert.match(php.installedHint([], false, "php", "Contact your host."), /no PHP version for websites yet\. Contact your host\.$/);
   assert.match(php.installedHint(there, true, "php", "Contact your host."), /could not be checked/);

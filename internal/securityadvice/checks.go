@@ -367,7 +367,8 @@ func CheckWebsiteCertificates(sites []CertifiedWebsite, now time.Time, waiting .
 // phpEnds is the last day PHP's makers fix security problems in a version,
 // from https://www.php.net/supported-versions.php and eol.php (read
 // 2027-01-01). A new version the panel offers (websitePHP in internal/api)
-// needs its line here; until then its websites read as not known.
+// needs its line here; until then its websites read as not known. The panel's
+// pages have the same table in web/src/lib/websites-api.ts.
 var phpEnds = map[string]string{
 	"7.4": "2022-11-28",
 	"8.0": "2023-11-26",

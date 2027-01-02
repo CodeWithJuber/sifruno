@@ -731,6 +731,16 @@ On a website's **Cron jobs** page each saved job has **Run now**. Whoever may ch
 - **Activity** records who pressed it and for which website, never the command or what it printed.
 - **After an update** the button needs the new Panel helper. Until it is restarted, the page says so and starts nothing.
 
+### Which PHP version a website should run
+
+Use PHP 8.3 or 8.4 for a new website. [PHP's makers](https://www.php.net/supported-versions.php) fix security holes in a version for four years: 8.3 until the end of 2027, 8.4 until the end of 2028. They fix none any more in 7.4, 8.0, 8.1 and 8.2.
+
+- The lists of versions say **no more security fixes** beside those. **New website** starts with 8.3. When the server has only old versions, it starts with a newer one, which the setup installs first. A reseller installs nothing, so its form can only offer what the server has.
+- The old versions stay a choice, because an old website may not run on a new one. A website that is moved here keeps its version. **New website** offers 8.1 and later; 7.4 and 8.0 are in the website's **Settings**.
+- The **Overview** of a website that runs an old version says so, to its customer too, and [How safe is this server](#how-safe-is-this-server) counts it.
+
+To change it, try the new version on a [test copy](#a-test-copy-of-a-wordpress-website) first, where the website runs WordPress. Then choose it in the website's **Settings**, look at the website, and choose the old one again if it does not work.
+
 ### More domains on a website
 
 On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.

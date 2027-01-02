@@ -2,8 +2,12 @@ package securityadvice
 
 import (
 	"fmt"
+	"maps"
+	"os"
 	"reflect"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,6 +174,20 @@ func TestPHPEnds(t *testing.T) {
 		if _, err := time.Parse(time.DateOnly, day); err != nil {
 			t.Errorf("%s: %v", v, err)
 		}
+	}
+	// The panel's pages mark the same versions.
+	source, err := os.ReadFile("../../web/src/lib/websites-api.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, table, _ := strings.Cut(string(source), "const phpEnds: Record<string, string> = {")
+	table, _, _ = strings.Cut(table, "}")
+	web := map[string]string{}
+	for _, m := range regexp.MustCompile(`"([0-9.]+)": "([0-9-]+)"`).FindAllStringSubmatch(table, -1) {
+		web[m[1]] = m[2]
+	}
+	if !maps.Equal(web, phpEnds) {
+		t.Errorf("web/src/lib/websites-api.ts has other dates: %v", web)
 	}
 	last := time.Date(2026, 12, 31, 23, 59, 0, 0, time.UTC)
 	if PHPEnded("8.2", last) || !PHPEnded("8.2", last.Add(time.Minute)) || PHPEnded("9.9", now) {

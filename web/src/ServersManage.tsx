@@ -16,6 +16,7 @@ import { createWebsite, findWebsite, foundState, jobSaid, lostSaid, readJob, rea
 import type { Job, Managed, NewWebsite, Other, Said, Website } from "@/lib/servers-api";
 import { reasonCount, reasonHint, reasonLabel, reasonProblem, trimReason } from "@/lib/suspend-reason";
 import { checkAdminEmail, checkAdminPassword, checkAdminUser, checkDomain, checkPhpVersion, checkTitle, defaultPhpVersion, phpVersions } from "@/lib/wordpress-api";
+import { phpLabel } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { BusyButton } from "@/websites/busy-button";
 import { SuspensionReason } from "@/websites/SuspensionReason";
@@ -275,7 +276,7 @@ export function CreateForm({ server, onDone, onCancel, onAsked }: { server: Othe
         <ShowSecret shown={shown} onToggle={setShown} controls={`${ids}-admin_password`} disabled={busy} />
       </div>)}
       {field("php_version", "PHP version", "That server says so if it does not have this version.", <NativeSelect {...bind("php_version", "x")} className="max-w-full" autoComplete="off" onChange={(event) => set("php_version", event.target.value)}>
-        {phpVersions.map((version) => <NativeSelectOption key={version} value={version}>{`PHP ${version}`}</NativeSelectOption>)}
+        {phpVersions.map((version) => <NativeSelectOption key={version} value={version}>{phpLabel(version)}</NativeSelectOption>)}
       </NativeSelect>)}
     </FieldGroup>
     {failed && !refusedField && <ProblemAlert problem={failed} testId="server-create-problem" />}

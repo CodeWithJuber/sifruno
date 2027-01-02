@@ -41,6 +41,9 @@ type Refusal struct {
 	Unknown bool
 	// Missing: that server has no such website or job.
 	Missing bool
+	// Later: what answered a read is in front of that server's panel, such as
+	// a web server while the panel restarts. Asking again soon may work.
+	Later bool
 	// Field is the value that server refused, by its name in the request.
 	Field string
 }
@@ -158,7 +161,12 @@ func answered(got answer, err error, status string, wait time.Duration, ask aski
 		if err != nil {
 			return notDone(connectionProblem(err, wait))
 		}
-		return notDone(problem("answer", technical))
+		r := notDone(problem("answer", technical))
+		if got.status == http.StatusBadGateway || got.status == http.StatusServiceUnavailable || got.status == http.StatusGatewayTimeout {
+			r.Later = true
+			r.Why, r.Next = "Something in front of its panel answered instead: the panel is off, slow or starting again.", "If it goes on, check that the panel runs on that server."
+		}
+		return r
 	}
 	p := ServerProblem{Kind: "refused", What: "That server refused it", Why: itSaid(said), Technical: technical}
 	if said == "" {

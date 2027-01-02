@@ -123,12 +123,12 @@ type ServerChange struct {
 	Kind      string    `json:"kind" enum:"create,suspend,resume"`
 	Domain    string    `json:"domain"`
 	WebsiteID string    `json:"website_id,omitempty" doc:"The website's ID there; left out for a new one."`
-	State     string    `json:"state" enum:"going,failed,unknown" doc:"going: it was sent and is not over. failed: detail says why. unknown: its answer was lost, so nobody here knows whether it was done."`
+	State     string    `json:"state" enum:"going,failed,unknown" doc:"going: it was sent, and its answer is waited for; with a job_id that server started the job, which may be over by now. failed: detail says why. unknown: its answer was lost, so nobody here knows whether it was done."`
 	JobID     string    `json:"job_id,omitempty" doc:"The job that makes the website, once that server started it."`
 	Detail    string    `json:"detail,omitempty" doc:"Why it failed, or what is not known."`
 	At        time.Time `json:"at"`
-	// before is the same change asked for earlier, when it is not known
-	// whether that one was done.
+	// before is what was asked for the same website earlier and may still be
+	// done there: its end is not known, or its job goes on.
 	before *ServerChange
 }
 
@@ -238,7 +238,7 @@ func (w *serverWork) note(server string, c ServerChange) string {
 	}
 	left := w.without(server, func(old ServerChange) bool {
 		same := old.WebsiteID == c.WebsiteID && (c.WebsiteID != "" || old.Domain == c.Domain)
-		if same && old.State == changeUnknown && old.Kind == c.Kind {
+		if same && (old.State == changeUnknown || old.JobID != "") {
 			c.before = &old
 		}
 		return same
@@ -274,10 +274,33 @@ func (w *serverWork) ended(server, id, jobID string, err error) {
 	case errors.As(err, &problem) && problem.Code == serverOutcomeUnknown:
 		list[i].State, list[i].Detail = changeUnknown, err.Error()
 	case list[i].before != nil:
-		// That this one was refused says nothing of the first one.
+		// That this one was refused says nothing of the earlier one.
 		list[i] = *list[i].before
 	default:
 		list[i].State, list[i].Detail = changeFailed, err.Error()
+	}
+}
+
+// settle drops the notes that asked names: the website is as they wanted it.
+// What was asked for before, if it was the other state, may still be done
+// there, so its note comes back.
+func (w *serverWork) settle(server string, asked func(ServerChange) bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, c := range w.notes[server] {
+		if !asked(c) {
+			continue
+		}
+		b := c.before
+		for b != nil && b.Kind == c.Kind {
+			b = b.before
+		}
+		if b == nil {
+			w.notes[server] = slices.Delete(w.notes[server], i, i+1)
+		} else {
+			w.notes[server][i] = *b
+		}
+		return // a website has one note
 	}
 }
 
@@ -298,7 +321,7 @@ func (w *serverWork) forgetAll(server string) {
 	w.forget(server, func(ServerChange) bool { return true })
 }
 
-// dismiss drops one note, unless its change is still waited for.
+// dismiss drops one note, unless that server's answer is still waited for.
 func (w *serverWork) dismiss(server, id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -306,7 +329,7 @@ func (w *serverWork) dismiss(server, id string) error {
 	switch {
 	case i < 0:
 		return huma.Error404NotFound(manageNoChange)
-	case w.notes[server][i].State == changeGoing:
+	case w.notes[server][i].State == changeGoing && w.notes[server][i].JobID == "":
 		return huma.Error409Conflict(manageChangeOn)
 	}
 	w.notes[server] = slices.Delete(w.notes[server], i, i+1)
@@ -357,7 +380,7 @@ func manageProblem(r *servers.Refusal, done string) error {
 	default:
 		detail = r.What + ". " + r.Why + " " + r.Next
 	}
-	if code == serverNotReached && (r.Kind == "timeout" || r.Kind == "unreachable" || r.Kind == "busy") {
+	if code == serverNotReached && (r.Later || r.Kind == "timeout" || r.Kind == "unreachable" || r.Kind == "busy") {
 		code = serverLater
 	}
 	out := &siteProblem{ErrorModel: huma.ErrorModel{Title: http.StatusText(status), Status: status, Detail: strings.TrimSpace(detail)}, Code: code}
@@ -439,7 +462,7 @@ func registerServersManage(a huma.API, o Options, client *servers.Client, cache 
 				return nil, manageProblem(refused, "")
 			}
 			// A change whose answer was lost was done, if this is what it asked.
-			work.forget(m.ID, func(c ServerChange) bool {
+			work.settle(m.ID, func(c ServerChange) bool {
 				return c.State == changeUnknown && c.WebsiteID == site.ID && (c.Kind == changeSuspend && site.State == "suspended" || c.Kind == changeResume && site.State == "active")
 			})
 			return &serverWebsiteOutput{Body: serverWebsite(site, "")}, nil
@@ -506,7 +529,9 @@ func registerServersManage(a huma.API, o Options, client *servers.Client, cache 
 			}
 			note := work.note(m.ID, ServerChange{Kind: kind, Domain: in.Body.Domain, WebsiteID: in.WebsiteID})
 			defer func() { work.ended(m.ID, note, "", err) }()
-			now, refused := client.ReadSite(ctx, m, in.WebsiteID)
+			// From here on a closed page must not cut the change off.
+			there := context.WithoutCancel(ctx)
+			now, refused := client.ReadSite(there, m, in.WebsiteID)
 			if refused != nil {
 				return nil, manageProblem(refused, "it"+done)
 			}
@@ -518,14 +543,13 @@ func registerServersManage(a huma.API, o Options, client *servers.Client, cache 
 			case now.State != "active" && now.State != "suspended":
 				return nil, huma.Error409Conflict(manageRepair)
 			case now.State == state:
-				// It is as asked, so there is nothing to note.
-				work.forget(m.ID, func(c ServerChange) bool { return c.ID == note })
+				// It is as asked, so there is nothing to note of this one.
+				work.settle(m.ID, func(c ServerChange) bool { return c.ID == note })
 				return nil, huma.Error409Conflict("That server already has this website as " + state + ", so nothing was sent. Reload the page.")
 			case now.Revision != in.Body.ExpectedRevision:
 				return nil, huma.Error409Conflict(manageStale)
 			}
-			// From here on a closed page must not cut the change off.
-			site, warning, refused := client.SetSiteState(context.WithoutCancel(ctx), m, in.WebsiteID, state, reason, now.Revision)
+			site, warning, refused := client.SetSiteState(there, m, in.WebsiteID, state, reason, now.Revision)
 			cache.forget(m.ID)
 			if refused != nil {
 				if refused.Unknown {
@@ -597,8 +621,8 @@ func registerServersManage(a huma.API, o Options, client *servers.Client, cache 
 // server: it drops a note.
 func registerDismissServerChange(a huma.API, o Options, work *serverWork) {
 	huma.Register(a, huma.Operation{OperationID: "dismiss-server-change", Method: http.MethodPost, Path: serversPath + "/{id}/changes/{change_id}/dismiss", DefaultStatus: http.StatusNoContent, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary:     "Dismiss a change to another server that failed or is not known",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). With Origin and the CSRF header, and an empty object. Forgets this panel's note of it. Asks no server, and changes nothing there. 409: that server has not answered yet, or still makes the website."},
+		Summary:     "Dismiss the note of a change to another server",
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). With Origin and the CSRF header, and an empty object. Forgets this panel's note of it. Asks no server, and changes nothing there. 409: that server has not answered yet."},
 		func(ctx context.Context, in *dismissServerChangeInput) (*struct{}, error) {
 			if err := serversAdmin(ctx, o); err != nil {
 				return nil, err

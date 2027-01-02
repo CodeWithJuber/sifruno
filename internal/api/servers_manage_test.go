@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"sifruno/internal/activitylog"
 	"sifruno/internal/hostaccounts"
@@ -557,6 +560,103 @@ func TestAChangeIsNotedUntilItIsDone(t *testing.T) {
 	p.read(p.do("POST", "/"+p.id+"/changes/"+note.ID+"/dismiss", map[string]any{}), 404, nil)
 }
 
+// A website that is being made keeps its job when it is asked for again and
+// refused. Its note can be dismissed: this panel does not follow the job.
+func TestAskingAgainKeepsTheJob(t *testing.T) {
+	p := newTwoPanels(t)
+	p.manage()
+	var job ServerJob
+	p.read(p.do("POST", "/"+p.id+"/websites", newWebsite), 200, &job)
+	p.read(p.do("POST", "/"+p.id+"/websites", newWebsite), 409, nil)
+	c := p.changes()
+	if len(c) != 1 || c[0].State != "going" || c[0].JobID != job.ID {
+		t.Fatalf("%+v", c)
+	}
+	p.otherRunner.Wait()
+	p.read(p.do("POST", "/"+p.id+"/changes/"+c[0].ID+"/dismiss", map[string]any{}), 204, nil)
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("after Dismiss: %+v", c)
+	}
+}
+
+// A suspend that may still be done there is not forgotten because the website
+// is active now, whether that is seen by a resume or by a look after one.
+func TestAnUnknownChangeOutlivesTheOtherState(t *testing.T) {
+	p := newTwoPanels(t)
+	p.manage()
+	now := p.now()
+	state := func(to string, status int) {
+		t.Helper()
+		p.read(p.do("POST", p.site1()+"/state", map[string]any{"state": to, "domain": "example.com", "expected_revision": now.Revision}), status, nil)
+	}
+	unknown := func(when, kind string) {
+		t.Helper()
+		if c := p.changes(); len(c) != 1 || c[0].State != "unknown" || c[0].Kind != kind {
+			t.Errorf("%s: %+v", when, c)
+		}
+	}
+	// The answer is lost before that panel began.
+	cut := func(r *http.Request) {
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/state") {
+			panic(http.ErrAbortHandler)
+		}
+	}
+	p.hold = cut
+	state("suspended", 503)
+	p.hold = nil
+	unknown("suspend", "suspend")
+	state("active", 409)
+	unknown("already active", "suspend")
+	p.now()
+	unknown("after a look", "suspend")
+
+	// Its own second try that is not needed leaves the older one too.
+	p.otherBroker.change(p.site.AccountID, func(a *hostaccounts.Account) { a.State = "suspended" })
+	p.hold = cut
+	state("active", 503)
+	p.hold = nil
+	unknown("resume", "resume")
+	p.otherBroker.change(p.site.AccountID, func(a *hostaccounts.Account) { a.State = "active" })
+	p.now()
+	unknown("the resume is seen to be done", "suspend")
+
+	// Done as asked: nothing is left.
+	state("suspended", 200)
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("done: %+v", c)
+	}
+}
+
+// A page that is closed during the look before a change cuts nothing off.
+func TestAClosedPageDoesNotStopAChange(t *testing.T) {
+	p := newTwoPanels(t)
+	p.manage()
+	now := p.now()
+	ctx, closePage := context.WithCancel(context.Background())
+	p.hold = func(r *http.Request) {
+		if r.Method == "GET" && strings.HasSuffix(r.URL.Path, p.site.AccountID) {
+			closePage()
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	body, _ := json.Marshal(map[string]any{"state": "suspended", "domain": "example.com", "expected_revision": now.Revision})
+	r := httptest.NewRequest("POST", serversPath+p.site1()+"/state", bytes.NewReader(body)).WithContext(ctx)
+	r.Host, r.RemoteAddr = "127.0.0.1:8080", "127.0.0.1:14000"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://127.0.0.1:8080")
+	r.Header.Set("X-CSRF-Token", p.csrf)
+	r.AddCookie(p.cookie)
+	w := httptest.NewRecorder()
+	p.handler.ServeHTTP(w, r)
+	p.hold = nil
+	if c := p.changes(); w.Code != 200 || len(c) != 0 {
+		t.Errorf("%d %s %+v", w.Code, w.Body.String(), c)
+	}
+	if after := p.now(); after.State != "suspended" {
+		t.Errorf("%+v", after)
+	}
+}
+
 // A read that may work soon is told from one that will not, such as with a
 // token that was revoked.
 func TestWhatMayWorkLater(t *testing.T) {
@@ -565,6 +665,10 @@ func TestWhatMayWorkLater(t *testing.T) {
 		if err := manageProblem(&servers.Refusal{ServerProblem: servers.ServerProblem{Kind: kind, What: "x"}}, ""); !errors.As(err, &problem) || problem.Code != code || problem.Status != 503 {
 			t.Errorf("%s: %v", kind, err)
 		}
+	}
+	var problem *siteProblem
+	if err := manageProblem(&servers.Refusal{Later: true, ServerProblem: servers.ServerProblem{Kind: "answer", What: "x"}}, ""); !errors.As(err, &problem) || problem.Code != serverLater {
+		t.Errorf("something in front of that panel: %v", err)
 	}
 	w := serversError(Options{}, servers.ErrTokenDropped)
 	if text := w.Error(); strings.Contains(text, "othing was changed") || !strings.Contains(text, "was removed before that") {

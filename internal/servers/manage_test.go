@@ -135,6 +135,10 @@ func TestAPanelsOwnFailureIsHeard(t *testing.T) {
 		if create.Kind != c.create || create.Unknown != (c.create == "unknown") || change.Kind != c.change || looked.Kind != c.looked || card.Kind != c.looked {
 			t.Errorf("%s: %+v %+v %+v %+v", name, create, change, looked, card)
 		}
+		// What is in front may soon let the panel answer again.
+		if looked.Later != (c.looked == "answer") || create.Later || change.Later {
+			t.Errorf("%s: later %v %v %v", name, looked.Later, create.Later, change.Later)
+		}
 		for what, why := range map[string]string{"create": create.Why, "change": change.Why, "read": looked.Why, "card": card.Why} {
 			if strings.Contains(why, "It said: “"+words+"”") != c.said || strings.Contains(why, "sfr_") || strings.Contains(why, "did not arrive") {
 				t.Errorf("%s, %s: %q", name, what, why)

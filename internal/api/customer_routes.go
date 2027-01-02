@@ -455,15 +455,20 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/customer-notice": adminOnly,
 
 	// What the customer asks its host for about the website, its own requests
-	// only. The handlers refuse an admin's own session, and let a reseller's
-	// customer and an admin viewing as a customer send nothing
-	// (customer_requests.go).
+	// only. The handlers refuse an admin's own session, and let an admin
+	// viewing as a customer send nothing (customer_requests.go).
 	"GET /api/v1/websites/sites/{account_id}/requests":          ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/request-send":     ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/request-withdraw": ownWebsite,
 	// Every customer's requests to the host, and the answers.
 	"GET /api/v1/customer-requests":                      adminOnly,
 	"POST /api/v1/customer-requests/{request_id}/answer": adminOnly,
+	// What a reseller's own customers asked it for, and its answers. The
+	// handlers admit the reseller's own login, to its customers' only, as the
+	// operator does for my-customers, and an admin viewing as the reseller to
+	// the list alone (reseller_requests.go).
+	"GET /api/v1/my-customer-requests":                      customerOpen,
+	"POST /api/v1/my-customer-requests/{request_id}/answer": customerOpen,
 
 	// The status page's settings (status_page.go). The page itself is for
 	// everyone and is not in this table: the gate answers it before it asks

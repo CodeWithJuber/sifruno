@@ -199,6 +199,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The same for a reseller's customers, whose host is the reseller.
+	resellerRequests, err := customerrequests.OpenResellers(filepath.Join(dir, "reseller-requests"))
+	if err != nil {
+		return err
+	}
 	// Which checks of the Security page's score an admin set aside, and why.
 	securityAdvice, err := securityadvice.Open(filepath.Join(dir, "security-advice"))
 	if err != nil {
@@ -838,6 +843,14 @@ func run() error {
 		},
 		Name: func(username string) string { c, _ := access.CustomerHost(username); return c.Name },
 		Log:  func(line string) { fmt.Fprintln(os.Stderr, line) }}
+	// An email to a reseller about what its customer asks it for.
+	resellerMail := &customerrequests.Resellers{Store: resellerRequests, Mailer: mailer, Panel: access.PublicAddress,
+		Reseller: func(host customerrequests.Customer) (customerrequests.Reader, bool) {
+			c, found := access.ResellerLogin(host.Username)
+			return customerrequests.Reader{Name: c.Name, Address: c.Email, SignsIn: c.SignsIn}, found && c.Since.Equal(host.Since)
+		},
+		On:   func() bool { _, saved, err := mailer.Account(); return err == nil && saved },
+		Name: requestMail.Name, Log: requestMail.Log}
 	// CPU and memory use of each account, read from its cgroup by the panel
 	// itself. Its history is not worth stopping the panel for.
 	var resourceUse *siteuse.Monitor
@@ -898,7 +911,7 @@ func run() error {
 		}
 	}
 	restartPanel, restartAsked := panelRestart(os.Getenv("INVOCATION_ID") != "" && *accountsSocket != "")
-	server.Handler = api.New(api.Options{RestartPanel: restartPanel, Started: time.Now(), ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, GitPreviews: gitPreviews, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, Requests: requests, StatusPage: statusPage, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Webhooks: eventHooks, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, CronMail: cronMail, ResetMail: resetMail, Assistants: assistants, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{RestartPanel: restartPanel, Started: time.Now(), ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, GitPreviews: gitPreviews, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, Requests: requests, ResellerRequests: resellerRequests, StatusPage: statusPage, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Webhooks: eventHooks, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, CronMail: cronMail, ResetMail: resetMail, Assistants: assistants, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -1031,6 +1044,9 @@ func run() error {
 	requestMailDone := make(chan struct{})
 	go func() { defer close(requestMailDone); requestMail.Run(ctx) }()
 	defer func() { stop(); <-requestMailDone }()
+	resellerMailDone := make(chan struct{})
+	go func() { defer close(resellerMailDone); resellerMail.Run(ctx) }()
+	defer func() { stop(); <-resellerMailDone }()
 	if malwareWeekly != nil {
 		weeklyDone := make(chan struct{})
 		go func() { defer close(weeklyDone); malwareWeekly.Run(ctx) }()

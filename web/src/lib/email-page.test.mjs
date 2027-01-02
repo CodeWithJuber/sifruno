@@ -155,7 +155,7 @@ test("the panel's own email is alerts, setup links, disk space, cron jobs, malwa
   assert.ok(goFiles.length > 100, "the Go files were read");
   for (const file of goFiles) if (!file.startsWith("internal/outmail/")) assert.ok(!repo(file).includes('"net/smtp"'), file);
   const senders = goFiles.filter((f) => !f.endsWith("_test.go") && !f.startsWith("internal/outmail/") && repo(f).includes("outmail.Message{"));
-  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go", "internal/cronmail/sender.go", "internal/customerrequests/mail.go", "internal/malwareweekly/weekly.go", "internal/resetmail/sender.go", "internal/spacemail/sender.go"]);
+  assert.deepEqual(senders.sort(), ["internal/alerts/email.go", "internal/api/outgoing_email.go", "internal/cronmail/sender.go", "internal/customerrequests/mail.go", "internal/customerrequests/resellers.go", "internal/malwareweekly/weekly.go", "internal/resetmail/sender.go", "internal/spacemail/sender.go"]);
 });
 
 test("what each kind of move leaves out, and what a cPanel zone does with MX", () => {

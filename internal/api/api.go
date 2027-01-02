@@ -155,6 +155,9 @@ type Options struct {
 	// Requests keeps what customers ask their host for and the answers
 	// (customer_requests.go). Nil answers 503 on its routes.
 	Requests *customerrequests.Store
+	// ResellerRequests keeps what the customers of resellers ask their
+	// reseller for (reseller_requests.go). Nil answers 503 to them.
+	ResellerRequests *customerrequests.Store
 	// StatusPage is the page that tells anyone whether the services work,
 	// once an admin turned it on (status_page.go). Nil: there is none, and
 	// the routes that set it answer 503.
@@ -281,6 +284,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerBrand(api, o)
 	registerCustomerNotice(api, o)
 	registerCustomerRequests(api, o)
+	registerMyRequests(api, o)
 	registerStatusPage(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
@@ -846,15 +850,21 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		if isCustomerRequestsPath(r.URL.Path) {
-			// An admin's own session; the customer table refuses a
-			// restricted one on both (adminOnly). The answer also needs Origin
-			// and CSRF and only its own keys, rechecked after the body is
-			// read. What a customer sends is under /api/v1/websites, above.
+			// An admin's own session: the customer table refuses a
+			// restricted one on both (adminOnly). The reseller's two are open
+			// to it, and the handlers admit a reseller's own login only. The
+			// answer also needs Origin and CSRF and only its own keys,
+			// rechecked after the body is read. What a customer sends is under
+			// /api/v1/websites, above.
 			if r, ok = admit(w, r, mutation); !ok {
 				return
 			}
 			if mutation {
-				if !prepareStrictJSONWithin(w, r, customerRequestAnswerFields, maxRequestBody) {
+				fields := customerRequestAnswerFields
+				if strings.HasPrefix(r.URL.Path, myRequestsPath) {
+					fields = myRequestAnswerFields
+				}
+				if !prepareStrictJSONWithin(w, r, fields, maxRequestBody) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

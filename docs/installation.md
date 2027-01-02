@@ -690,12 +690,21 @@ On a website's **Overview** a customer finds **Ask your host**: more disk space,
 
 **Answer** marks a request **done** or **declined**, with a note of up to 500 letters if you like. The customer reads it where it asked; if its login was removed or no longer has the website, the page says that nobody reads the answer. An answer changes nothing on the website, so make the change first. An answer is final: a second admin who answers the same request is told that it was answered.
 
-- **Who can ask:** a customer and the people it added, and a reseller for the websites it has. They see their own requests only, also when another customer has the same website. **A reseller's customer cannot ask here:** its host is the reseller, whose contact details it has, and you are not told of it. An admin who views the panel as a customer sees its requests and sends none. An API token can do none of this.
+- **Who can ask:** a customer and the people it added, and a reseller for the websites it has. They see their own requests only, also when another customer has the same website. A reseller's customer asks its reseller instead (see below), and you are not told of it. An admin who views the panel as a customer sees its requests and sends none. An API token can do none of this.
 - **At most** 3 open requests for one website and 10 sent in 24 hours by one customer with its people. The customer can withdraw an open one; its text is then deleted. When all customers together have 1,000 open requests, the next one is refused and says so.
 - **What is kept:** an open request until it is answered or withdrawn, an answered one for 90 days and at most 500 of them. Deleting a website deletes its requests. They are in `/var/lib/sifpanel/state/customer-requests`, readable only by the panel, and in the copies of the panel's state.
 - **Email:** while alerts by email are on, the alert addresses get one email for a new request, at most one an hour; the next one says how many wait. When your mail server refuses all of them, the panel tries again an hour later; one address that got it is enough. It names the customer, the website and the kind, never what the customer wrote.
 - **Email to the customer:** when you answer, **Email … that there is an answer** is ticked if an account for outgoing email is saved (**Settings**, **Alerts**) and the customer's login has an email address. The email says what was asked for, for which website, and whether it is done or declined; your note stays in the panel, behind the sign-in. **Requests** shows under each answer whether the email went out. When your mail server cannot take it for now, the panel tries again for a day; an address it refuses for good is not tried again.
 - **Activity** records who sent, withdrew or answered a request and for which website, never the text or the note.
+
+**A reseller's customers** ask the same way, and the reseller reads and answers them on **Requests** in its own menu. Its customers are not told that their host is a reseller. Mailboxes the reseller changes itself, as far as the website's plan goes. For more than the plan has, more disk space or another PHP version the page leads it to **Ask your host** on the same website, where it asks you.
+
+- Only the reseller's own login has the page, not the people it added. An admin who views the panel as the reseller reads it and answers nothing.
+- One reseller's customers can have 100 open requests together, and the last 100 answered ones are kept, for 90 days. When a reseller's login is removed, the requests to it go too. All resellers' customers together can have 1,000 open requests.
+- While a reseller's sign-in is turned off, its customers can send nothing and are pointed to the contact details; they still read what they asked before.
+- The customer reads the reseller's name there once the reseller has a brand, and **Your host** before that.
+- While an account for outgoing email is saved (**Settings**, **Alerts**) and the reseller's login has an email address, the reseller gets an email for a new request, at most one an hour. The panel never emails a reseller's customers about an answer.
+- They are in `/var/lib/sifpanel/state/reseller-requests`, apart from your own.
 
 ### How a website's cron jobs went
 
@@ -1257,7 +1266,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | What | How it comes back |
 |---|---|
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space and about failed cron jobs, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the programs that are told what happened with their addresses and secrets, the other servers of the Servers page with their tokens (both kinds), the activity log, hosting plans | From the copy, in step 4 |
-| What customers asked you for, with your answers | From the copy, in step 4, for the admins. A website made again has a new ID, so its old requests no longer open it, and its customer no longer sees them |
+| What customers asked you or their reseller for, with the answers | From the copy, in step 4, for the admins and resellers. A website made again has a new ID, so its old requests no longer open it, and its customer no longer sees them |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys, previews of pull requests and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves or had previews: turn that on again on each website's Files page. An account whose name begins with `pv` and whose address ends in `sslip.io` was a preview; leave it out. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
@@ -1290,7 +1299,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact brand customer-notice customer-requests status-page security-advice php-limits terminals mcp alerts webhooks outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice customer-requests reseller-requests status-page security-advice php-limits terminals mcp alerts webhooks outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

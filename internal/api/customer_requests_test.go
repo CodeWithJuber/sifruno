@@ -31,6 +31,9 @@ func newRequestRig(t *testing.T) requestRig {
 	if r.requests, err = customerrequests.Open(filepath.Join(realTempDir(t), "customer-requests")); err != nil {
 		t.Fatal(err)
 	}
+	if r.options.ResellerRequests, err = customerrequests.OpenResellers(filepath.Join(realTempDir(t), "reseller-requests")); err != nil {
+		t.Fatal(err)
+	}
 	r.options.Requests = r.requests
 	r.handler = New(r.options)
 	r.read, r.send, r.out = sitePath(r.site, "requests"), sitePath(r.site, "request-send"), sitePath(r.site, "request-withdraw")
@@ -138,7 +141,7 @@ func TestACustomerAsksAndTheAdminAnswers(t *testing.T) {
 }
 
 // Everyone here may open the same website; each customer learns of its own
-// requests only, and a reseller's customer cannot ask at all.
+// requests only, and the admin of none that is for a reseller.
 func TestNobodyLearnsOfAnotherCustomersRequests(t *testing.T) {
 	r := newRequestRig(t)
 	mine := requestsIn[WebsiteRequests](t, r.must(t, r.cafe, "POST", r.send, requestBody("php", "from the cafe"))).Items[0]
@@ -154,19 +157,17 @@ func TestNobodyLearnsOfAnotherCustomersRequests(t *testing.T) {
 	refused(t, "withdraw another customer's", r.ask(r.cafe, "POST", r.out, map[string]any{"request_id": theirs.ID}), 404, requestGone)
 	refused(t, "withdraw none", r.ask(r.cafe, "POST", r.out, map[string]any{"request_id": strings.Repeat("d", 32)}), 404, requestGone)
 
-	// The reseller's customer: no form, no request, and no word of a reseller
-	// or of the admin.
-	if got := r.mine(t, r.bakery); got.CanAsk || len(got.Items) != 0 {
-		t.Fatalf("the reseller's customer: %+v", got)
+	// The reseller's customer asks the reseller: the admin reads nothing of
+	// it, and the customer no word of a reseller or of the admin.
+	raw := r.must(t, r.bakery, "POST", r.send, requestBody("disk", "from the bakery"))
+	own := requestsIn[WebsiteRequests](t, raw)
+	if !own.CanAsk || len(own.Items) != 1 || own.Items[0].Text != "from the bakery" {
+		t.Fatalf("the reseller's customer: %+v", own)
 	}
-	for what, w := range map[string]*httptest.ResponseRecorder{
-		"send":     r.ask(r.bakery, "POST", r.send, requestBody("disk", "")),
-		"withdraw": r.ask(r.bakery, "POST", r.out, map[string]any{"request_id": theirs.ID}),
-	} {
-		refused(t, "the reseller's customer: "+what, w, 403, requestsOtherHost)
-		if said := strings.ToLower(w.Body.String()); strings.Contains(said, "reseller") || strings.Contains(said, "agency") || strings.Contains(said, "admin") {
-			t.Errorf("%s tells of the host behind: %s", what, said)
-		}
+	w := r.ask(r.bakery, "POST", r.out, map[string]any{"request_id": theirs.ID})
+	refused(t, "the reseller's customer withdraws the reseller's", w, 404, requestGone)
+	if said := strings.ToLower(raw + w.Body.String()); strings.Contains(said, "reseller") || strings.Contains(said, "agency") || strings.Contains(said, "admin") {
+		t.Errorf("the customer is told of the host behind: %s", said)
 	}
 
 	// Another website is the one answer for what is not the customer's.
@@ -225,6 +226,8 @@ func TestNoTokenReachesRequests(t *testing.T) {
 		{"POST", r.out, map[string]any{"request_id": sent.ID}},
 		{"GET", customerRequestsPath, nil},
 		{"POST", customerRequestsPath + "/" + sent.ID + "/answer", answerBody("done", "", 1)},
+		{"GET", myRequestsPath, nil},
+		{"POST", myRequestsPath + "/" + sent.ID + "/answer", answerBody("done", "", 1)},
 	} {
 		// The gate itself refuses, before a handler is asked.
 		if w := clientRequest(r.handler, false, c.method, c.path, token, c.body); w.Code != 403 || problem(w) == "" {

@@ -523,6 +523,30 @@ export async function listFolder(accountId: string, path: string, options: { sig
   return folder;
 }
 
+// How long listFolderAgain waits before each further look.
+export const lookAgainWaits: readonly number[] = [2000, 4000, 8000];
+
+// listFolder for a place that has no "Try again" of its own: a website that is
+// busy, or a server that did not answer, is asked again a few times. Any other
+// refusal, and the last failure, are the caller's.
+export async function listFolderAgain(accountId: string, path: string, options: { signal?: AbortSignal; waits?: readonly number[] } = {}): Promise<Folder> {
+  const waits = options.waits ?? lookAgainWaits;
+  for (let tries = 0; ; tries++) {
+    try {
+      return await listFolder(accountId, path, { signal: options.signal });
+    } catch (failure) {
+      const passes = failure instanceof FilesApiError && (failure.status === 0 || failure.status === 409 || failure.status >= 500);
+      if (!passes || tries >= waits.length || options.signal?.aborted) throw failure;
+    }
+    await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(timer); options.signal?.removeEventListener("abort", done); resolve(); };
+      const timer = setTimeout(done, waits[tries]);
+      options.signal?.addEventListener("abort", done, { once: true });
+    });
+    options.signal?.throwIfAborted();
+  }
+}
+
 export async function readText(accountId: string, path: string, options: { signal?: AbortSignal } = {}): Promise<FileText> {
   checkRequest("read", accountId, [path]);
   const url = `${base(accountId)}/content${query(path)}`;

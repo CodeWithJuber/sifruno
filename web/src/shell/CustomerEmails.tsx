@@ -8,15 +8,16 @@ import { ProblemAlert } from "@/components/problem-alert";
 import { SettingRow } from "@/components/setting-row";
 import { Button } from "@/components/ui/button";
 import { when } from "@/lib/alerts-api";
-import { cronEmailEntries, customerEntries, customersNow, customersState, getCronEmails, getCustomerEmails, OutmailError, saveCronEmails, saveCustomerEmails, whatFailed } from "@/lib/outmail-api";
-import type { CronEmails as CronState, CustomerEmails as DiskState, DeliveryEntry } from "@/lib/outmail-api";
+import { cronEmailEntries, customerEntries, customersNow, customersState, getCronEmails, getCustomerEmails, getPasswordEmails, OutmailError, passwordEmailEntries, saveCronEmails, saveCustomerEmails, savePasswordEmails, whatFailed } from "@/lib/outmail-api";
+import type { CronEmails as CronState, CustomerEmails as DiskState, DeliveryEntry, PasswordEmails as PasswordState } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useChange, useRead } from "@/websites/state";
 
 // Settings, Alerts: whether customers are emailed when a website of theirs
-// runs out of disk space, and when one of its cron jobs fails. Each has its
-// own switch, which is this one with its words. Before the first is turned on
+// runs out of disk space, when one of its cron jobs fails, and when it asks
+// for a link to choose a new password. Each has its own switch, which is
+// this one with its words. Before the first is turned on
 // it says how many websites it writes about at once.
 
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
@@ -69,12 +70,23 @@ const cron: Kind<CronState> = {
   entries: (data) => cronEmailEntries(data.sent, when),
 };
 
+const password: Kind<PasswordState> = {
+  title: "Links for a forgotten password", id: "password-emails", about: "links for a forgotten password",
+  load: getPasswordEmails, save: savePasswordEmails, failure: whatFailed.password,
+  explain: () => "The sign-in page then has “Forgot your password?”. A customer with an email address gets a link that works once, for an hour. The new password is saved only with a code from the customer's authenticator app, so the email alone lets nobody in.",
+  now: (data, on) => !data.address_set ? "The panel has no public address yet, so it cannot make links. Set one up first: the installation guide says how."
+    : on ? "" : "Left out are admins, people a customer added and a reseller's customers. Whoever lost the phone too needs a new setup link from you.",
+  offSaid: "Turned off. The sign-in page sends no links.",
+  entries: (data) => passwordEmailEntries(data.sent, when),
+};
+
 interface Props { accountSet?: boolean; open: boolean; onOpen: (open: boolean) => void }
 
 // accountSet: whether the account to send through is saved, as the row above
 // knows it; undefined while that is not read.
 export function CustomerEmails(props: Props) { return <EmailSwitch kind={disk} {...props} />; }
 export function CronEmails(props: Props) { return <EmailSwitch kind={cron} {...props} />; }
+export function PasswordEmails(props: Props) { return <EmailSwitch kind={password} {...props} />; }
 
 function EmailSwitch<State extends { enabled: boolean; account_set: boolean; revision: number }>({ kind, accountSet, open, onOpen }: Props & { kind: Kind<State> }) {
   const { viewer } = useShell();

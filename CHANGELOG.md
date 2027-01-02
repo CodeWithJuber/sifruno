@@ -2,8 +2,26 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A customer who forgot the password can choose a new one.** The sign-in page
+  has "Forgot your password?", which emails a link to the address you keep for
+  that customer. The link works once, for an hour, and the new password is saved
+  only with a code from the customer's own authenticator app, so the email alone
+  lets nobody in. It is off until you turn on **Links for a forgotten password**
+  in Settings, Alerts. See
+  [When a customer forgot the password](docs/installation.md#when-a-customer-forgot-the-password).
+
 ### Fixed
 
+- **A restart of the panel no longer delays an alert.** An alert that was on its
+  way by email or to the webhook when the panel stopped was noted as the mail
+  server's or the receiver's fault, and the email waited at least 5 minutes. The
+  panel now sends it at its next start.
+- **A setup link opens when somebody is signed in to the same browser.** The
+  page took the secret out of the address, and then said that it needs the whole
+  link once the panel had found out who is signed in. The one-click sign-in link
+  from a billing system had the same fault.
 - **A server that stopped in the middle of the weekly clean-up or restore test
   goes on making backups.** The run that was cut off left its lock on an SFTP
   backup storage. Until the next weekly clean-up no backup was made then, and a

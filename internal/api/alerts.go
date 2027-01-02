@@ -50,7 +50,7 @@ type alertsOutput struct{ Body Alerts }
 // The alerts, alerts by email, emails to customers and outgoing email share
 // one gate (api.go).
 func isAlertsPath(p string) bool {
-	return p == alertsPath || p == alertsTestPath || p == alertLimitsPath || p == alertEmailPath || p == spaceMailPath || p == cronMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
+	return p == alertsPath || p == alertsTestPath || p == alertLimitsPath || p == alertEmailPath || p == spaceMailPath || p == cronMailPath || p == resetMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
 }
 
 // alertsPostFields are the keys each of their POSTs takes; the webhook test
@@ -67,6 +67,8 @@ func alertsPostFields(p string) []wizardField {
 		return spaceMailFields
 	case cronMailPath:
 		return cronMailFields
+	case resetMailPath:
+		return resetMailFields
 	case outgoingEmailPath:
 		return outgoingEmailFields
 	case outgoingEmailTestPath:

@@ -411,6 +411,9 @@ func (e *Evaluator) tellEmail(ctx context.Context, current []Finding) {
 	})
 	for len(due) > 0 && ctx.Err() == nil {
 		result := e.mailer.Send(ctx, emailMessage(e.server, due[0].reader.Address, due[0].added, due[0].resolved))
+		if ctx.Err() != nil && !result.Delivered && result.Kind != outmail.KindUnknown {
+			return // the panel stops, which says nothing of the server: the next start sends it
+		}
 		if !result.Delivered {
 			e.log("alerts: email: " + result.Reason)
 		}

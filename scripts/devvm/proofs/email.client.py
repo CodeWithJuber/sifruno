@@ -54,7 +54,7 @@ p = sub.add_parser("read", help="sign in over IMAP and list the subjects")
 p.add_argument("user")
 p.add_argument("password_file")
 p.add_argument("--headers", action="store_true")
-p = sub.add_parser("link", help="sign in over IMAP and print the setup link in the newest message with the subject")
+p = sub.add_parser("link", help="sign in over IMAP and print the setup link, or the one for a new password, in the newest message with the subject")
 p.add_argument("user")
 p.add_argument("password_file")
 p.add_argument("--subject", default="Set up your website panel login")
@@ -154,7 +154,7 @@ def read():
 
 
 def link():
-    """The setup link in the newest message with the subject."""
+    """The setup link, or the one for a new password, in the newest message with the subject."""
     box = imaplib.IMAP4_SSL(args.host, 993, ssl_context=tls, timeout=120)
     box.login(args.user, secret(args.password_file))
     found = "no link"
@@ -163,7 +163,7 @@ def link():
         numbers = box.search(None, "SUBJECT", f'"{args.subject}"')[1][0].split() if ok == "OK" else []
         for number in numbers:
             raw = email.message_from_bytes(box.fetch(number, "(BODY.PEEK[])")[1][0][1])
-            here = re.search(r"https://\S+/setup#\S+", raw.get_payload(decode=True).decode())
+            here = re.search(r"https://\S+/(?:setup|new-password)#\S+", raw.get_payload(decode=True).decode())
             found = here.group(0) if here else found
     box.logout()
     return found

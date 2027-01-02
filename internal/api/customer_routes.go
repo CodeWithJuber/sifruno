@@ -99,6 +99,14 @@ var customerRoutes = map[string]customerAccess{
 	// setup link is.
 	"POST /api/v1/session/sign-in-link/finish": customerOpen,
 
+	// A new password for a customer who forgot the old one
+	// (internal/operator/password_reset.go): the emailed link and a code from
+	// the login's own app are the proof, and nobody is signed in yet.
+	"GET /api/v1/session/password-reset":          customerOpen,
+	"POST /api/v1/session/password-reset/request": customerOpen,
+	"POST /api/v1/session/password-reset/open":    customerOpen,
+	"POST /api/v1/session/password-reset/finish":  customerOpen,
+
 	// An admin viewing as a customer must be able to go back.
 	"POST /api/v1/session/view-as/end": customerOpen,
 	// The signed-in person's own password and authenticator app. The
@@ -500,6 +508,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/alerts/customers":      adminOnly,
 	"GET /api/v1/alerts/customers/cron":  adminOnly,
 	"POST /api/v1/alerts/customers/cron": adminOnly,
+	// Links for a forgotten password: the answer names customers and their
+	// addresses.
+	"GET /api/v1/alerts/customers/password":  adminOnly,
+	"POST /api/v1/alerts/customers/password": adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.

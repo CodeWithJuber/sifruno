@@ -15,7 +15,7 @@ import { when } from "@/lib/alerts-api";
 import { accountProblems, accountState, deliveryEntries, emailLine, getAccount, getAlertEmail, maxRecipients, OutmailError, passwordNeeded, readAccountRoute, recipientList, recipientsState, recipientsProblem, removeAccount, saveAccount, saveAlertEmail, securityChoices, sendTest, testHeadline, valuesOf, whatFailed, withSecurity } from "@/lib/outmail-api";
 import type { Account, AccountField, AccountValues, AlertEmail, Security, TestResult } from "@/lib/outmail-api";
 import { useShell } from "@/shell/context";
-import { CronEmails, CustomerEmails } from "@/shell/CustomerEmails";
+import { CronEmails, CustomerEmails, PasswordEmails } from "@/shell/CustomerEmails";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
 import { useChange, useRead } from "@/websites/state";
 
@@ -38,7 +38,7 @@ type Form = "save" | "remove" | "test" | "recipients";
 
 const spinner = <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />;
 
-export type EmailForm = "account" | "test" | "recipients" | "customers" | "cron";
+export type EmailForm = "account" | "test" | "recipients" | "customers" | "cron" | "password";
 
 // onSaved tells Alerts to read again: its own lines say whether email is on.
 // open says which form of the section is open; onOpen opens one or closes
@@ -276,5 +276,6 @@ export function EmailAlerts({ onSaved, open, onOpen }: { onSaved: () => void; op
     </SettingRow>}
     <CustomerEmails accountSet={saved?.set} open={open === "customers"} onOpen={(on) => onOpen(on ? "customers" : undefined)} />
     <CronEmails accountSet={saved?.set} open={open === "cron"} onOpen={(on) => onOpen(on ? "cron" : undefined)} />
+    <PasswordEmails accountSet={saved?.set} open={open === "password"} onOpen={(on) => onOpen(on ? "password" : undefined)} />
   </div>;
 }

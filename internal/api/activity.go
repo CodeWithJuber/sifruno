@@ -310,6 +310,7 @@ var activityVariants = map[string][]string{
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"save-cron-emails":     {"on", "off"},
+	"save-password-links":  {"on", "off"},
 	"send-ai-help":         {"not-answered"},
 	"save-status-page":     {"on", "off"},
 	"write-status-message": {"problem", "maintenance"},
@@ -401,13 +402,14 @@ func (*discardWriter) Write(b []byte) (int, error) { return len(b), nil }
 func (*discardWriter) WriteHeader(int)             {}
 
 // sessionActs reports whether a session route's change is made by the
-// session it carries. Signing in, a passkey sign-in and a customer's setup
-// from its link make a session; whatever cookie they carry is not who acts.
+// session it carries. Signing in, a passkey sign-in, a customer's setup from
+// its link and a new password from an emailed one make a session; whatever cookie they carry is not who acts.
 // Those go to the record of sign-ins, once the operator says who signed in.
 func sessionActs(p string) bool {
 	switch p {
 	case "/api/v1/session/login", "/api/v1/session/passkey-login/begin", "/api/v1/session/passkey-login/finish",
-		"/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish", "/api/v1/session/sign-in-link/finish":
+		"/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish", "/api/v1/session/sign-in-link/finish",
+		"/api/v1/session/password-reset/request", "/api/v1/session/password-reset/open", "/api/v1/session/password-reset/finish":
 		return false
 	}
 	return true

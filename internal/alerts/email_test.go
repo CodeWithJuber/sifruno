@@ -350,6 +350,66 @@ func TestEmailSavedWhileSending(t *testing.T) {
 	r.want("the new list", time.Minute, "b c")
 }
 
+// stoppedWhileSending ends the run while the first message is on its way.
+type stoppedWhileSending struct {
+	*mail
+	stop func()
+}
+
+func (m *stoppedWhileSending) Send(ctx context.Context, msg outmail.Message) outmail.Result {
+	m.stop()
+	return m.mail.Send(ctx, msg)
+}
+
+type stoppedHook struct{ stop func() }
+
+func (h *stoppedHook) Send(context.Context, string, Message) Result {
+	h.stop()
+	return Result{Reason: "Not delivered: the connection to the receiver failed."}
+}
+
+// A panel that is restarted in the middle of a message does not take that for
+// a fault of the mail server or the webhook, nor wait after it.
+func TestAStoppedPanelTellsItAtTheNextStart(t *testing.T) {
+	r := newEmailRun(t, "a", "b")
+	broken := outmail.Result{Kind: outmail.KindConversation, Account: true, Reason: "Not sent: the conversation broke off."}
+	r.mail.all = &broken
+	ctx, stop := context.WithCancel(t.Context())
+	r.mailer = &stoppedWhileSending{r.mail, stop}
+	r.check.keys = []string{"disk:a"}
+	r.RunOnce(ctx)
+	if got := r.mail.to(); got != "a" {
+		t.Fatalf("written to %q", got)
+	}
+	if got := r.record().Readers; got[0].Last != nil || got[0].Failures != 0 || len(r.logs) != 0 {
+		t.Fatalf("%+v %q", got, r.logs)
+	}
+	r.mail.all, r.mailer = nil, r.mail
+	r.want("the next start", time.Minute, "a b")
+
+	// What may have arrived is kept, also then.
+	r.check.keys = []string{"disk:a", "disk:b"}
+	r.mail.all = &unanswered
+	ctx, stop = context.WithCancel(t.Context())
+	r.mailer = &stoppedWhileSending{r.mail, stop}
+	r.RunOnce(ctx)
+	if got := r.record().Readers; got[0].Last == nil || !got[0].Last.Unknown {
+		t.Fatalf("%+v", got[0].Last)
+	}
+
+	w := newEmailRun(t)
+	if _, err := w.store.update(func(r *Record) error { r.Enabled, r.Webhook = true, "https://hook.example.test/x"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop = context.WithCancel(t.Context())
+	w.send = &stoppedHook{stop}
+	w.check.keys = []string{"disk:a"}
+	w.RunOnce(ctx)
+	if got, err := w.store.Read(); err != nil || got.LastDelivery != nil || len(got.Reported) != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 // The file the first version of this kept: one state for all addresses.
 func TestEmailReadsTheFirstVersionsFile(t *testing.T) {
 	r := newEmailRun(t)

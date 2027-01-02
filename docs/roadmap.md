@@ -37,6 +37,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | How each cron job's last run went, on its page and on the website's Overview. The customer's Home and the list of websites do not name it | Done: [run](proofs/release-0.9.10-vm/site-tools.txt), at the Panel helper; the two pages with stand-in answers |
 | Run now: a saved cron job started once from its page | Done: [run](proofs/after-0.9.10-vm/site-tools-run-now.txt), and [its page](proofs/release-0.9.11-vm/trash-and-run-now.txt) |
 | An email to the customer when a cron job of its website fails, off until an admin turns it on | Done: [run](proofs/release-0.9.10-vm/outgoing-email.txt) |
+| A customer who forgot the password gets a link by email and chooses a new one with a code from its authenticator app. Off until an admin turns it on | Done: [run](proofs/forgotten-password-vm/outgoing-email.txt) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
@@ -84,7 +85,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A page for one customer with its websites, people, last sign-in and recent activity, and Activity for one customer, from the making of its login, and of its websites with New website, on | Done: [run](proofs/release-0.9.10-vm/customer-login.txt) |
 | Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
-| Your own limits for alerts: from which percent a disk, a website's disk space or its traffic needs attention | Built, not yet run on the dev VM |
+| Your own limits for alerts: from which percent a disk, a website's disk space or its traffic needs attention | Done, with a website's disk space: [run](proofs/forgotten-password-vm/outgoing-email.txt) |
 | A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
 | A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Several websites at once in the Websites list: suspend, resume, another plan or PHP version; its order, and the list as a file | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

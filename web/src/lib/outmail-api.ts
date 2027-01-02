@@ -32,12 +32,19 @@ export interface CustomerEmails { enabled: boolean; account_set: boolean; percen
 export interface CronEmail extends TestResult { domain: string; address: string; jobs: number; again: boolean }
 export interface CronEmails { enabled: boolean; account_set: boolean; sent: CronEmail[]; unrecorded: { account_id: string; domain: string }[]; revision: number }
 
+// Links for a customer who forgot the password. sent: the last emails, the
+// newest first; changed is one that tells of a password that was changed.
+// address_set: whether the panel has an address of its own to put in a link.
+export interface PasswordEmail extends TestResult { username: string; address: string; changed: boolean; again: boolean }
+export interface PasswordEmails { enabled: boolean; account_set: boolean; address_set: boolean; sent: PasswordEmail[]; revision: number }
+
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
 export const setupLinkEmailURL = "/api/v1/outgoing-email/setup-link";
 export const alertEmailURL = "/api/v1/alerts/email";
 export const customerEmailsURL = "/api/v1/alerts/customers";
 export const cronEmailsURL = "/api/v1/alerts/customers/cron";
+export const passwordEmailsURL = "/api/v1/alerts/customers/password";
 export const readAccountRoute = "GET /api/v1/outgoing-email";
 
 export const maxRecipients = 5;
@@ -152,13 +159,18 @@ export function cronEmailEntries(list: readonly CronEmail[], when: (at: string) 
   return emailEntries(list, when, (e) => `${e.domain}, ${e.jobs === 1 ? "1 failed cron job" : `${e.jobs} failed cron jobs`}`, "The panel tries this address again the next time a cron job of the website begins to fail, or after you save the email account again.");
 }
 
-function emailEntries<E extends TestResult & { address: string; again: boolean }>(list: readonly E[], when: (at: string) => string, about: (e: E) => string, later = "The panel does not try this address again until you save the email account again."): { failed: DeliveryEntry[]; sent: string[] } {
+export function passwordEmailEntries(list: readonly PasswordEmail[], when: (at: string) => string): { failed: DeliveryEntry[]; sent: string[] } {
+  return emailEntries(list, when, (e) => `${e.username}, ${e.changed ? "told that the password was changed" : "a link for a new password"}`,
+    "The panel does not send it again. Check the customer's email address on its page, or make it a new setup link there.", "The panel tries again by itself for a few minutes.");
+}
+
+function emailEntries<E extends TestResult & { address: string; again: boolean }>(list: readonly E[], when: (at: string) => string, about: (e: E) => string, later = "The panel does not try this address again until you save the email account again.", again = "The panel tries again by itself, less often each time, up to once an hour."): { failed: DeliveryEntry[]; sent: string[] } {
   const failed: DeliveryEntry[] = [], sent: string[] = [];
   for (const e of list) {
     const what = `${about(e)}: to ${e.address}, ${when(e.at)}`;
     if (e.delivered) sent.push(`${what}.`);
     else failed.push({ delivered: false, headline: `${what}: ${e.unknown ? "it is not known whether it arrived" : "not sent"}.`, reason: e.reason, technical: e.technical,
-      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : later });
+      next: e.again ? again : e.unknown ? "The panel does not send it again." : later });
   }
   return { failed, sent };
 }
@@ -300,6 +312,23 @@ export function parseCronEmails(v: unknown): CronEmails | undefined {
   return { enabled: v.enabled, account_set: v.account_set, sent, unrecorded, revision: v.revision as number };
 }
 
+function parsePasswordEmail(v: unknown): PasswordEmail | undefined {
+  if (!object(v)) return undefined;
+  const { username, address, changed, again, ...rest } = v;
+  const result = parseTest(rest);
+  if (!result || !text(username, 32) || !username || !text(address, 254) || typeof changed !== "boolean" || typeof again !== "boolean") return undefined;
+  return { username, address, changed, again, ...result };
+}
+
+export function parsePasswordEmails(v: unknown): PasswordEmails | undefined {
+  if (!object(v) || !keysWithin(v, ["enabled", "account_set", "address_set", "sent", "revision"])) return undefined;
+  if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || typeof v.address_set !== "boolean" || !count(v.revision)) return undefined;
+  if (!Array.isArray(v.sent) || v.sent.length > 200) return undefined;
+  const sent = v.sent.map(parsePasswordEmail);
+  if (!sent.every((e) => e !== undefined)) return undefined;
+  return { enabled: v.enabled, account_set: v.account_set, address_set: v.address_set, sent, revision: v.revision as number };
+}
+
 export function parseCustomerEmails(v: unknown): CustomerEmails | undefined {
   if (!object(v) || !keysWithin(v, ["enabled", "account_set", "percent", "checked", "websites", "reachable", "sent", "revision"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || typeof v.checked !== "boolean" || !count(v.percent) || !count(v.websites) || !count(v.reachable) || !count(v.revision)) return undefined;
@@ -320,6 +349,7 @@ export const whatFailed = {
   recipients: "Who gets alerts was not saved",
   customers: "The emails to customers were not changed",
   cron: "The emails about cron jobs were not changed",
+  password: "The links for a new password were not changed",
 } as const;
 export type Operation = keyof typeof whatFailed;
 
@@ -332,6 +362,7 @@ const unconfirmed: Record<Operation, string> = {
   recipients: "The panel could not confirm that the addresses were saved",
   customers: "The panel could not confirm whether the emails to customers were changed",
   cron: "The panel could not confirm whether the emails about cron jobs were changed",
+  password: "The panel could not confirm whether the links for a new password were changed",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -433,3 +464,5 @@ export const getCustomerEmails = (options: { signal?: AbortSignal } = {}) => req
 export const saveCustomerEmails = (enabled: boolean, revision: number, csrf: string) => request("customers", parseCustomerEmails, { url: customerEmailsURL, body: { enabled, expected_revision: revision }, csrf });
 export const getCronEmails = (options: { signal?: AbortSignal } = {}) => request("read", parseCronEmails, { url: cronEmailsURL, signal: options.signal });
 export const saveCronEmails = (enabled: boolean, revision: number, csrf: string) => request("cron", parseCronEmails, { url: cronEmailsURL, body: { enabled, expected_revision: revision }, csrf });
+export const getPasswordEmails = (options: { signal?: AbortSignal } = {}) => request("read", parsePasswordEmails, { url: passwordEmailsURL, signal: options.signal });
+export const savePasswordEmails = (enabled: boolean, revision: number, csrf: string) => request("password", parsePasswordEmails, { url: passwordEmailsURL, body: { enabled, expected_revision: revision }, csrf });

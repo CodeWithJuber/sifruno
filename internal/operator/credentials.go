@@ -135,8 +135,10 @@ func (m *Manager) checkOwnPassword(w http.ResponseWriter, r *http.Request, a act
 	return hash, true
 }
 
+const loginChanged = "Your login changed while this was being checked, so nothing was saved. Reload the page and try again."
+
 func writeLoginChanged(w http.ResponseWriter) {
-	WriteError(w, 409, "login_changed", "Your login changed while this was being checked, so nothing was saved. Reload the page and try again.")
+	WriteError(w, 409, "login_changed", loginChanged)
 }
 
 // confirmCodeLocked finishes the check against the login as it is now: the

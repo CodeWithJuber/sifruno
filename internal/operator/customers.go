@@ -62,11 +62,12 @@ func (l setupLink) valid() bool {
 // until then Setup holds the link. Exactly one of the two is present.
 //
 // Name and Email are the admin's record of who the customer is: a person or
-// a business, and an address to reach them. Both are optional and decide
-// nothing: sign-in, setup and access never read them, the customer's own
-// session is never given them. The panel writes to the address only when an
-// admin has it email a setup link, or turned on the email to a customer whose
-// website runs out of disk space (WebsiteOwners, internal/spacemail). They
+// a business, and an address to reach them. Both are optional. Sign-in, setup
+// and access never read them, and the customer's own session is never given
+// them. The panel writes to the address only when an admin has it email a
+// setup link, or turned on the emails to customers: about a website
+// (WebsiteOwners), or the link for a forgotten password (password_reset.go),
+// where the address is one of two proofs and never enough by itself. They
 // are left out of the file while empty, so a file with no name or email set
 // is the one an earlier panel wrote and reads.
 type customerRecord struct {

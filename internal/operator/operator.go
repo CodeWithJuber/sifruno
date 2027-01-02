@@ -177,6 +177,19 @@ type Manager struct {
 	remoteSignInLimiter *rate.Limiter
 	remoteSignInBuckets [remoteLoginBuckets]*rate.Limiter
 
+	// Links for a forgotten password (password_reset.go): held in memory
+	// only, with the limits on how many go out, under resetMu. Lock order is
+	// adminMu, then resetMu, then mu.
+	resetMail          atomic.Pointer[PasswordResetMail]
+	resetMu            sync.Mutex
+	resetGrants        []resetGrant
+	resetLogins        map[string]*rate.Limiter
+	resetsSent         *rate.Limiter
+	resetSlots         chan struct{}
+	resetLimiter       *rate.Limiter
+	remoteResetLimiter *rate.Limiter
+	remoteResetBuckets [remoteLoginBuckets]*rate.Limiter
+
 	// Saved sessions (saved_sessions.go). saveMu orders writes of
 	// sessions.json and guards lastSaved and saveDone; lock order is saveMu,
 	// then mu, and saveMu is never held with adminMu or tokenMu.
@@ -331,6 +344,14 @@ func Open(dir string) (*Manager, error) {
 	m.remoteSignInLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
 	for i := range m.remoteSignInBuckets {
 		m.remoteSignInBuckets[i] = newAccountLimiter()
+	}
+	m.resetLogins = map[string]*rate.Limiter{}
+	m.resetsSent = rate.NewLimiter(rate.Every(time.Minute), resetsInAll)
+	m.resetSlots = make(chan struct{}, resetWorkers)
+	m.resetLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
+	m.remoteResetLimiter = rate.NewLimiter(rate.Every(3*time.Second), 20)
+	for i := range m.remoteResetBuckets {
+		m.remoteResetBuckets[i] = newAccountLimiter()
 	}
 	return m, nil
 }
@@ -717,6 +738,10 @@ func (m *Manager) Register(mux interface {
 		{"POST /api/v1/session/customer-setup/begin", m.beginCustomerSetup},
 		{"POST /api/v1/session/customer-setup/finish", m.finishCustomerSetup},
 		{"POST /api/v1/session/sign-in-link/finish", m.finishSignInLink},
+		{"GET /api/v1/session/password-reset", m.getPasswordReset},
+		{"POST /api/v1/session/password-reset/request", m.requestPasswordReset},
+		{"POST /api/v1/session/password-reset/open", m.openPasswordReset},
+		{"POST /api/v1/session/password-reset/finish", m.finishPasswordReset},
 		{"POST /api/v1/session/view-as", m.beginViewAs},
 		{"POST /api/v1/session/view-as/end", m.endViewAs},
 		{"POST /api/v1/session/admins/{username}/reset", m.resetAdminSignIn},
@@ -812,20 +837,32 @@ func (m *Manager) canSignInLocked(username string, customer bool) bool {
 	return found && m.admins.Admins[i].ready()
 }
 
+// sessionRefusal is why nobody was signed in, for WriteError.
+type sessionRefusal struct {
+	status     int
+	code, text string
+}
+
 // startSession replaces any session the request carried with a new one, so a
 // session ID is never reused across a sign-in. kept is "Keep me signed in on
 // this device".
 func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username string, customer, kept bool) {
+	if no := m.tryStartSession(w, r, username, customer, kept); no != nil {
+		WriteError(w, no.status, no.code, no.text)
+	}
+}
+
+// tryStartSession is startSession for a caller with an answer of its own to a
+// refusal; it has answered the request only when it returns nil.
+func (m *Manager) tryStartSession(w http.ResponseWriter, r *http.Request, username string, customer, kept bool) *sessionRefusal {
 	_, oldID, _, _ := m.session(r)
 	id, err := randomToken()
 	if err != nil {
-		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
-		return
+		return &sessionRefusal{503, "operator_unavailable", "Operator session unavailable"}
 	}
 	csrf, err := randomToken()
 	if err != nil {
-		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
-		return
+		return &sessionRefusal{503, "operator_unavailable", "Operator session unavailable"}
 	}
 	// A reset, a removal or a turn-off of this login may have landed since its
 	// password or passkey was checked. Holding adminMu until the session is in
@@ -835,8 +872,7 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		m.adminMu.Lock()
 		defer m.adminMu.Unlock()
 		if !m.canSignInLocked(username, customer) {
-			writeLoginChanged(w)
-			return
+			return &sessionRefusal{409, "login_changed", loginChanged}
 		}
 	}
 	m.mu.Lock()
@@ -844,21 +880,18 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 	managementID, err := m.newManagementIDLocked()
 	if err != nil {
 		m.mu.Unlock()
-		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
-		return
+		return &sessionRefusal{503, "operator_unavailable", "Operator session unavailable"}
 	}
 	if oldID != "" {
 		delete(m.active, oldID)
 	}
 	if customer && !m.customerSessionRoomLocked(username) {
 		m.mu.Unlock()
-		WriteError(w, 429, "rate_limited", "Too many people are signed in to this panel right now. Wait a few minutes and sign in again.")
-		return
+		return &sessionRefusal{429, "rate_limited", "Too many people are signed in to this panel right now. Wait a few minutes and sign in again."}
 	}
 	if len(m.active) >= maxSessions {
 		m.mu.Unlock()
-		WriteError(w, 429, "rate_limited", "Active session limit reached")
-		return
+		return &sessionRefusal{429, "rate_limited", "Active session limit reached"}
 	}
 	created := m.now().UTC().Truncate(time.Second)
 	limit := sessionMax
@@ -885,8 +918,7 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		m.mu.Lock()
 		delete(m.active, id)
 		m.mu.Unlock()
-		WriteError(w, 503, "operator_unavailable", "Operator session unavailable")
-		return
+		return &sessionRefusal{503, "operator_unavailable", "Operator session unavailable"}
 	}
 	if told, _ := r.Context().Value(signedInKey{}).(func(Principal)); told != nil {
 		if p, ok := m.principalFor(session); ok {
@@ -894,6 +926,7 @@ func (m *Manager) startSession(w http.ResponseWriter, r *http.Request, username 
 		}
 	}
 	writeJSON(w, m.publicSession(session, csrf))
+	return nil
 }
 
 // getSession answers who is signed in. Nobody signed in (no session cookie,

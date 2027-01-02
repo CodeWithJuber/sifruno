@@ -65,6 +65,7 @@ const CustomerPage = lazy(() => import("@/customers/CustomerPage").then((m) => (
 const CustomerAccount = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerAccount })));
 const Email = lazy(() => import("@/Email").then((m) => ({ default: m.Email })));
 const CustomerSignIn = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSignIn })));
+const NewPassword = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.NewPassword })));
 const CustomerSetup = lazy(() => import("@/CustomerLogin").then((m) => ({ default: m.CustomerSetup })));
 
 export function LoadingState({ label }: { label: string }) {
@@ -315,6 +316,11 @@ export function CustomerSetupView() {
 // Where a link from the hosting control panel lands; the secret is in the address's #.
 export function CustomerSignInView() {
   return <CustomerSignIn />;
+}
+
+// Where the emailed link for a forgotten password lands; the secret is in the address's #.
+export function NewPasswordView() {
+  return <NewPassword />;
 }
 
 export function AdminsView() {

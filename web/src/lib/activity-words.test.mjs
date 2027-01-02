@@ -42,7 +42,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 310);
+  assert.equal(Object.keys(aw.sentences).length, 316);
   assert.deepEqual(aw.targets(entry({ operation: "dismiss-security-check", route: "/api/v1/security/advice/dismiss", ids: { check: "signin_blocking" } }), undefined), [{ kind: "named", label: "Check", value: "signin blocking" }]);
   const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
   assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);
@@ -131,6 +131,7 @@ test("a sign-in: how, from where, who, and its words", () => {
   assert.equal(aw.how(signIn({ operation: "operator-passkey-login-finish" })), "Signed in with a passkey");
   assert.equal(aw.how(signIn({ operation: "operator-customer-setup-finish" })), "Signed in by setting up the login from its link");
   assert.equal(aw.how(signIn({ operation: "operator-sign-in-link-finish" })), "Signed in from a sign-in link");
+  assert.equal(aw.how(signIn({ operation: "operator-password-reset-finish" })), "Signed in by choosing a new password from an emailed link");
   // One this page does not know is still shown.
   assert.equal(aw.how(signIn({ operation: "new", method: "POST", route: "/api/v1/session/new" })), "POST /api/v1/session/new");
   assert.equal(aw.whereFrom("203.0.113.9"), "from 203.0.113.9");

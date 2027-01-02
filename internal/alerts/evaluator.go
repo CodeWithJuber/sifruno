@@ -131,6 +131,9 @@ func (e *Evaluator) tellWebhook(ctx context.Context, saved Record, current []Fin
 		return
 	}
 	result := e.send.Send(ctx, saved.Webhook, newMessage(e.server, added, resolved))
+	if ctx.Err() != nil && !result.Delivered {
+		return // the panel stops, which says nothing of the receiver: the next start tells it
+	}
 	if !result.Delivered {
 		e.log("alerts: " + result.Reason)
 	}

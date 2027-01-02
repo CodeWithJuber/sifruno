@@ -99,6 +99,20 @@ export const finishCustomerSetup = (token: string, password: string, totp_code: 
 export const finishSignInLink = (token: string) =>
   request("/api/v1/session/sign-in-link/finish", validSession, { method: "POST", body: { token } });
 
+// A customer who forgot the password: the link the panel emails opens
+// /new-password, where the new password is saved with a code from the app.
+// The request is answered the same for every username. The secret is the
+// customer's, from the address's #.
+export interface PasswordResetLink { username: string; expires_at: string }
+export const passwordResetStatus = () =>
+  request("/api/v1/session/password-reset", (v): v is { available: boolean } => object(v) && typeof v.available === "boolean");
+export const requestPasswordReset = (username: string) =>
+  request("/api/v1/session/password-reset/request", (v): v is { accepted: true } => object(v) && v.accepted === true, { method: "POST", body: { username } });
+export const openPasswordReset = (token: string) =>
+  request("/api/v1/session/password-reset/open", (v): v is PasswordResetLink => object(v) && name(v.username) && date(v.expires_at), { method: "POST", body: { token } });
+export const finishPasswordReset = (token: string, password: string, totp_code: string) =>
+  request("/api/v1/session/password-reset/finish", validSession, { method: "POST", body: { token, password, totp_code } });
+
 // View as customer: the admin's own session takes the customer's access
 // until it goes back.
 export const viewAsCustomer = (csrf: string, username: string) =>

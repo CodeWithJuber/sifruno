@@ -264,8 +264,11 @@ func (r wordPressLiveRecord) mayUndo(seen string, closed, done bool) bool {
 	case closed && (seen == UndoSawClosed || r.SeenOpen.IsZero()):
 		return true
 	}
-	return seen == UndoSawFail && done && time.Since(r.Opened) < liveLockKept
+	return seen == UndoSawFail && done && r.justLive()
 }
+
+// justLive: the copy went live so short a time ago that hardly anybody used it.
+func (r wordPressLiveRecord) justLive() bool { return time.Since(r.Opened) < liveLockKept }
 
 // keep are the folders that stay when its files are put back.
 func (r wordPressLiveRecord) keep() []string {

@@ -1306,7 +1306,8 @@ func compareRestored(root string, list io.Reader) (uint64, string) {
 
 // Prune removes the snapshots that are old enough, and not those in keep, which
 // a website still goes back to. restic keeps none by its ID, so then it says
-// first what it would remove, and the rest of that is removed by name.
+// first what it would remove, and only that, without those in keep, is removed by
+// name. The rule itself never runs then: it would not know of keep.
 func (e *resticEngine) Prune(ctx context.Context, t BackupTarget, keep []string) (PruneResult, error) {
 	if e.prepare() != nil || e.tools() != nil {
 		return PruneResult{}, ErrUnavailable
@@ -1322,17 +1323,14 @@ func (e *resticEngine) Prune(ctx context.Context, t BackupTarget, keep []string)
 		if err != nil || code != 0 || !read {
 			return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
 		}
-		if slices.ContainsFunc(old, func(id string) bool { return slices.Contains(keep, id) }) {
-			old = slices.DeleteFunc(old, func(id string) bool { return slices.Contains(keep, id) })
-			for part := range slices.Chunk(old, 200) {
-				stdout = &boundedBuffer{max: 16 << 20}
-				if out, code, err = e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetOneArgs(part)...); err != nil || code != 0 {
-					return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
-				}
+		old = slices.DeleteFunc(old, func(id string) bool { return slices.Contains(keep, id) })
+		for part := range slices.Chunk(old, 200) {
+			stdout = &boundedBuffer{max: 16 << 20}
+			if out, code, err = e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetOneArgs(part)...); err != nil || code != 0 {
+				return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
 			}
-			return PruneResult{Removed: len(old)}, nil
 		}
-		stdout = &boundedBuffer{max: 16 << 20}
+		return PruneResult{Removed: len(old)}, nil
 	}
 	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetArgs()...)
 	if err != nil || code != 0 {

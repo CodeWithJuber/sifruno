@@ -356,6 +356,65 @@ func TestARestoreOfFilesOnlyThatStopsAtTheDatabase(t *testing.T) {
 	}
 }
 
+// After a restore of the database alone, a full one stops at the database: that is
+// half there now, so the one that was kept when the website was closed stays, and
+// puts it right.
+func TestARestoreThatStopsAtADatabaseThatWasBack(t *testing.T) {
+	b := newLiveBench(t)
+	b.stopped(t, true)
+	b.restore(t, false, "fixtureacct_wp")
+	if !b.closed(t) || b.record(t).Tables {
+		t.Fatalf("closed %v, %+v", b.closed(t), b.record(t))
+	}
+	b.tools.failLoad = true
+	if _, err := b.s.restoreAccount(context.Background(), b.live.ID, RestoreInput{ExpectedRevision: b.live.Revision, Snapshot: liveBackup, Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "By hand"}, "test operator"); err == nil {
+		t.Fatal("it ended well")
+	}
+	b.tools.failLoad = false
+	if state := b.liveState(t, false); state.State != LiveFilling || state.Closed || !state.Database || !b.wayBack() {
+		t.Errorf("%+v, way back %v", state, b.wayBack())
+	}
+	loads := len(b.loads())
+	b.undo(t)
+	if len(b.loads()) != loads+1 {
+		t.Errorf("loads %q", b.loads())
+	}
+	b.wantTree(t, b.was)
+}
+
+// The website is open while its backup is unpacked. When that took long, people
+// may have used it, so it is not closed any more without one of them asking.
+func TestUnpackingThatTakesLong(t *testing.T) {
+	b := newLiveBench(t)
+	if _, err := b.put(t); err != nil {
+		t.Fatal(err)
+	}
+	was := b.record(t)
+	was.Opened = time.Now().UTC().Add(2*time.Second - liveLockKept)
+	if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), was); err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]string
+	b.breaks = func(_ record, path string, args []string) bool {
+		if path == resticPath && slices.Contains(args, "restore") {
+			want = b.order(t)
+			time.Sleep(time.Until(was.Opened.Add(liveLockKept)))
+		}
+		return false
+	}
+	loads := len(b.loads())
+	if err := b.undoSeen(UndoSawFail); backupStep(err) != "open" {
+		t.Fatal(err)
+	}
+	b.breaks = nil
+	b.wantTree(t, want)
+	if state := b.liveState(t, false); state.Closed || !state.SeenOpen || state.Result == nil || !b.wayBack() || len(b.loads()) != loads {
+		t.Errorf("%+v", state)
+	}
+	b.undo(t)
+	b.wantTree(t, b.was)
+}
+
 // What brings an open website back is not there, or not now: it stays open, with
 // every file, also when its disk limit is full.
 func TestAnOpenWebsiteIsNotClosedForNothing(t *testing.T) {
@@ -557,15 +616,15 @@ func TestPruneLeavesTheWayBack(t *testing.T) {
 	if len(got) != 2 || !slices.Contains(got[0], "--dry-run") || slices.Contains(got[0], "--prune") || !slices.Equal(got[1], []string{"forget", "--json", "--prune", old, other}) {
 		t.Errorf("%q", got)
 	}
-	// It is young still, and none is needed: the rule itself runs.
-	if got = forgets(`[{"remove":[{"id":"`+old+`"}]}]`, liveBackup); len(got) != 2 || !slices.Equal(got[1], forgetArgs()) {
+	// Also when it is young still: the rule itself does not know of it.
+	if got = forgets(`[{"remove":[{"id":"`+old+`"}]}]`, liveBackup); len(got) != 2 || !slices.Equal(got[1], []string{"forget", "--json", "--prune", old}) {
 		t.Errorf("%q", got)
 	}
 	if got = forgets(list); len(got) != 1 || !slices.Equal(got[0], forgetArgs()) {
 		t.Errorf("%q", got)
 	}
 	// restic says nothing when there is no backup at all.
-	if got = forgets("\n", liveBackup); len(got) != 2 || !slices.Equal(got[1], forgetArgs()) {
+	if got = forgets("\n", liveBackup); len(got) != 1 {
 		t.Errorf("%q", got)
 	}
 	// An answer that cannot be read removes nothing.

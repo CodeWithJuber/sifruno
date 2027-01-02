@@ -1065,11 +1065,16 @@ func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool,
 	if database {
 		was.Tables, was.ByRestore = false, restoredDatabase
 	}
+	if failed && !was.FilesOnly && s.wordPressCopies.KeptDatabase(id, was.Database) {
+		// The import may have stopped halfway, also over one that was back
+		// before. What was kept when the website was closed is whole.
+		was.Tables = true
+	}
 	switch {
 	case closed:
 		note(s.writeBackup(wordPressLiveKey(id), was))
 	case !was.Tables && !was.Files && failed:
-		// Its database never was the copy's.
+		// Nothing of its database is kept: it never was the copy's.
 		was.Undone = nil
 		note(s.endWordPressLive(id, was))
 	case !was.Tables && !was.Files:
@@ -1091,6 +1096,7 @@ func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool,
 var (
 	errLiveWasOpen  = &BackupError{Step: "open", Detail: "The website has been open since it was closed, so nothing puts it back by itself: what people did on it meanwhile would be lost."}
 	errLiveNowOpen  = &BackupError{Step: "open", Detail: "The website was opened while it was being put back, so that stopped: what people do on it would be lost."}
+	errLiveTooLate  = &BackupError{Step: "open", Detail: "Getting the backup ready took too long after the copy went live: people may use the website by now, and what they did on it would be lost."}
 	errLiveNoBackup = &BackupError{Step: "gone", Detail: "The backup with the website's own files is not in the backup storage any more, so nothing was changed."}
 	errLiveOddDoor  = &BackupError{Step: "config", Detail: "The website's public_html/wp-config.php is no plain text file, so the website could not be closed and nothing was changed."}
 )
@@ -1221,6 +1227,9 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 				return err
 			}
 			return s.leaveOpen(id, was, errLiveNowOpen)
+		}
+		if in.Seen == UndoSawFail && !before.justLive() {
+			return s.leaveOpen(id, before, errLiveTooLate)
 		}
 		was.SeenOpen, was.Result = time.Time{}, nil
 		if err := save(); err != nil {

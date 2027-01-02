@@ -318,6 +318,7 @@ var customerRoutes = map[string]customerAccess{
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":         ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/cron":              ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/cron":             ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/cron/run":         ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}":       ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/usage":             ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/resource-use":      ownWebsite,

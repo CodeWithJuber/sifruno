@@ -696,6 +696,19 @@ A website's **Cron jobs** page says for each job when it last ran and how that e
 - **To keep all a job prints,** add `>> ~/cron.log 2>&1` to its command. The page then has no lines to show, and the file grows until you empty it.
 - **Each job's line** in the website's crontab reads `/usr/local/lib/sifruno/bin/cron-run.sh`, which notes the start, the end and the exit code. Without that file the same line runs the command by itself, and no result is kept. That is so after an uninstall, and after going back to a release from before this: its `sifruno-rollback` takes the file along, and it comes back with the next update.
 
+### Run a cron job now
+
+On a website's **Cron jobs** page each saved job has **Run now**. Whoever may change the website's cron jobs may use it: an admin, and the website's customer where the plan has cron jobs. It starts the job once, with the command as saved, as the website's own user and within the website's limits. The page shows that it runs, and then the result as after any run. A change has to be saved first; a suspended website runs nothing.
+
+- **Not twice.** A job that is running, by its schedule or by Run now, is not started again. A program that a job started by Run now and left running in the background counts as running.
+- **The schedule goes on.** When the job's time comes during such a run, cron starts it as usual, beside it. Use `flock` in the command if two at once would do harm.
+- **At most 15 minutes.** After that the server ends the run and every program it started, and the page says it was stopped before it finished. A job that runs by its schedule has no such limit.
+- **Suspending or deleting the website** ends the run. Changing or removing the job does not; the run goes on, and the list no longer shows it.
+- **Not quite as cron starts it.** The command gets the same shell, home folder and search path (`/usr/bin:/bin`). It cannot gain more rights, so `sudo` and other setuid programs do not work in it, and variables that cron's login setup adds may be missing.
+- **No email** follows a run that fails this way, also when the emails about failed cron jobs are on. A run by the schedule that starts within 30 seconds of the press is treated the same; the next failed one is told of.
+- **Activity** records who pressed it and for which website, never the command or what it printed.
+- **After an update** the button needs the new Panel helper. Until it is restarted, the page says so and starts nothing.
+
 ### More domains on a website
 
 On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.

@@ -114,6 +114,9 @@ type CronRun struct {
 	ExitCode int    `json:"exit_code"`
 	// Output is the end of what a failed run printed, as plain text.
 	Output string `json:"output,omitempty"`
+	// ByHand is true for a run that Run now started. Who presses it watches
+	// how it goes, so no email follows (internal/cronmail).
+	ByHand bool `json:"by_hand,omitempty"`
 }
 
 // maxCronOutput and maxCronOutputLines bound a run's output; cron_run.sh

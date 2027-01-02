@@ -265,6 +265,96 @@ func TestSiteToolsNeedTheAccountService(t *testing.T) {
 	}
 }
 
+// nowBroker is a Panel helper that has Run now.
+type nowBroker struct {
+	*toolsBroker
+	runs []hostaccounts.CronNowInput
+	err  error
+}
+
+func (b *nowBroker) RunCronNow(ctx context.Context, id string, in hostaccounts.CronNowInput, _ string) (hostaccounts.CronResult, error) {
+	b.runs = append(b.runs, in)
+	if b.err != nil {
+		return hostaccounts.CronResult{}, b.err
+	}
+	return b.Cron(ctx, id)
+}
+
+func TestWebsiteCronRunNowThroughTheHandler(t *testing.T) {
+	f, runner, broker := toolsFixture(t)
+	id := makeSite(t, runner, "example.com", "8.3").Result.AccountID
+	cookie, csrf := websiteSignIn(t, f)
+	broker.jobs[id] = []hostaccounts.CronJob{{Schedule: "0 3 * * *", Command: "echo s3cr3t-token"}}
+	path := "/api/v1/websites/sites/" + id + "/cron"
+	var list WebsiteCron
+	w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil || list.Jobs[0].ID != hostaccounts.CronJobID(broker.jobs[id][0]) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	press := strings.Repeat("a", 32)
+	body := fmt.Sprintf(`{"job":%q,"expected_revision":%d,"request":%q}`, list.Jobs[0].ID, list.Revision, press)
+
+	// A Panel helper without the operation says so, and what to do.
+	w = websiteRequest(f.handler, "POST", path+"/run", body, cookie, csrf)
+	if w.Code != 503 || problemDetail(t, w) != cronNowOld {
+		t.Fatalf("no operation %d %s", w.Code, w.Body)
+	}
+	now := &nowBroker{toolsBroker: broker}
+	f.handler = New(Options{Operator: f.manager, Accounts: now, Wizard: runner, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
+	cookie, csrf = websiteSignIn(t, f)
+	w = websiteRequest(f.handler, "POST", path+"/run", body, cookie, csrf)
+	want := hostaccounts.CronNowInput{Job: list.Jobs[0].ID, ExpectedRevision: list.Revision, Request: press}
+	if w.Code != 200 || len(now.runs) != 1 || now.runs[0] != want {
+		t.Fatalf("run %d %s %+v", w.Code, w.Body, now.runs)
+	}
+	for name, c := range map[string]struct {
+		body   string
+		status int
+	}{
+		"a command":            {strings.Replace(body, "{", `{"command":"id",`, 1), 422},
+		"a command as the job": {strings.Replace(body, list.Jobs[0].ID, "echo s3cr3t-token", 1), 422},
+		"no request":           {fmt.Sprintf(`{"job":%q,"expected_revision":%d}`, list.Jobs[0].ID, list.Revision), 422},
+		"twice":                {strings.Replace(body, "{", `{"job":"0000000000000000",`, 1), 422},
+		"stale":                {fmt.Sprintf(`{"job":%q,"expected_revision":%d,"request":%q}`, list.Jobs[0].ID, list.Revision+1, press), 409},
+	} {
+		if w := websiteRequest(f.handler, "POST", path+"/run", c.body, cookie, csrf); w.Code != c.status {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := websiteRequest(f.handler, "POST", path+"/run", body, cookie, ""); w.Code != 403 {
+		t.Errorf("without CSRF %d", w.Code)
+	}
+	if len(now.runs) != 1 {
+		t.Fatalf("a refused request reached the Panel helper: %+v", now.runs)
+	}
+	for _, c := range []struct {
+		err    error
+		status int
+		detail string
+	}{
+		{hostaccounts.ErrNotFound, 503, cronNowOld},
+		{hostaccounts.ErrCronRunning, 409, cronNowRunning},
+		{hostaccounts.ErrConflict, 409, cronNowRefused},
+		{hostaccounts.ErrUnavailable, 503, cronNowUnsure},
+	} {
+		now.err = c.err
+		if w := websiteRequest(f.handler, "POST", path+"/run", body, cookie, csrf); w.Code != c.status || problemDetail(t, w) != c.detail {
+			t.Errorf("%v: %d %s", c.err, w.Code, w.Body)
+		}
+	}
+	now.err = nil
+	// A suspended website runs nothing.
+	broker.mu.Lock()
+	for i := range broker.accounts {
+		broker.accounts[i].State = "suspended"
+	}
+	broker.mu.Unlock()
+	calls := len(now.runs)
+	if w := websiteRequest(f.handler, "POST", path+"/run", body, cookie, csrf); w.Code != 409 || problemDetail(t, w) != cronNowSuspended || len(now.runs) != calls {
+		t.Errorf("suspended %d %s", w.Code, w.Body)
+	}
+}
+
 // What the Panel helper says of a job's runs reaches the page whole, and a
 // job nothing is known of has no run at all.
 func TestWebsiteCronSaysHowTheLastRunsEnded(t *testing.T) {

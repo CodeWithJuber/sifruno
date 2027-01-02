@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Run now for a cron job.** Each saved job has a button that starts it once,
+  as the website's own user, without waiting for its time. The page shows that it
+  runs and then how it went. A job that runs is not started a second time, and a
+  run started this way ends after 15 minutes. In the API:
+  `POST /api/v1/websites/sites/{account_id}/cron/run`. See
+  [Run a cron job now](docs/installation.md#run-a-cron-job-now).
 - **The file manager has a trash.** Deleting a file or folder moves it to the
   website's trash, from where **Put back** returns it to its place, never over a
   file that is there now. **Delete for good** is the second choice. The trash

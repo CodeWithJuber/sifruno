@@ -9,6 +9,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -34,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|backup-lock-check|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-trash|files-trash-list|files-trash-restore|files-trash-purge|files-trash-empty|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|cron-run|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|backup-lock-check|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-trash|files-trash-list|files-trash-restore|files-trash-purge|files-trash-empty|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -133,7 +135,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	command.Var(&databases, "db", "Database to back up or restore; repeat for several (backup, restore); with restore-old OLD=NEW")
 	kind := command.String("kind", "access", "access or error (log)")
 	var jobs multiFlag
-	command.Var(&jobs, "job", "A job as five cron fields, a space and the command (set-cron); repeat for several, omit all to remove every job")
+	command.Var(&jobs, "job", "A job as five cron fields, a space and the command (set-cron); repeat for several, omit all to remove every job. With cron-run: the saved job to run, once")
 	inputFile := command.String("input-file", "", "JSON file with exactly aliases and redirects, as the broker takes them (domains)")
 	acmeDirectory := command.String("acme-directory", "", "ACME directory URL (secure)")
 	acmeCAFile := command.String("acme-ca-file", "", "PEM bundle trusted for the ACME server only (secure)")
@@ -188,7 +190,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		result, err = recovery.FinishDelete(ctx, *id, hostaccounts.FinishDeleteInput{Reason: *reason}, *actor)
-	case "cron", "set-cron", "log", "usage", "usage-all":
+	case "cron", "set-cron", "cron-run", "log", "usage", "usage-all":
 		tools, ok := service.(hostaccounts.SiteToolsService)
 		if !ok {
 			fmt.Fprintln(stderr, "this client has no scheduled jobs, logs and usage surface")
@@ -197,7 +199,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		switch global.Arg(0) {
 		case "cron":
 			result, err = tools.Cron(ctx, *id)
-		case "set-cron":
+		case "set-cron", "cron-run":
 			input := hostaccounts.CronInput{Jobs: []hostaccounts.CronJob{}, ExpectedRevision: *revision, Reason: *reason}
 			for _, job := range jobs {
 				fields := strings.SplitN(job, " ", 6)
@@ -207,7 +209,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 				}
 				input.Jobs = append(input.Jobs, hostaccounts.CronJob{Schedule: strings.Join(fields[:5], " "), Command: fields[5]})
 			}
-			result, err = tools.SetCron(ctx, *id, input, *actor)
+			if global.Arg(0) == "set-cron" {
+				result, err = tools.SetCron(ctx, *id, input, *actor)
+				break
+			}
+			now, ok := service.(hostaccounts.CronNowService)
+			if !ok || len(input.Jobs) != 1 {
+				fmt.Fprintln(stderr, "cron-run needs exactly one --job")
+				return 2
+			}
+			press := make([]byte, 16)
+			_, _ = rand.Read(press) // never fails
+			result, err = now.RunCronNow(ctx, *id, hostaccounts.CronNowInput{Job: hostaccounts.CronJobID(input.Jobs[0]), ExpectedRevision: *revision, Request: hex.EncodeToString(press)}, *actor)
 		case "log":
 			result, err = tools.SiteLog(ctx, *id, *kind)
 		case "usage":

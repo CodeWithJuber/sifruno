@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -188,7 +189,7 @@ func securityAdvice(ctx context.Context, o Options) SecurityAdvice {
 	if o.SecurityAdvice == nil {
 		out.AsideProblem = adviceNoStore
 	} else if record, err := o.SecurityAdvice.Read(); err != nil {
-		out.AsideProblem, out.AsideDetail = adviceUnreadable, o.SecurityAdvice.Path()+": "+err.Error()
+		out.AsideProblem, out.AsideDetail = adviceUnreadable, adviceTechnical(o.SecurityAdvice.Path()+": "+err.Error())
 	} else {
 		aside, out.Revision = record.Checks, record.Revision
 	}
@@ -197,7 +198,7 @@ func securityAdvice(ctx context.Context, o Options) SecurityAdvice {
 	rank := map[securityadvice.State]int{securityadvice.Bad: 0, securityadvice.Unknown: 1, securityadvice.Good: 2}
 	slices.SortStableFunc(checks, func(a, b securityadvice.Check) int { return cmp.Compare(rank[a.State], rank[b.State]) })
 	for _, c := range checks {
-		item := SecurityAdviceCheck{ID: c.ID, State: string(c.State), Code: c.Code, Count: c.Count, Total: c.Total, Websites: make([]SecurityAdviceWebsite, len(c.Websites)), Version: c.Version, Technical: c.Technical}
+		item := SecurityAdviceCheck{ID: c.ID, State: string(c.State), Code: c.Code, Count: c.Count, Total: c.Total, Websites: make([]SecurityAdviceWebsite, len(c.Websites)), Version: c.Version, Technical: adviceTechnical(c.Technical)}
 		for i, w := range c.Websites {
 			item.Websites[i] = SecurityAdviceWebsite(w)
 		}
@@ -209,6 +210,11 @@ func securityAdvice(ctx context.Context, o Options) SecurityAdvice {
 	return out
 }
 
+// adviceTechnical keeps a text for Technical details within what the page
+// takes (5,000 letters, web/src/lib/security-advice.ts): it refuses an answer
+// with a longer one whole.
+func adviceTechnical(s string) string { return strings.ToValidUTF8(s[:min(len(s), 2000)], "") }
+
 // errNotHere: the panel runs without the part a check reads.
 var errNotHere = errors.New("this panel runs without the part this check reads")
 
@@ -217,7 +223,15 @@ type adviceSources struct {
 	o        Options
 	now      time.Time
 	security func() (hostaccounts.SecurityState, error)
-	sites    func() ([]hostaccounts.Account, error)
+	sites    func() (adviceSites, error)
+}
+
+// adviceSites are all the websites, and those of them that a check can speak
+// for (active or suspended) apart from those that wait for a check of their
+// own.
+type adviceSites struct {
+	all, settled []hostaccounts.Account
+	waiting      []securityadvice.Website
 }
 
 // adviceChecks runs every check at once, each bounded by adviceWait, in the
@@ -237,7 +251,7 @@ func adviceChecks(ctx context.Context, o Options, now time.Time) []securityadvic
 		}
 		return st, err
 	})
-	s.sites = sync.OnceValues(func() ([]hostaccounts.Account, error) { return adviceWebsites(ctx, o) })
+	s.sites = sync.OnceValues(func() (adviceSites, error) { return adviceWebsites(ctx, o) })
 	run := map[string]func(context.Context) (securityadvice.Check, error){
 		securityadvice.Admins:              s.admins,
 		securityadvice.Firewall:            s.firewall,
@@ -292,14 +306,14 @@ func adviceSite(a hostaccounts.Account) securityadvice.Website {
 }
 
 // adviceWebsites are the websites as the Websites page lists them: a hosting
-// account a kept job made, active or suspended.
-func adviceWebsites(ctx context.Context, o Options) ([]hostaccounts.Account, error) {
+// account a kept job made.
+func adviceWebsites(ctx context.Context, o Options) (adviceSites, error) {
 	if o.Accounts == nil || o.Wizard == nil || brokerNotConfigured(ctx, o.Accounts) {
-		return nil, errNotHere
+		return adviceSites{}, errNotHere
 	}
 	accounts, err := o.Accounts.List(ctx)
 	if err != nil {
-		return nil, technicalError(err)
+		return adviceSites{}, technicalError(err)
 	}
 	made := map[string]bool{}
 	for _, j := range o.Wizard.Succeeded() {
@@ -307,11 +321,16 @@ func adviceWebsites(ctx context.Context, o Options) ([]hostaccounts.Account, err
 			made[j.Result.AccountID] = true
 		}
 	}
-	accounts = slices.DeleteFunc(accounts, func(a hostaccounts.Account) bool {
-		return !made[a.ID] || a.State != "active" && a.State != "suspended"
-	})
-	slices.SortStableFunc(accounts, func(a, b hostaccounts.Account) int { return cmp.Compare(a.Domain, b.Domain) })
-	return accounts, nil
+	out := adviceSites{all: slices.DeleteFunc(accounts, func(a hostaccounts.Account) bool { return !made[a.ID] })}
+	slices.SortStableFunc(out.all, func(a, b hostaccounts.Account) int { return cmp.Compare(a.Domain, b.Domain) })
+	for _, a := range out.all {
+		if a.State == "active" || a.State == "suspended" {
+			out.settled = append(out.settled, a)
+		} else {
+			out.waiting = append(out.waiting, adviceSite(a))
+		}
+	}
+	return out, nil
 }
 
 func (s adviceSources) signIns() (securityadvice.SignIns, error) {
@@ -390,12 +409,12 @@ func (s adviceSources) panelCertificate(context.Context) (securityadvice.Check, 
 // websiteCertificates leaves suspended websites out: nobody renews theirs on
 // purpose, and they show visitors only that they are suspended.
 func (s adviceSources) websiteCertificates(context.Context) (securityadvice.Check, error) {
-	accounts, err := s.sites()
+	websites, err := s.sites()
 	if err != nil {
 		return securityadvice.Check{}, err
 	}
 	var sites []securityadvice.CertifiedWebsite
-	for _, a := range accounts {
+	for _, a := range websites.settled {
 		if a.State != "active" {
 			continue
 		}
@@ -405,19 +424,19 @@ func (s adviceSources) websiteCertificates(context.Context) (securityadvice.Chec
 		}
 		sites = append(sites, site)
 	}
-	return securityadvice.CheckWebsiteCertificates(sites, s.now), nil
+	return securityadvice.CheckWebsiteCertificates(sites, s.now, websites.waiting...), nil
 }
 
 func (s adviceSources) phpVersions(context.Context) (securityadvice.Check, error) {
-	accounts, err := s.sites()
+	websites, err := s.sites()
 	if err != nil {
 		return securityadvice.Check{}, err
 	}
 	var sites []securityadvice.PHPWebsite
-	for _, a := range accounts {
+	for _, a := range websites.settled {
 		sites = append(sites, securityadvice.PHPWebsite{Website: adviceSite(a), Version: a.Web.PHPVersion})
 	}
-	return securityadvice.CheckPHPVersions(sites, s.now), nil
+	return securityadvice.CheckPHPVersions(sites, s.now, websites.waiting...), nil
 }
 
 func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error) {
@@ -431,12 +450,12 @@ func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error
 	if !status.Configured {
 		return securityadvice.CheckBackups(false, nil, s.now), nil
 	}
-	accounts, err := s.sites()
+	websites, err := s.sites()
 	if err != nil {
 		return securityadvice.Check{}, err
 	}
 	var sites []securityadvice.BackedUpWebsite
-	for _, a := range accounts {
+	for _, a := range websites.settled {
 		if !sitebackups.TakesNightly(a) {
 			continue
 		}
@@ -448,7 +467,7 @@ func (s adviceSources) backups(ctx context.Context) (securityadvice.Check, error
 		}
 		sites = append(sites, site)
 	}
-	return securityadvice.CheckBackups(true, sites, s.now), nil
+	return securityadvice.CheckBackups(true, sites, s.now, websites.waiting...), nil
 }
 
 // malwareScanner: a weekly setting that cannot be read leaves the check
@@ -463,7 +482,7 @@ func (s adviceSources) malwareScanner(ctx context.Context) (securityadvice.Check
 		return securityadvice.Check{}, technicalError(err)
 	}
 	if !scanner.Installed || !scanner.Signatures {
-		return securityadvice.CheckScanner(scanner.Installed, scanner.Signatures, false), nil
+		return securityadvice.CheckScanner(scanner.Installed, scanner.Signatures, false, scanner.SignaturesAt, s.now), nil
 	}
 	if s.o.MalwareWeekly == nil {
 		return securityadvice.Check{}, errNotHere
@@ -472,7 +491,7 @@ func (s adviceSources) malwareScanner(ctx context.Context) (securityadvice.Check
 	if err != nil {
 		return securityadvice.Check{}, err
 	}
-	return securityadvice.CheckScanner(true, true, weekly.Enabled), nil
+	return securityadvice.CheckScanner(true, true, weekly.Enabled, scanner.SignaturesAt, s.now), nil
 }
 
 // malwareFound reads each website's last scan, a few at a time. Those that
@@ -483,10 +502,11 @@ func (s adviceSources) malwareFound(ctx context.Context) (securityadvice.Check, 
 	if service == nil {
 		return securityadvice.Check{}, errNotHere
 	}
-	accounts, err := s.sites()
+	websites, err := s.sites()
 	if err != nil {
 		return securityadvice.Check{}, err
 	}
+	accounts := websites.all // what is known of one that waits still counts
 	read := make([]chan securityadvice.ScannedWebsite, len(accounts))
 	turns := make(chan struct{}, adviceScans)
 	for i, a := range accounts {
@@ -525,12 +545,13 @@ func (s adviceSources) malwareFound(ctx context.Context) (securityadvice.Check, 
 		default:
 		}
 	}
-	return securityadvice.CheckMalwareFound(sites), nil
+	return securityadvice.CheckMalwareFound(sites, s.now), nil
 }
 
 // scannedWebsite is a website's answer. A scan that is not over, failed, or
 // did not read every file says nothing about the files it did not read, so
-// the website counts as not scanned unless it found one.
+// the website counts as not scanned, unless a file is known: the findings of
+// the last scan that ended stay on record (hostaccounts.MalwareScan).
 func scannedWebsite(a hostaccounts.Account, got hostaccounts.WebsiteMalware, err error) securityadvice.ScannedWebsite {
 	out := securityadvice.ScannedWebsite{Website: adviceSite(a)}
 	if err != nil {
@@ -541,6 +562,7 @@ func scannedWebsite(a hostaccounts.Account, got hostaccounts.WebsiteMalware, err
 		return out
 	}
 	out.Scanned = got.Scan.State == "done" && !got.Scan.Incomplete && got.Scan.Skipped == 0
+	out.At = got.Scan.FinishedAt
 	for _, f := range got.Scan.Findings {
 		if f.State == "found" {
 			out.Open++
@@ -556,8 +578,9 @@ func (s adviceSources) alerts(context.Context) (securityadvice.Check, error) {
 	return securityadvice.CheckAlerts(s.alertEmail(), alertWebhook(s.o.Alerts.Store())), nil
 }
 
-// alertEmail: on, with a reader and an account to send from. It fails when
-// no reader got the last one.
+// alertEmail: on, with a reader and an account to send from. It works when a
+// reader got the last one or was never sent one; otherwise it is unsure when a
+// reader may have got it, and fails when none did.
 func (s adviceSources) alertEmail() securityadvice.AlertWay {
 	store := s.o.Alerts.Email()
 	if store == nil || s.o.Outmail == nil {
@@ -574,10 +597,9 @@ func (s adviceSources) alertEmail() securityadvice.AlertWay {
 	if err != nil {
 		return securityadvice.AlertWay{Unread: true}
 	}
-	failed := !slices.ContainsFunc(record.Readers, func(r alerts.EmailReader) bool {
-		return r.Last == nil || r.Last.Delivered || r.Last.Unknown
-	})
-	return securityadvice.AlertWay{On: set, Failed: failed}
+	works := slices.ContainsFunc(record.Readers, func(r alerts.EmailReader) bool { return r.Last == nil || r.Last.Delivered })
+	unsure := slices.ContainsFunc(record.Readers, func(r alerts.EmailReader) bool { return r.Last != nil && r.Last.Unknown })
+	return securityadvice.AlertWay{On: set, Failed: !works && !unsure, Unsure: !works && unsure}
 }
 
 func alertWebhook(store *alerts.Store) securityadvice.AlertWay {

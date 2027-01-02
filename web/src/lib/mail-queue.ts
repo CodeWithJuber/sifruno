@@ -148,12 +148,14 @@ export const removeWords = (n: number) => n === 1
   ? "It is deleted and will not be delivered. The sender is not told, and neither is anyone it was for. This cannot be undone."
   : "They are deleted and will not be delivered. The senders are not told, and neither is anyone they were for. This cannot be undone.";
 
-// How a change ended: whole sentences, only those that say something.
+// How a change ended: whole sentences, only those that say something. The mail
+// server holds a message while it tries it, and waits up to five minutes for
+// another server that says nothing.
 export function changeWords(action: QueueAction, c: QueueChange): string {
   const out: string[] = [];
   if (c.done) out.push(action === "retry" ? `The mail server is trying ${messagesText(c.done)} now. What cannot be delivered stays here with the reason.` : `${messagesText(c.done)} removed.`);
   if (c.gone) out.push(`${some(c.gone, "message was", "messages were")} not in the queue any more.`);
-  if (c.failed) out.push(`${some(c.failed, "message was", "messages were")} being sent at that moment and ${c.failed === 1 ? "stays as it is" : "stay as they are"}. Try again in a minute.`);
+  if (c.failed) out.push(`${some(c.failed, "message was", "messages were")} being sent at that moment and ${c.failed === 1 ? "stays as it is" : "stay as they are"}. Try again in a few minutes.`);
   return out.join(" ");
 }
 

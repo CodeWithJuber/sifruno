@@ -20,6 +20,14 @@
   is**. Afterwards the page leads to that backup, which is the way back. Whoever
   has both websites can do it, customers too.
 
+### Fixed
+
+- **Search finds a website's malware scan.** Typing "malware" or "virus" with a
+  website's name opens the scan on its **Protection** page. Before, only the
+  server's Security page came up.
+- **`get.sh --help` names every option** of the installer: `--dns-second`,
+  `--containers`, `--waf` and `--protect-signins` were missing from the list.
+
 ## [0.9.8] - 2027-01-02
 
 A status page, previews of pull requests, your own brand, AI assistants that can

@@ -208,9 +208,9 @@ un_after() {
 un_phpmyadmin() {
   local drops
   drops="$(/usr/bin/mysql --protocol=socket -uroot -N -B -e \
-    "SELECT CONCAT('DROP USER ', QUOTE(User), '@', QUOTE(Host), ';') FROM mysql.user WHERE User REGEXP '^SifrunoPMA_[a-f0-9]{20}\$'")" &&
+    "SELECT CONCAT('DROP USER ', QUOTE(User), '@', QUOTE(Host), ';') FROM mysql.user WHERE User REGEXP '^Sifruno(PMA|Dump)_[a-f0-9]{20}\$'")" &&
     { [[ -z $drops ]] || /usr/bin/mysql --protocol=socket -uroot <<<"$drops"; } ||
-    echo "Note: MariaDB did not delete the phpMyAdmin windows' database users (SifrunoPMA_...). The error is above. Delete them by hand."
+    echo "Note: MariaDB did not delete the temporary database users of phpMyAdmin windows and downloads (SifrunoPMA_... and SifrunoDump_...). The error is above. Delete them by hand."
 }
 
 # Sifruno's jails go; fail2ban goes on without them once it reloads.

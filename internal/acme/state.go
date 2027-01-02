@@ -22,7 +22,8 @@ const (
 	maxRecordsBytes = 4 << 20
 	privateFileMode = 0o600
 	// holdsFile keeps the aliases left out of the sites' certificates
-	// (aliasHold) beside recordsFile, not in it: versions 0.1.0 and 0.2.0
+	// (aliasHold), and the sites whose refused Refresh the loop is to ask
+	// again (record.Again), beside recordsFile, not in it: versions 0.1.0 and 0.2.0
 	// read recordsFile refusing any field they do not know, and would set
 	// the whole list aside.
 	holdsFile    = "certificates-left-out.json"
@@ -48,8 +49,8 @@ type record struct {
 	// it is saved in holdsFile, never in recordsFile.
 	Hold aliasHold `json:"-"`
 	// Again says a Refresh was refused as too soon and the renewal loop is
-	// to ask when its wait is over. It is kept in memory only: older
-	// versions refuse a field of recordsFile they do not know.
+	// to ask when its wait is over. It is saved in holdsFile, never in
+	// recordsFile.
 	Again bool `json:"-"`
 }
 
@@ -81,6 +82,9 @@ func (h aliasHold) held() bool {
 type holdsData struct {
 	Version int         `json:"version"`
 	Sites   []aliasHold `json:"sites"`
+	// Again are the accounts of the records with Again set. A version
+	// before 0.9.13 ignores it, and drops it when it writes the file.
+	Again []string `json:"again,omitempty"`
 }
 
 type recordsData struct {
@@ -180,18 +184,26 @@ func (r *records) loadHolds() {
 			}
 		}
 	}
+	// The last attempt is in recordsFile, so a wait that is over by now asks
+	// once, at the first check after the start.
+	for i := range r.list {
+		r.list[i].Again = slices.Contains(data.Again, r.list[i].AccountID)
+	}
 	r.savedHolds = r.holdsJSON()
 }
 
 // holdsJSON is holdsFile's content for the list as it is.
 func (r *records) holdsJSON() []byte {
-	holds := []aliasHold{}
+	holds, again := []aliasHold{}, []string(nil)
 	for _, x := range r.list {
+		if x.Again {
+			again = append(again, x.AccountID)
+		}
 		if x.Hold.held() {
 			holds = append(holds, x.Hold)
 		}
 	}
-	raw, _ := json.Marshal(holdsData{Version: holdsVersion, Sites: holds})
+	raw, _ := json.Marshal(holdsData{Version: holdsVersion, Sites: holds, Again: again})
 	return append(raw, '\n')
 }
 
@@ -260,7 +272,7 @@ func (r *records) waiting(accountID, domain string, waiting []string) {
 	})
 }
 
-// again sets or clears record.Again, which is in no file.
+// again sets or clears record.Again, and saves holdsFile when that changed it.
 func (r *records) again(accountID string, on bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -269,6 +281,7 @@ func (r *records) again(accountID string, on bool) {
 			r.list[i].Again = on
 		}
 	}
+	r.saveHoldsLocked()
 }
 
 // hold records the aliases left out of the site's certificate (aliasHold).
@@ -342,6 +355,11 @@ func (r *records) saveLocked() {
 	}
 	// The holds after the list: a panel stopped between the two writes
 	// keeps the holds from before this change, which end within a day.
+	r.saveHoldsLocked()
+}
+
+// saveHoldsLocked writes holdsFile when its content changed.
+func (r *records) saveHoldsLocked() {
 	if holds := r.holdsJSON(); !bytes.Equal(holds, r.savedHolds) {
 		if err := writePrivate(r.holdsPath, holds); err != nil {
 			fmt.Fprintf(r.log, "acme: saving %s failed: %v\n", r.holdsPath, err)

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A website's cron jobs say how their last run went.** The **Cron jobs** page
+  shows when each job last ran and whether it worked, failed (with its exit
+  code and the last lines it printed), was stopped or still runs, and the
+  website's **Overview** names a job that failed. Nobody is emailed. Jobs saved
+  before this update run on as before: press **Save them again** on that page
+  once, and results are kept from each job's next run on. What a failed job
+  printed can hold a password, and everyone who can open the page can read it.
+  Going back to an earlier release keeps the jobs running and keeps no results.
+  It is tested, but it has not run on a whole server yet.
+
 ## [0.9.9] - 2027-01-02
 
 A repair of 0.9.8 for servers whose panel opens from other computers, those

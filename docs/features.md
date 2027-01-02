@@ -67,7 +67,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **WordPress admin in one press.** wp-admin opens in a new tab, signed in, with no WordPress password. With several administrators the panel asks which one. | **WordPress admin**, beside the website's name | Everyone | On. A plan can leave it out |
-| **WordPress updates.** Shows which updates WordPress, its plugins and its themes have, and installs all of them after a backup. † for a customer's own. [Guide](installation.md#update-wordpress-from-the-panel) | Website, Overview, **WordPress updates** | Everyone | On; installing needs [backups](#backups). A plan can leave it out |
+| **WordPress updates.** Shows which updates WordPress, its plugins and its themes have, and installs all of them after a backup. [Guide](installation.md#update-wordpress-from-the-panel) | Website, Overview, **WordPress updates** | Everyone | On; installing needs [backups](#backups). A plan can leave it out |
 | **Test copy.** A second website with the same pages, plugins and users, to try a change on. Search engines are asked to stay away and its mail is held. [Guide](installation.md#a-test-copy-of-a-wordpress-website) | Website, Overview, **Test copy** | Admin; reseller, when an admin lets it make websites | On |
 | **Put a test copy live.** † The website is backed up, then filled from its copy: everything, or the files only. If a step fails, it goes back by itself. [Guide](installation.md#put-a-test-copy-live) | The copy's or the website's Overview, **Put this copy live** | Admin; reseller and customer who have both websites and [backups](#backups) in their plan | Needs [backups](#backups) |
 | **Rules that plugins write in `.htaccess`.** Access rules of security and cache plugins are carried to the web server by themselves. [What is carried](../internal/hostaccounts/README.md#access-rules-from-htaccess) | Nowhere to set | | On |
@@ -165,7 +165,7 @@ Mailboxes and DNS zones are not in these backups: [what is backed up, and where]
 | **Protected folders.** † Visitors of a folder need a user name and a password. [Guide](installation.md#a-password-for-a-folder-and-blocked-addresses) | Website, Protection | Everyone | On |
 | **Blocked addresses.** † Visitors from an address or a network are refused. [Guide](installation.md#a-password-for-a-folder-and-blocked-addresses) | Website, Protection | Everyone | On |
 | **Activity.** Who changed what, on which website, and how it ended; and who signed in, when and from where. It also lists the recovery checkpoints made with `panelctl trail`: copies of files before a change. | Activity | Admin | On |
-| **One customer's activity.** † The changes and sign-ins of one customer and its people, and what others changed on its logins and websites. | Customers, the customer's username, **All activity** | Admin | On |
+| **One customer's activity.** The changes and sign-ins of one customer and its people, and what others changed on its logins and websites. | Customers, the customer's username, **All activity** | Admin | On |
 
 Each website runs as its own Linux user and cannot read another's files. [Architecture](architecture.md) says how the parts are kept apart.
 
@@ -188,7 +188,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Customers.** A login with a name and an email address, for 1 to 64 websites. The customer chooses its password through a setup link, which you copy or the panel emails. | Customers, **New customer** | Admin; a reseller for its own | On. Sending needs [outgoing email](#alerts-notices-and-the-status-page) |
-| **A page for one customer.** † Its details, sign-in, when it last signed in, websites with state, plan and disk, people, its last ten changes and, for a reseller, its customers, with every action of its row. | Customers, the customer's username | Admin | On |
+| **A page for one customer.** Its details, sign-in, when it last signed in, websites with state, plan and disk, people, its last ten changes and, for a reseller, its customers, with every action of its row. | Customers, the customer's username | Admin | On |
 | **View as customer.** See the panel as one customer does, and go back with one press. | Customers, the row's menu | Admin | On |
 | **Suspend, resume or close a customer.** All its websites at once, with a reason. Closing asks for each website whether to keep or delete it. | Customers, the row's menu | Admin | On |
 | **People who can sign in.** A customer gives up to 10 people, such as a web designer, a login of their own for the same websites. | Account | Customer | On |

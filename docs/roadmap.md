@@ -33,6 +33,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Protected folders (a password for a folder) and blocked addresses | Done: [run](proofs/release-0.9.7-vm/folder-guard.txt) |
 | A web application firewall (ModSecurity with the OWASP Core Rule Set), opt-in with `--waf` and off until an admin turns it on: Detect only or Block, matched requests in Security, and a website's own switch and rules off on its Protection page | Done: [run](proofs/release-0.9.7-vm/security-waf.txt) |
 | Files, cron jobs, logs, disk and traffic | Done: [files](proofs/README.md#the-file-manager-on-the-dev-vm), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
+| How each cron job's last run went, on its page and on the website's Overview. No message is sent, and the customer's Home and the list of websites do not name it | Built, not yet run on the dev VM (`proof.sh site-tools`, section 3b) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |

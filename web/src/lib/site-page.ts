@@ -1,6 +1,7 @@
 import { dayLabel, httpsState } from "./websites-api";
 import type { WebsiteAccessNote, WebsiteDetail, WebsitePlan, WebsiteUsage } from "./websites-api";
-import { diskUse } from "./site-tools-api";
+import { diskUse, serverClock } from "./site-tools-api";
+import type { WebsiteCron } from "./site-tools-api";
 import { actorLabel, formatWhen, recentBackupHours } from "./site-backups-api";
 import type { JobResult, SiteBackups } from "./site-backups-api";
 
@@ -138,7 +139,7 @@ export function saveViewMode(mode: ViewMode, storage: () => Pick<Storage, "setIt
 // ---- Health checklist ---------------------------------------------------------
 
 export type HealthState = "ok" | "attention" | "problem" | "checking" | "unknown";
-export type HealthId = "serving" | "https" | "php" | "backups" | "disk";
+export type HealthId = "serving" | "https" | "php" | "backups" | "disk" | "cron";
 
 export interface HealthLine {
   id: HealthId;
@@ -462,13 +463,30 @@ function backupLine(backups: Reading<SiteBackups>, now: Date, restricted: boolea
   return line("ok", `Last backup ${when}.`);
 }
 
+// A cron job whose last run failed or was stopped. There is no line while
+// every job's last run worked or is not known: most websites have no job to
+// speak of, and a read that failed says so on the Cron jobs page. What the
+// website says of its own jobs is all there is (README, Scheduled jobs).
+function cronLines(cron: WebsiteCron | undefined): HealthLine[] {
+  const failed = (cron?.jobs ?? []).filter((job) => job.last_run && job.last_run.result !== "worked");
+  const first = failed[0];
+  if (!first?.last_run) return [];
+  const name = first.command.length > 60 ? `${[...first.command].slice(0, 57).join("")}…` : first.command;
+  const ended = first.last_run.result === "stopped" ? "was stopped before it finished" : `failed with exit code ${first.last_run.exit_code}`;
+  const detail = failed.length === 1
+    ? `The last run of “${name}” ${ended}, ${serverClock(first.last_run.started)}.`
+    : `The last runs of ${failed.length} cron jobs failed. The first is “${name}”, ${serverClock(first.last_run.started)}.`;
+  return [{ id: "cron", label: "Cron jobs", state: "attention", detail, fix: "cron" }];
+}
+
 // The Overview's checklist, in a fixed order. A partly deleted website has
 // no hosting account left to check, so it has the one line that says so.
 // restricted: the reader is a customer (the shell's viewer.restricted), so
-// no line sends it to a screen or an action only an admin has.
-export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true, canBackups = true): HealthLine[] {
+// no line sends it to a screen or an action only an admin has. cron: the
+// website's cron jobs, once read, for a reader who has that page.
+export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true, canBackups = true, cron?: WebsiteCron): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted, canFiles)];
-  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state, canBackups), diskLine(usage, restricted, canFiles)];
+  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state, canBackups), diskLine(usage, restricted, canFiles), ...cronLines(cron)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

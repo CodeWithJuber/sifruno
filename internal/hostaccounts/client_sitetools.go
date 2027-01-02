@@ -4,19 +4,22 @@ import "context"
 
 // Response bounds for the scheduled jobs, logs and usage routes. A log's
 // end is at most 256 KiB of text, which JSON may write six bytes to the
-// byte; a usage line is well under 512 bytes per account.
+// byte, as it may the jobs and what each printed last; a usage line is well
+// under 512 bytes per account.
 const (
 	maxLogResponseBytes   = 6*maxLogTailBytes + 64<<10
 	maxUsageResponseBytes = MaxAccounts * 512
+	maxCronResponseBytes  = 6*(maxCronLines+MaxCronJobs*maxCronOutput) + 64<<10
 )
 
-// Cron reads the account's scheduled jobs with their next runs.
+// Cron reads the account's scheduled jobs with their next runs and how the
+// last ones ended.
 func (c *client) Cron(ctx context.Context, id string) (CronResult, error) {
 	if !idPattern.MatchString(id) {
 		return CronResult{}, ErrInvalid
 	}
 	var out CronResult
-	if err := c.request(ctx, "GET", "/v1/accounts/"+id+"/cron", nil, &out); err != nil {
+	if err := c.requestBounded(ctx, "GET", "/v1/accounts/"+id+"/cron", nil, &out, maxCronResponseBytes); err != nil {
 		return CronResult{}, err
 	}
 	if out.Account.ID != id || len(out.Jobs) > MaxCronJobs {
@@ -38,7 +41,7 @@ func (c *client) SetCron(ctx context.Context, id string, in CronInput, actor str
 	err := c.exchange(ctx, c.http, "POST", "/v1/accounts/"+id+"/cron", struct {
 		Input CronInput `json:"input"`
 		Actor string    `json:"actor"`
-	}{in, actor}, cronRequestBytes, &out, maxResponseBytes)
+	}{in, actor}, cronRequestBytes, &out, maxCronResponseBytes)
 	if err != nil {
 		return CronResult{}, err
 	}

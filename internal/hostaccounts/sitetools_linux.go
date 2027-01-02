@@ -18,7 +18,8 @@ import (
 
 // The native side of scheduled jobs, logs and usage. Every path is fixed
 // and outside every home: the crontab directory and the log directories are
-// root's, so no tenant can put a link where root writes or reads.
+// root's, so no tenant can put a link where root writes or reads. Only how
+// the jobs' runs ended is read from the home (cron_runs_linux.go).
 //   - crontab: /var/spool/cron/<username>, root-owned 0600, written beside
 //     its target with O_EXCL|O_NOFOLLOW and renamed, as cronie's own crontab
 //     leaves it when root runs it (crontab.c: the owner is root when the
@@ -81,7 +82,7 @@ func (n *linuxSystem) SetCron(ctx context.Context, r record, content []byte) err
 	if ctx == nil || ctx.Err() != nil {
 		return ErrUnavailable
 	}
-	if !validUsername(r.Account.Username) || !idPattern.MatchString(r.Account.ID) || r.Account.UID < firstAccountID || r.Account.UID > lastAccountID || len(content) > len(cronFileHeader)+maxCronLines {
+	if !validUsername(r.Account.Username) || !idPattern.MatchString(r.Account.ID) || r.Account.UID < firstAccountID || r.Account.UID > lastAccountID || len(content) > maxCrontabBytes {
 		return ErrInvalid
 	}
 	dir, e := n.cronDirectory()

@@ -28,6 +28,9 @@ export const helperPatienceMs = 3 * 60 * 1000;
 export const recentMs = 60 * 60 * 1000;
 
 export const releasesPage = "https://github.com/CodeWithJuber/sifruno/releases";
+// install.sh's exit status (WENT_BACK) of an update that failed and put the
+// release from before it back.
+export const wentBackStatus = 20;
 export const updateLogPath = "/var/lib/sifruno-update/update.log";
 export const updateDocs = "docs/installation.md, Update Sifruno";
 
@@ -168,7 +171,11 @@ export function runView(report: UpdatesReport, now: Date = new Date(), watched =
     case "running": return { kind: "running", tag: run.tag, ...(run.started_at ? { startedAt: run.started_at } : {}) };
     case "succeeded": return recent || !installedNow ? { kind: "succeeded", tag: run.tag, ...(run.finished_at ? { finishedAt: run.finished_at } : {}), panelBehind: !installedNow } : { kind: "quiet" };
     case "failed":
-      if (installedNow) return { kind: "quiet" };
+      // The panel is the new release, but the update ended before its last
+      // step. Later it is a line under the release: it may have been finished
+      // on the server since.
+      if (installedNow) return recent ? { kind: "problem", problem: { what: `The update to ${target} stopped before it finished`, why: `The panel runs ${target}, but the update ended${run.exit_status !== undefined ? ` with exit status ${run.exit_status}` : ""} before its last step, so a part of the server may still be on the release from before.`, next: `If you have finished it on the server since, there is nothing to do. Otherwise read the output under Technical details, fix what it names, and update from the command line (${updateDocs}).`, technical, status: 0 } } : { kind: "quiet" };
+      if (run.exit_status === wentBackStatus && report.installed.release) return { kind: "problem", problem: { what: `${target} did not start, so this server went back to ${report.installed.version}`, why: "The update put the release from before it back by itself. Websites kept running, and your customers, settings and websites are as they were.", next: "There is nothing you need to do now. Report the output under Technical details to Sifruno, and wait for the next release before you update again.", technical, status: 0 } };
       return { kind: "problem", problem: { what: `The update to ${target} failed`, why: `The update stopped${run.exit_status !== undefined ? ` with exit status ${run.exit_status}` : ""} before it finished. This panel still runs ${report.installed.release ? `Sifruno ${report.installed.version}` : "the build it ran before"}.`, next: `Read the output under Technical details and fix what it names, then press Update now again, or update from the command line (${updateDocs}).`, technical, status: 0 } };
     case "interrupted":
       if (installedNow) return { kind: "quiet" };

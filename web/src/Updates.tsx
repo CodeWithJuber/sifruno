@@ -186,7 +186,9 @@ export function Updates() {
         {headline ? <>
           <h2 className="wrap-anywhere">{headline}</h2>
           <div className="text-sm text-muted-foreground" data-testid="updates-installed">{installedSentence(report.installed)}.</div>
-        </> : <h2 data-testid="updates-installed">{installedSentence(report.installed)}</h2>}
+        </> : running && report.installed.version === run.tag ? <h2 data-testid="updates-installed">The update is not finished yet</h2>
+          // The new panel answers before the update is over, so it is not called installed.
+          : <h2 data-testid="updates-installed">{installedSentence(report.installed)}</h2>}
         {!report.installed.release && <>
           <div className="text-sm text-muted-foreground" data-testid="updates-development">{report.installed.version === "unknown"
             ? "This server runs a build that does not say which version it is, so Sifruno cannot tell whether a release is newer or older than it."
@@ -196,6 +198,7 @@ export function Updates() {
       </div>
 
       {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
+      {running && model.gaveUp && recoveryGuide}
       {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>Sifruno {run.tag} is installed</AlertTitle>
@@ -260,7 +263,7 @@ export function Updates() {
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel restarts and may not answer for a minute or two.</li>
           <li>Websites keep running.</li>
-          <li>The release running now is kept, so you can go back to it.</li>
+          <li>The release running now is kept. If the new one does not start, the server goes back to it by itself.</li>
           <li>This page shows how the update went when the panel is back.</li>
         </ul>
         {recoveryGuide}

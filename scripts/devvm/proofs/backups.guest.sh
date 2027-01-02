@@ -6,7 +6,8 @@
 # broken (files deleted, a table dropped), restored, and serves again; a
 # restore of the database alone leaves no later page in the page cache; a
 # 1 GiB sparse file in the site comes back sparse; the repository password
-# is shown until it is confirmed saved, then never again; the drill passes;
+# is shown until it is confirmed saved, then never again; the drill passes; a
+# drill cut off by a stopped server leaves a lock that stops no later backup;
 # no password is in any process's arguments. Prints PASS/FAIL per check,
 # and SKIP for a part this broker state cannot show.
 set -uo pipefail
@@ -80,11 +81,15 @@ echo
 echo "## 2. The broker runs with the web operation on"
 ols_user="$(awk '$1=="workerUser"{w=$2} $1=="user"&&!u{u=$2} END{print w?w:u}' "$LSWS/conf/httpd_config.conf")"
 ols_user="${ols_user:-nobody}"
-systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
-systemctl reset-failed sifruno-broker-proof 2>/dev/null
-systemd-run --quiet --unit sifruno-broker-proof --collect \
-  "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
-for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
+start_broker() {
+  systemctl stop sifruno-broker-proof sifruno-broker 2>/dev/null
+  systemctl reset-failed sifruno-broker-proof 2>/dev/null
+  rm -f -- "$SOCKET"
+  systemd-run --quiet --unit sifruno-broker-proof --collect \
+    "$BIN/hostbroker" --state "$STATE" --socket "$SOCKET" --homes /home --controller-uid "$(id -u sifpanel)" --web-user "$ols_user"
+  for _ in $(seq 1 60); do [ -S "$SOCKET" ] && break; sleep 1; done
+}
+start_broker
 check "the broker started with --web-user $ols_user" test -S "$SOCKET"
 install -d -o sifpanel -g sifpanel -m 0700 "$PANEL"
 status="$(drive backup-status)" || fail "the broker answers the backup status"
@@ -315,7 +320,37 @@ check "the drill compared the restored files with the snapshot's list (${compare
 check "the drill left no staging folder" bash -c "[ -z \"\$(ls -A /var/lib/sifruno-restore)\" ]"
 
 echo
-echo "## 11. No password in any process argument"
+echo "## 11. A restore test cut off by a stopped server stops no backup"
+# Everything of the broker is killed at once while restic's own test holds the
+# repository. Another restic on the storage server says whether its lock stayed.
+others() { RESTIC_PASSWORD_FILE="$STATE/backup/password" "$RESTIC" --no-cache --repo "$REPO" snapshots >/dev/null 2>&1; }
+stayed=no
+for _ in 1 2 3 4 5; do
+  drive drill --id "$id" --reason 'A drill that is cut off' >/dev/null 2>&1 &
+  cut=$!
+  while kill -0 "$cut" 2>/dev/null; do
+    pgrep -f "^$RESTIC .* check --read-data-subset" >/dev/null && [ -n "$(ls -A "$REPO/locks")" ] && { sleep 0.5; break; }
+    sleep 0.1
+  done
+  systemctl kill --signal=KILL sifruno-broker-proof
+  wait "$cut" 2>/dev/null
+  sleep 1
+  others
+  [ $? -eq 11 ] && { stayed=yes; break; }
+  start_broker
+done
+check "the lock of the killed test keeps every other restic out" test "$stayed" = yes
+start_broker
+start=$(date +%s)
+listed="$(drive backups --id "$id" 2>"$WORK/cut.err")"
+check "the backups are listed all the same, after $(( $(date +%s) - start )) s" bash -c "printf '%s' '$listed' | grep -q '$snap'"
+start=$(date +%s)
+check "and the next backup works" drive backup --id "$id" --db "$DB" --reason 'After a drill that was cut off'
+echo "  took $(( $(date +%s) - start )) s"
+check "the dead lock is gone" test -z "$(ls -A "$REPO/locks")"
+
+echo
+echo "## 12. No password in any process argument"
 samples="$(grep -c '^--$' "$WORK/ps-samples.txt")"
 echo "  process-argument samples taken during the backup and the restore: $samples"
 check "no process argument held the repository, database or admin password" bash -c \
@@ -325,7 +360,7 @@ check "the broker's answers hold no password" bash -c \
   "! grep -qF -f <(for f in $STATE/backup/password $PANEL/db-password $PANEL/admin-password; do cat \$f; echo; done) $WORK/target.err $WORK/backup.err $WORK/restore.err $WORK/drill.err"
 
 echo
-echo "## 12. Clean up the proof site"
+echo "## 13. Clean up the proof site"
 drive delete --id "$id" --revision "$rev" --reason 'Remove the backup proof site' >/dev/null || fail "the broker deletes the account"
 check "the Linux user is gone" bash -c "! getent passwd $SITE_USER"
 sql "DROP DATABASE IF EXISTS \`$DB\`; DROP USER IF EXISTS '$DB'@'localhost'"

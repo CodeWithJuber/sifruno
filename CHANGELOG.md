@@ -22,6 +22,12 @@
   page took the secret out of the address, and then said that it needs the whole
   link once the panel had found out who is signed in. The one-click sign-in link
   from a billing system had the same fault.
+- **A server that stopped in the middle of the weekly clean-up or restore test
+  goes on making backups.** The run that was cut off left its lock on an SFTP
+  backup storage. Until the next weekly clean-up no backup was made then, and a
+  website's list of backups did not open. The Panel helper now takes such a lock
+  away the first time it uses the storage after its start. A lock that a running
+  program holds stays.
 
 ## [0.9.11] - 2027-01-02
 

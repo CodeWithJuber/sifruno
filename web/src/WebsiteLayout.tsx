@@ -44,6 +44,7 @@ import { HomeHostContact } from "@/shell/HostContact";
 import { containerSection, gitSection, limitsSection, phpSettingsSection, sftpSection } from "@/shell/tools";
 import { LoadingState } from "@/shell/views";
 import { ContainerSection } from "@/websites/ContainerSection";
+import { AskHost } from "@/websites/AskHost";
 import { PhpSettingsRows } from "@/websites/PhpSettingsSection";
 import { WordPressUpdatesSection } from "@/websites/WordPressUpdatesSection";
 import { LiveUse, ResourceHistorySection, UseRow, useResourceUse } from "@/websites/ResourceUseSection";
@@ -444,6 +445,7 @@ export function WebsiteOverviewTab() {
       </ol>
       {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
     </section>
+    <AskHost key={site.account_id} accountId={site.account_id} domain={site.domain} />
     {/* The menu's foot has the host's name and contact; on a phone the menu is closed. */}
     {viewer.restricted && <HomeHostContact className="md:hidden" />}
   </TabBody>;

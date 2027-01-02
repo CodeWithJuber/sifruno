@@ -67,6 +67,9 @@ export interface Shell {
   // How many other servers are saved, so that the sidebar lists Servers. The
   // Servers page hands a new number here.
   setOtherServers: (count: number) => void;
+  // How many of the customers' requests wait for an answer, for the count
+  // beside Requests in the menu. The Requests page hands a new number here.
+  setOpenRequests: (count: number) => void;
 }
 
 export const ShellContext = createContext<Shell | null>(null);

@@ -68,7 +68,7 @@ export function DiskRow({ site, onChanged, onReload, announcer }: LimitsSectionP
     if (ok) setOpen(false);
   };
 
-  return <SettingRow title="Disk limit" testId="site-disk" state={site.quota_mib ? diskLimitText(site.quota_mib) : "None set"} below={<>
+  return <SettingRow id="disk-limit" className="scroll-mt-20" title="Disk limit" testId="site-disk" state={site.quota_mib ? diskLimitText(site.quota_mib) : "None set"} below={<>
     {!open && saved === site.quota_mib && change.said("disk") && <Done text={change.said("disk")} testId="site-disk-outcome" />}
     {open && <form onSubmit={save} noValidate className="flex flex-col gap-4" aria-label={`Increase the disk limit of ${site.domain}`}>
       <Field className="max-w-64" data-invalid={shown ? "true" : undefined}>

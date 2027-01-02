@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar } from "@/components/ui/sidebar";
 import type { AuthSession } from "@/lib/auth-api";
 import type { HostContact } from "@/lib/host-contact";
+import { formatNumber } from "@/lib/format";
 import { tabRoute } from "@/lib/site-page";
 import type { SiteTab, SiteTabId } from "@/lib/site-page";
 import type { ShownBrand } from "@/shell/context";
@@ -108,9 +109,11 @@ export interface PanelSidebarProps {
   brand: ShownBrand;
   // Whether another server is saved, so that Servers is in the menu.
   otherServers: boolean;
+  // How many of the customers' requests wait for an answer.
+  openRequests: number;
 }
 
-export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, brand, otherServers }: PanelSidebarProps) {
+export function PanelSidebar({ direction, page, website, reading, role, makes, theme, onToggleTheme, session, onSignOut, query, onQueryChange, onSearchEverything, searchRef, tools, hostContact, brand, otherServers, openRequests }: PanelSidebarProps) {
   const { setOpenMobile } = useSidebar();
   useLanguage();
   useProductName();
@@ -146,6 +149,9 @@ export function PanelSidebar({ direction, page, website, reading, role, makes, t
     return <SidebarMenuItem key={p.id}>
       <SidebarMenuButton isActive={lit === p.id} render={<Link to={p.path} activeOptions={{ exact: true }} />} onClick={closeMobile} data-testid={p.testId} className={entryClass}>
         <Icon aria-hidden="true" /><span>{t(p.label)}</span>
+        {p.id === "requests" && openRequests > 0 && <span className="ms-auto shrink-0 rounded-full border border-sidebar-border bg-sidebar-accent px-2 text-xs tabular-nums" data-testid="nav-requests-open">
+          <span aria-hidden="true">{formatNumber(openRequests)}</span><span className="sr-only">{tn(openRequests, "{n} waits for an answer", "{n} wait for an answer")}</span>
+        </span>}
       </SidebarMenuButton>
       {actions.length > 0 && <SidebarMenuSub className="me-0 ms-4 gap-1 py-1">
         {actions.map((a) => {

@@ -49,6 +49,7 @@ const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers
 const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
 const MailQueuePage = lazy(() => import("@/MailQueue").then((m) => ({ default: m.MailQueuePage })));
 const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
+const RequestsPage = lazy(() => import("@/customers/RequestsPage").then((m) => ({ default: m.RequestsPage })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
 const WebsiteJob = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.WebsiteJob })));
@@ -326,6 +327,10 @@ export function DnsView() {
 
 export function CertificatesView() {
   return <CertificatesPage />;
+}
+
+export function RequestsView() {
+  return <RequestsPage />;
 }
 
 export function MailQueueView() {

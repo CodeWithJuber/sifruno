@@ -17,6 +17,7 @@ import type { AuthSession } from "@/lib/auth-api";
 import { getShownBrand, supportLink, tabIcon } from "@/lib/brand";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
+import { getCustomerRequests, requestsRoute } from "@/lib/customer-requests";
 import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
@@ -354,6 +355,17 @@ export function AppShell() {
     listServers({ signal: controller.signal }).then((list) => setOtherServers(list.servers.length)).catch(() => { /* Settings still leads to the page, which shows the problem. */ });
     return () => controller.abort();
   }, [serversSession]);
+  // How many of the customers' requests wait, for the count beside Requests in
+  // the menu: once a session, and again on each refresh.
+  const [openRequests, setOpenRequests] = useState(0);
+  const requestsSession = signedIn && !limited && allows(auth.session, requestsRoute) ? auth.session?.username ?? "" : undefined;
+  useEffect(() => setOpenRequests(0), [requestsSession]);
+  useEffect(() => {
+    if (requestsSession === undefined) return;
+    const controller = new AbortController();
+    getCustomerRequests({ signal: controller.signal }).then((list) => setOpenRequests(list.open)).catch(() => { /* The page shows the problem. */ });
+    return () => controller.abort();
+  }, [requestsSession, revision]);
   const findsCustomers = signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
   const customersWanted = findsCustomers && paletteOpen;
   useEffect(() => {
@@ -402,7 +414,7 @@ export function AppShell() {
   const { wordPressAdmin, view: wordPressAdminView } = useWordPressAdminState(viewer, hostNameOf(hostContact));
   const shell: Shell = { revision, refresh, server, services, platform, range, setRange, setPageResource, setWebsite, actionsSlot, setActionsSlot,
     viewer, viewAs, endViewAs, signOut: signOutNow, wordPressAdmin, setSession: (session: AuthSession) => onSession(session, false),
-    hostContact, setHostContact, brand, reloadBrand, setOtherServers };
+    hostContact, setHostContact, brand, reloadBrand, setOtherServers, setOpenRequests };
 
   // A restricted session's tools: each opens only where its login may read
   // what the tool shows (its tab's routes, as site-page.ts names them).
@@ -548,7 +560,7 @@ export function AppShell() {
     <TooltipProvider>
       {skipLink}
       <SidebarProvider>
-        <PanelSidebar direction={direction} page={page} website={sidebarWebsite} reading={menuRole === "customer" && limited && !panelId && !readSites} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} brand={brand} otherServers={otherServers > 0}
+        <PanelSidebar direction={direction} page={page} website={sidebarWebsite} reading={menuRole === "customer" && limited && !panelId && !readSites} role={menuRole} makes={makes} theme={theme} onToggleTheme={toggleTheme} session={signedIn ? auth.session : null} onSignOut={() => void endSession()} hostContact={limited ? hostContact : undefined} brand={brand} otherServers={otherServers > 0} openRequests={openRequests}
           query={menuQuery} onQueryChange={setMenuQuery} onSearchEverything={searchEverything} searchRef={menuSearch} tools={menuTools} />
         <div className="flex min-w-0 flex-1 flex-col bg-background">
           {/* Only where the sidebar is a menu behind a button: the button,

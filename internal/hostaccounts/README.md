@@ -3387,6 +3387,45 @@ itself.
   job that leaves a process behind with its output open counts as running
   until that one ends, as crond also waits for it.
 
+### Run now
+
+`RunCronNow` (`POST /v1/accounts/{id}/cron/run`, input `job`,
+`expected_revision`, `request`) starts one saved job once. The caller sends no
+command: `job` is the name of the job's record (`CronJobID`), and the broker
+takes the command from its own stored set, at the revision the caller read it.
+
+- **When.** Only for an active account with no unfinished operation, install or
+  restore, and only while the installed crontab is the stored set
+  (`VerifyCron`) and `cron_run.sh` is in place, so that the result can be
+  shown. Otherwise `conflict` or `unavailable`, and nothing starts. It is not
+  journaled and does not raise the revision; the panel's activity log has it.
+- **What root starts.** `systemd-run --scope` with the unit
+  `sifruno-cronrun-<uid>-<job>.scope` in `user-<uid>.slice`, then `setpriv`
+  (the account's UID and GID, no supplementary group, no_new_privs, no
+  capability), `env --chdir=<home>` and `/bin/sh cron_run.sh <job>`, with the
+  command in `c` as the crontab's line has it. The environment is
+  `SHELL`, `HOME`, `LOGNAME`, `USER`, `PATH=/usr/bin:/bin` and `MAILTO=`; the
+  standard files are `/dev/null`; nproc 4096 and no core file are set on the
+  process. That crond's jobs get no other variable through PAM on AlmaLinux 9
+  is believed, not checked on a server. Unlike a job of crond, a run cannot
+  use a setuid program.
+- **One at a time.** Refused with `cron_running` while the record shows a run
+  that goes on (the schedule's or this) or the unit is there; systemd itself
+  holds at most one unit of a name. A request with the same `request` is
+  answered again for an hour and starts nothing (a restarted broker has
+  forgotten it). The schedule is not held back: crond starts the job at its
+  time also while a run of Run now goes on, as it does over its own.
+- **The end.** The broker answers once the run's shell is the account's and
+  does not wait. The scope is not in the broker's service, so a restart of the
+  broker leaves the run alone. After 15 minutes (`CronNowLimit`,
+  `RuntimeMaxSec`) systemd kills every process in the scope, also one that
+  the command left behind; the record then reads as stopped. A suspend or a
+  delete ends the run with the account's other processes.
+- **By hand.** When each run was started is kept in the
+  `hostaccounts-cron-now-v1` bucket, so the list marks its result `by_hand`
+  and no email about failed jobs follows it. A run of the schedule that
+  starts within 30 seconds of a press is marked too.
+
 ## Logs and usage
 
 `GET /v1/accounts/{id}/logs/access` and `/logs/error` return the end of the

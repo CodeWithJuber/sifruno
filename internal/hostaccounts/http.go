@@ -1413,6 +1413,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "dns_name_taken", 409
 	case errors.Is(err, ErrDNSNameKept):
 		code, status = "dns_name_kept", 409
+	case errors.Is(err, ErrCronRunning):
+		code, status = "cron_running", 409
 	case errors.Is(err, ErrDNSOff):
 		code, status = "dns_off", 409
 	case errors.Is(err, ErrConflict):

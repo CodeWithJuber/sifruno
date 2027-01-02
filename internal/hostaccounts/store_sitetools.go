@@ -39,6 +39,11 @@ type siteToolsSystem interface {
 	CronRecords(a Account, names []string) ([]cronRecord, int64)
 	// InstallCronRun puts that file in place, where it is not.
 	InstallCronRun() error
+	// CronNowRunning reports whether a run that Run now started of the job of
+	// this name (cronRecordName) is still there, and StartCronNow starts one
+	// (cron_now.go). It returns once the run is there, not at its end.
+	CronNowRunning(ctx context.Context, r record, name string) (bool, error)
+	StartCronNow(ctx context.Context, r record, job CronJob) error
 	// TailLog reads the end of a site's access or error log.
 	TailLog(ctx context.Context, site, kind string) (LogTail, error)
 	// QuotaUsage reads the XFS user quota of these account UIDs.
@@ -163,9 +168,12 @@ func (s *store) addCronRuns(out *CronResult) {
 	if !out.Recorded {
 		return
 	}
-	now := time.Now()
+	now, starts := time.Now(), s.cronNowStartsOf(out.Account.ID)
 	for i := range records {
 		out.Jobs[i].LastRun, out.Jobs[i].RunningSince = cronRunOf(records[i], since, now)
+		if run := out.Jobs[i].LastRun; run != nil {
+			run.ByHand = byHand(starts[names[i]], run.Started)
+		}
 	}
 }
 

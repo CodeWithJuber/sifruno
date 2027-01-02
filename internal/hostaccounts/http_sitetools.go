@@ -15,11 +15,13 @@ import (
 //	GET  /v1/accounts/{id}/cron         the installed jobs with their next runs
 //	                                    and how the last ones ended
 //	POST /v1/accounts/{id}/cron         jobs, expected_revision, reason
+//	POST /v1/accounts/{id}/cron/run     job, expected_revision, request: starts
+//	                                    one saved job now (cron_now.go)
 //	GET  /v1/accounts/{id}/logs/access  the end of the site's access log
 //	GET  /v1/accounts/{id}/logs/error   the end of the site's error log
 //	GET  /v1/accounts/{id}/usage        disk and this month's traffic
 //	GET  /v1/usage                      the same for every account
-var siteToolsPath = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/(cron|usage|logs/access|logs/error)$`)
+var siteToolsPath = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/(cron|cron/run|usage|logs/access|logs/error)$`)
 
 func siteToolsRoute(path string) bool {
 	return path == "/v1/usage" || siteToolsPath.MatchString(path)
@@ -87,7 +89,23 @@ func serveSiteTools(ctx context.Context, w http.ResponseWriter, r *http.Request,
 		}
 		s.addCronRuns(&result)
 		json.NewEncoder(w).Encode(result)
-	case r.Method != "GET":
+	case r.Method == "POST" && what == "cron/run":
+		var in struct {
+			Input CronNowInput `json:"input"`
+			Actor string       `json:"actor"`
+		}
+		if decodeBody(w, r, &in, []string{"job", "expected_revision", "request"}) != nil {
+			writeError(w, ErrInvalid)
+			return
+		}
+		result, err := s.runCronNow(ctx, id, in.Input, in.Actor)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		s.addCronRuns(&result)
+		json.NewEncoder(w).Encode(result)
+	case r.Method != "GET" || what == "cron/run":
 		writeError(w, ErrNotFound)
 	case !noBody(r):
 		writeError(w, ErrInvalid)

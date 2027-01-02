@@ -16,8 +16,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
 3. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
 4. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
-5. **No message tells of a failed cron job.** The website's Cron jobs page and its Overview say so to who opens them. Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs; neither the Customer's Home nor the list of Websites names such a job. Logs show their last lines without statistics.
-6. **SFTP takes keys only**, no password.
+5. **SFTP takes keys only**, no password.
 
 ## Fixed since
 
@@ -130,6 +129,7 @@ Account       at the foot
 | Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |
+| Tell a customer that a cron job of its website failed | Settings, **Alerts**, **Emails to customers about failed cron jobs**: turn it on once. The panel emails the schedule, the time and the exit code, and the customer reads what it printed on the website's Cron jobs page |
 | Find the websites that serve the most | Websites, in the order **Most traffic this month**: each row then says its traffic |
 | Make the mailboxes of a whole office | The website's Email > **Make several**: a name a line, or a CSV file with name, password and size in MB. The panel makes the passwords that are left out and shows them once |
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |

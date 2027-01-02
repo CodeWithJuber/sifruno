@@ -297,6 +297,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-customer-emails": "Changed the emails to customers about disk space",
   "save-customer-emails:on": "Turned on emails to customers about disk space",
   "save-customer-emails:off": "Turned off emails to customers about disk space",
+  "save-cron-emails": "Changed the emails to customers about failed cron jobs",
+  "save-cron-emails:on": "Turned on emails to customers about failed cron jobs",
+  "save-cron-emails:off": "Turned off emails to customers about failed cron jobs",
   // AI help
   "save-ai-help": "Changed the AI help settings",
   "save-ai-help:on": "Turned AI help on",

@@ -939,14 +939,14 @@ Under **Settings**, **Tell other programs**, an admin enters the address of a pr
 This is apart from **Alerts**, which tell a person about a problem on the server.
 
 - **The address** starts with `https://` and its certificate must be one this server trusts. A program on your own network works too; one on this server itself (`127.0.0.1`) is refused, and a redirect is not followed. It can hold a token, so the panel never shows it again, only its host name. There can be 5 programs.
-- **The signing secret** is made by the panel and shown once. Put it into the program, which checks with it that a message is from your panel. **Replace the secret**, in the menu beside the program, makes a new one; for 24 hours messages are signed with both.
+- **The signing secret** is made by the panel and shown once. Put it into the program, which checks with it that a message is from your panel. **Replace the secret**, in the menu beside the program, makes a new one; for 24 hours messages are signed with the one before too. If the new one is lost, replace it again: each secret replaced in the last 24 hours still signs, so the one the program has goes on working.
 - **Send a test** sends one message with `"test": true`, also while the program is turned off, and says how it went.
 - **When a message does not arrive** (any answer but 2xx, or none within 10 seconds), it is tried again after about 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours, and then given up. What waits is kept on disk and goes out after a restart of the panel. At most 500 events wait for one program; after that the oldest is thrown away, and the page says how many were. A program is never turned off by itself: when nothing arrived for a day, the page says so.
 - **Turn off or remove a program** and what waits for it is thrown away. What happens while it is off is not sent later.
 - **Last messages** lists the last 50, with the result and the next try.
 - Only an admin's own session can read or change any of this, and Activity records each change without the address. It is kept in `webhooks/` in the panel's state folder. The copy of the panel's settings on your backup storage holds the programs with their addresses and secrets, but not the events that waited.
 
-Messages can come twice, and not always in the order things happened. A change you make in another way than through this panel, such as with a command as root, is not told. Neither are previews of pull requests, websites under **Static sites (old)**, and what happens on your other servers: set it up on each. Saving a changed plan that websites already have sends nothing; giving a website another plan does.
+Messages can come twice, and not always in the order things happened. A website whose delete stopped halfway is told as deleted when the delete is finished. Not told are a backup or restore that a restart of the panel cut off, a change whose result the panel never learned, and a change you make in another way than through this panel, such as with a command as root. Neither are previews of pull requests, websites under **Static sites (old)**, and what happens on your other servers: set it up on each. Saving a changed plan that websites already have sends nothing; giving a website another plan does.
 
 #### What a message holds
 
@@ -960,10 +960,10 @@ A POST request with a JSON body, such as:
 | --- | --- |
 | `website.created` | `website`, `customers`, `kind`: `wordpress`, `php`, `app`, `copy` (a test copy), `moved` (from another server) or `account` (made through the WHM API) |
 | `website.suspended`, `website.resumed`, `website.deleted` | `website`, `customers` |
-| `website.plan_changed` | `website`, `customers`, `plan` |
+| `website.plan_changed` | `website`, `customers`, `plan` (left out when the website is on no plan any more) |
 | `customer.created`, `customer.turned_off`, `customer.turned_on`, `customer.removed` | `customer` |
-| `backup.failed` | `website`, `customers` |
-| `restore.finished`, `restore.failed` | `website`, `customers`, `restored`: `both`, `files`, `database` or `item` (one file or folder) |
+| `backup.failed`, `restore.failed` | `website`, `customers` |
+| `restore.finished` | `website`, `customers`, `restored`: `both`, `files`, `database` or `item` (one file or folder) |
 | `webhook.test` | `test` |
 
 `customers` holds the usernames of the customers who have the website, and is left out when nobody has it. `by` is `admin`, `customer`, `api_token` or `automatic`. There is never a password, a link, an email address, a file path, an IP address or a server's error text in it. Ignore fields and types you do not know: later releases can add some.

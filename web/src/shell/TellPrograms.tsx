@@ -38,8 +38,12 @@ type Change = ReturnType<typeof useChange<string>>;
 type Ask = (name: string, what: string, work: (revision: number, csrf: string) => Promise<Programs>, said: (data: Programs) => string) => Promise<Programs | undefined>;
 type Trouble = (names: string[]) => ReactNode;
 
-function ProgramForm({ program, events, busy, refused, onSave, onCancel }: { program?: Program; events: string[]; busy: boolean; refused?: { field: DraftField; why: string }; onSave: (draft: Draft) => void; onCancel: () => void }) {
+function ProgramForm({ program, events, revision, busy, refused, onSave, onCancel }: { program?: Program; events: string[]; revision: number; busy: boolean; refused?: { field: DraftField; why: string }; onSave: (draft: Draft, from: number) => void; onCancel: () => void }) {
   const ids = useId();
+  // The form shows what was saved when it opened, and a save of it names that
+  // revision: what is read again since (the header's refresh) may be another
+  // admin's change, which must be refused (409) and not replaced.
+  const [from] = useState(revision);
   const [draft, setDraft] = useState<Draft>(() => program ? { name: program.name, address: "", events: program.events, on: program.on } : { name: "", address: "", events: [], on: true });
   const [checked, setChecked] = useState(false);
   const { form } = useRowForm(true);
@@ -52,7 +56,7 @@ function ProgramForm({ program, events, busy, refused, onSave, onCancel }: { pro
     setChecked(true);
     const first = (["name", "address", "events"] as const).find((field) => found[field]);
     if (first) { document.getElementById(`${ids}-${first}`)?.focus(); return; }
-    onSave(draft);
+    onSave(draft, from);
   };
   const tick = (event: string, on: boolean) => set({ events: events.filter((one) => one === event ? on : draft.events.includes(one)) });
   const all = draft.events.length === events.length;
@@ -109,7 +113,7 @@ function SecretOnce({ secret, replaced, onDone }: { secret: string; replaced: bo
   return <Alert variant="info" role="status" data-testid="program-secret">
     <AlertTitle>Put this secret into the program now</AlertTitle>
     <AlertDescription className="flex min-w-0 flex-col gap-3">
-      <p>The program checks with it that a message is from this panel. It is shown only now. If it is lost, make a new one with “Replace the secret”.{replaced && " For 24 hours messages are signed with the old one too."}</p>
+      <p>The program checks with it that a message is from this panel. It is shown only now. If it is lost, make a new one with “Replace the secret”.{replaced && " For 24 hours messages are signed with the one before too."}</p>
       <Field className="max-w-xl">
         <FieldLabel htmlFor={id}>Signing secret</FieldLabel>
         <Input id={id} ref={field} readOnly dir="ltr" translate="no" spellCheck={false} autoComplete="off" className="bg-card font-mono" value={secret} onFocus={(event) => event.currentTarget.select()} data-testid="program-secret-value" />
@@ -132,8 +136,8 @@ function ProgramRow({ program, data, change, ask, trouble, refused, secret, onSe
   const names = { change: `change ${id}`, secret: `secret ${id}`, remove: `remove ${id}`, test: `test ${id}` };
   const begin = (next: Doing) => { change.reset(); setDoing(next); };
   const stop = () => { change.reset(); setDoing(undefined); requestAnimationFrame(() => button.current?.focus()); };
-  const save = async (draft: Draft) => {
-    if (await ask(names.change, whatFailed.change, (revision, csrf) => changeProgram(id, draft, revision, csrf), () => "Saved.")) { setDoing(undefined); requestAnimationFrame(() => button.current?.focus()); }
+  const save = async (draft: Draft, from: number) => {
+    if (await ask(names.change, whatFailed.change, (_, csrf) => changeProgram(id, draft, from, csrf), () => "Saved.")) { setDoing(undefined); requestAnimationFrame(() => button.current?.focus()); }
   };
   const confirm = async (event: FormEvent) => {
     event.preventDefault();
@@ -151,11 +155,11 @@ function ProgramRow({ program, data, change, ask, trouble, refused, secret, onSe
       {note.bad ? <TriangleAlert className="size-4 shrink-0 translate-y-0.5 text-warning" aria-hidden="true" /> : <Clock className="size-4 shrink-0 translate-y-0.5 text-muted-foreground" aria-hidden="true" />}{note.text}
     </p>)}
     {secret && <SecretOnce secret={secret.value} replaced={secret.replaced} onDone={() => { onSecret(undefined); requestAnimationFrame(() => button.current?.focus()); }} />}
-    {doing === "change" && <ProgramForm program={program} events={data.events} busy={busy} refused={refused} onSave={(draft) => void save(draft)} onCancel={stop} />}
+    {doing === "change" && <ProgramForm program={program} events={data.events} revision={data.revision} busy={busy} refused={refused} onSave={(draft, from) => void save(draft, from)} onCancel={stop} />}
     {(doing === "secret" || doing === "remove") && <form ref={form} className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void confirm(event)} data-testid={`program-${doing}-form`}>
       <p className="max-w-prose text-sm">{doing === "remove"
         ? `The panel stops telling ${program.name}, and forgets its address and secret${program.waiting ? ` and the ${program.waiting === 1 ? "event" : `${program.waiting} events`} waiting for it` : ""}. To stop for a while only, turn it off under Change.`
-        : "You get a new secret to put into the program. For 24 hours messages are signed with both, so nothing is lost while you change it."}</p>
+        : "You get a new secret to put into the program. For 24 hours messages are signed with the one before too, so nothing is lost while you change it."}</p>
       <div className="flex flex-wrap items-center gap-2">
         <BusyButton type="submit" variant={doing === "remove" ? "destructive" : "default"} busy={change.busy === names[doing]} busyLabel={doing === "remove" ? "Removing…" : "Replacing…"} data-testid="program-confirm">{doing === "remove" ? "Remove it" : "Replace the secret"}</BusyButton>
         <Button type="button" variant="outline" disabled={busy} onClick={stop} data-testid="program-cancel">Cancel</Button>
@@ -208,8 +212,8 @@ export function TellPrograms() {
   const [refusal, setRefusal] = useState<WebhooksError>();
   const add = useRef<HTMLButtonElement>(null);
   useLeaveGuard(secret !== undefined, "Leave this page? The signing secret is shown only once.");
-  // While something waits, look again, but never under an open form: it would
-  // be saved over a change it does not show.
+  // While something waits, look again, but never under an open form: what it
+  // says would change while it is filled in.
   const looking = Boolean(data?.webhooks.some((p) => p.waiting > 0)) && !change.busy && !adding && !doing && !problem;
   useEffect(() => {
     if (!looking) return;
@@ -259,7 +263,7 @@ export function TellPrograms() {
         doing={doing?.id === program.id ? doing.what : undefined} setDoing={(what) => { setRefusal(undefined); setAdding(false); setDoing(what && { id: program.id, what }); }} onGone={() => { setDoing(undefined); requestAnimationFrame(() => add.current?.focus()); }} />)}
       <SettingRow title={adding ? "Add a program" : none ? "Programs" : "Another program"} testId="program-add-row"
         state={!adding && (none ? "No program is told of anything yet." : full ? `There are ${data.most}, which is the most. Remove one to add another.` : `${data.webhooks.length} of ${data.most}.`)} below={<>
-          {adding && <ProgramForm events={data.events} busy={change.busy === "add"} refused={refused} onSave={(draft) => void saveNew(draft)} onCancel={() => { change.reset(); closeAdd(); }} />}
+          {adding && <ProgramForm events={data.events} revision={data.revision} busy={change.busy === "add"} refused={refused} onSave={(draft) => void saveNew(draft)} onCancel={() => { change.reset(); closeAdd(); }} />}
           {trouble(["add"])}
           <SavedLine testId="program-status" text={change.said((name) => name.startsWith("remove "))} />
           {!data.queue_saved && <p className="flex max-w-prose items-start gap-2 text-sm" data-testid="program-unsaved"><TriangleAlert className="size-4 shrink-0 translate-y-0.5 text-warning" aria-hidden="true" />The events that wait could not be written to the disk. They are still sent, but are lost if the panel stops. Check that the server has free disk space.</p>}

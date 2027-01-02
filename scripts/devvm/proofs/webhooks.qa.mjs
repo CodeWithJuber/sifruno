@@ -177,11 +177,18 @@ try {
   guestChecks(["waits"]);
   console.log(`  ${guest(["restart", new URL(origin).port, new URL(httpsOrigin).port])}`);
   guest(["answer", "204"]);
-  const both = await told("customer.removed", { many: 2, within: 4 * 60_000 });
-  check("the message arrived after the restart", both.length === 2 && both[1].answered === 204, `${both.length}`);
-  check("under the same id, with the same words", both[1]?.id === both[0].id && both[1]?.body === both[0].body);
-  check("signed anew for its own time", both[1]?.signed_with.join() === "0" && both[1]?.age < 60, `${both[1]?.age} s`);
-  check("not before its time", both[1]?.at - both[0].at > 50, `${Math.round(both[1]?.at - both[0].at)} s`);
+  // On a slow server the second try may come before the receiver takes it
+  // again; then it is the third, 5 minutes later.
+  let tries = [];
+  for (const since = Date.now(); ; await sleep(2000)) {
+    tries = got().filter((m) => m.message.type === "customer.removed");
+    if (tries.at(-1).answered === 204 || Date.now() - since > 9 * 60_000) break;
+  }
+  const last = tries.at(-1);
+  check("the message arrived after the restart", tries.length > 1 && last.answered === 204, `${tries.length} tries`);
+  check("under the same id, with the same words", tries.every((m) => m.id === refused.id && m.body === refused.body));
+  check("signed anew for its own time", last.signed_with.join() === "0" && last.age < 60, `${last.age} s`);
+  check("not before its time", tries.length > 1 && tries[1].at - tries[0].at > 50, `${Math.round(tries[1]?.at - tries[0].at)} s`);
   for (let i = 0; i < 20 && (await hooks()).webhooks[0].waiting; i++) await sleep(1000);
   check("nothing waits any more, and nothing is failing", (await hooks()).webhooks[0].waiting === 0 && (await hooks()).webhooks[0].failing_since === null);
 
@@ -194,6 +201,20 @@ try {
   check("the page shows another secret", /^whsec_/.test(second) && second !== first);
   await page.getByTestId("program-secret-done").click();
   guest(["secret"], [first, second]);
+  // The form was opened before another admin's change, and the page is read
+  // again under it.
+  await page.getByTestId("program-change").click();
+  const theirsNow = await hooks();
+  const rename = (name, expected_revision) => call("POST", `/api/v1/webhooks/${hook.id}`, { name, events: theirsNow.events, on: true, expected_revision });
+  check("another admin renames the program", (await rename("Billing two", theirsNow.revision)).status === 200);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByTestId("program").getByText("Billing two", { exact: true }).waitFor();
+  await page.getByTestId("program-save").click();
+  await page.getByTestId("program-load-saved").waitFor();
+  check("a form from before that is refused, and the change stays", (await hooks()).webhooks[0].name === "Billing two");
+  await page.getByTestId("program-load-saved").click();
+  await page.getByTestId("program-form").waitFor({ state: "detached" });
+  check("the name is put back", (await rename("Billing", (await hooks()).revision)).status === 200);
   check("the website is deleted", (await call("POST", `/api/v1/websites/sites/${id}/delete`, { confirm_domain: domain, expected_revision: (await site()).revision })).status === 200);
   const [deleted] = await told("website.deleted", { within: 2 * 60_000 });
   check("website.deleted: signed with the new secret and the old one", deleted?.signed_with.join() === "0,1" && deleted.signatures === 2 && deleted.message.data.website.domain === domain, JSON.stringify(deleted?.signed_with));
@@ -219,6 +240,9 @@ try {
 
   step("8. What is kept where");
   const all = got();
+  const ids = (type) => new Set(all.filter((m) => m.message.type === type).map((m) => m.id)).size;
+  const once = ["website.created", "customer.created", "website.suspended", "website.resumed", "customer.turned_off", "customer.turned_on", "customer.removed", "website.deleted"];
+  check("each thing that happened was told of once, and nothing else was", once.every((type) => ids(type) === 1) && all.every((m) => [...once, "webhook.test"].includes(m.message.type)), once.map((type) => `${type} ${ids(type)}`).join(", "));
   check("every message had a signature of the secret that was shown", all.length > 0 && all.every((m) => m.signed_with.includes(0)), `${all.filter((m) => !m.signed_with.includes(0)).length} of ${all.length}`);
   const activity = JSON.stringify((await call("GET", "/api/v1/activity")).value);
   check("Activity has each change", ["add-webhook", "send-test-webhook", "replace-webhook-secret", "change-webhook", "remove-webhook"].every((operation) => activity.includes(`"${operation}"`)));

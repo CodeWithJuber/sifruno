@@ -40,6 +40,11 @@
 
 ### Fixed
 
+- **A Git host cannot fill the memory of a website.** For **Deploy from Git**,
+  the panel reads a repository's list of branches with a limit of 40 MB, which
+  did not work: a Git host that went on answering could take all the memory the
+  website's plan allows, for up to a minute. The limits on what the panel reads
+  from the server's own services had the same fault, and work now too.
 - **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
   --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
   with "did not list its zones" where firewalld had never run: its list there

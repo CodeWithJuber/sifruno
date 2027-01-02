@@ -475,19 +475,20 @@ var gitSettingsArgs = []string{
 	"-c", "fetch.unpackLimit=1", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60", "-c", "advice.detachedHead=false",
 }
 
-// limitedBuffer keeps at most limit bytes and says when there were more.
+// limitedBuffer keeps at most limit bytes and says when there were more. It
+// has no ReadFrom, which a copy would use instead of Write.
 type limitedBuffer struct {
-	bytes.Buffer
+	kept  bytes.Buffer
 	limit int
 	over  bool
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.kept.Len()+len(p) > b.limit {
 		b.over = true
 		return 0, errors.New("more output than expected")
 	}
-	return b.Buffer.Write(p)
+	return b.kept.Write(p)
 }
 
 // endBuffer keeps the last bytes written to it.
@@ -528,7 +529,7 @@ func (j *gitJob) run(ctx context.Context, into, sshCommand string, args ...strin
 	err := cmd.Run()
 	switch {
 	case err == nil:
-		return out.Bytes(), nil
+		return out.kept.Bytes(), nil
 	case ctx.Err() != nil:
 		return nil, gitRefuse(ErrTimeLimit)
 	case out.over:

@@ -1,0 +1,53 @@
+# 2027-01-02 dev VM run: an update that does not start goes back by itself: 21 passed, 0 failed
+# The server had the websites, DNS, email and container of update-release.txt. The stand-in names its release v9.9.9. The web server answers 404 for the server's own address, as it does when no website has that name.
+# An update that does not start goes back by itself
+# 2027-01-02T03:18:52Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The installed release, running
+PASS  the panel and the Panel helper answer
+installed: Sifruno dev (6a69e1d); the newer one: Sifruno dev (924a175)
+
+## 2. An update to a release whose the Panel helper does not start
+the update took 196 seconds; the web server answered 148 404
+state=failed
+tag=v9.9.9
+started=2027-01-02T03:19:09Z
+finished=2027-01-02T03:22:21Z
+exit=20
+PASS  the updater says it failed, with the status for going back
+PASS  its log names the cause
+PASS  its log says that the server is back on Sifruno dev (6a69e1d)
+PASS  Sifruno dev (6a69e1d) is installed
+PASS  its programs, UI, units and options are what they were
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+PASS  the web server answered every second
+
+## 3. An update to a release whose the panel does not start
+the update took 178 seconds; the web server answered 140 404
+state=failed
+tag=v9.9.9
+started=2027-01-02T03:22:35Z
+finished=2027-01-02T03:25:30Z
+exit=20
+PASS  the updater says it failed, with the status for going back
+PASS  its log names the cause
+PASS  its log says that the server is back on Sifruno dev (6a69e1d)
+PASS  Sifruno dev (6a69e1d) is installed
+PASS  its programs, UI, units and options are what they were
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+PASS  the web server answered every second
+
+## 4. The release as it is, after both
+state=succeeded
+tag=v9.9.9
+started=2027-01-02T03:25:40Z
+finished=2027-01-02T03:27:46Z
+exit=0
+PASS  the updater says it succeeded
+PASS  Sifruno dev (924a175) is installed
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+
+0 check(s) failed

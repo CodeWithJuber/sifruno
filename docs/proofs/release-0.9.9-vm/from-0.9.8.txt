@@ -1,0 +1,31 @@
+# 2027-01-02 dev VM run: a server on which 0.9.8 does not start, updated to 0.9.9 from the command line: 8 passed, 0 failed
+# 0.9.8 was given the option --panel-host adds, and its Panel helper did not start. Then install.sh of a 0.9.9 build (41d88151) ran with the server's options.
+# Written by Sifruno's install.sh: the options of its last run. An update
+# from the panel runs the next release's install.sh with the same ones.
+public_ip=203.0.113.10
+firewall=no
+dns=yes
+dns_ns1=ns1.example.test
+dns_ns2=ns2.example.test
+containers=yes
+email=yes
+mail_host=mail.example.test
+Sifruno dev (541d833)
+PASS  0.9.8 with --panel-public: the helper does not answer
+install exit 0
+PASS  the update to 0.9.9 ends well
+PASS  the unit has --panel-public
+PASS  the helper answers
+PASS  the helper runs
+PASS  the panel runs
+PASS  the accounts are the same
+Sifruno dev (41d8815)
+Stopped Sifruno account broker (root; the panel's only way to change the host).
+sifruno-broker.service: Start request repeated too quickly.
+sifruno-broker.service: Failed with result 'exit-code'.
+Failed to start Sifruno account broker (root; the panel's only way to change the host).
+sifruno-broker.service: Start request repeated too quickly.
+sifruno-broker.service: Failed with result 'exit-code'.
+Failed to start Sifruno account broker (root; the panel's only way to change the host).
+Started Sifruno account broker (root; the panel's only way to change the host).
+PASS  and it answers again after a restart

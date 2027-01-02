@@ -32,6 +32,10 @@
   putting a test copy live had stopped halfway and the website was then deleted,
   every start of the Panel helper in the next eight hours kept all backups,
   restores and changes to the backup storage waiting for ten minutes.
+- **Restoring one file looks again when the website is busy.** The dialog shows
+  what the website has now beside what the backup has. When the server was busy
+  at that moment it said "The panel could not look" until you opened it again.
+  It now asks a few more times by itself.
 
 ## [0.9.11] - 2027-01-02
 

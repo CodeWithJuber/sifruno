@@ -14,7 +14,7 @@ import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { backupDay, copyEffect, copyNameFor, hereEffect, partialListNote, whyNotAlone, whyNotHere } from "@/lib/backup-file";
 import type { Now } from "@/lib/backup-file";
-import { checkName, FilesApiError, folderLabel, joinPath, listFolder, parentPath, pathTrail, siteFolder, sortEntries } from "@/lib/files-api";
+import { checkName, FilesApiError, folderLabel, joinPath, listFolderAgain, parentPath, pathTrail, siteFolder, sortEntries } from "@/lib/files-api";
 import { filterEntries } from "@/lib/files-find";
 import { formatBytes, formatNumber } from "@/lib/format";
 import { formatWhen, getBackupFiles } from "@/lib/site-backups-api";
@@ -186,7 +186,7 @@ function RestoreItem({ accountId, data, snapshot, picked, busy, problem, onBack,
   // What the website has there now, from the Files page's own list.
   useEffect(() => {
     const controller = new AbortController();
-    listFolder(accountId, folder, { signal: controller.signal }).then(
+    listFolderAgain(accountId, folder, { signal: controller.signal }).then(
       (list) => {
         if (controller.signal.aborted) return;
         const entry = list.entries.find((e) => e.name === item.name);

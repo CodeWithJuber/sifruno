@@ -109,6 +109,13 @@ async function context(viewport = { width: 1440, height: 900 }) {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // Refusals are what this proof checks; the browser logs each one.
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  // A page asks again by itself after these, so the transcript says why it waited.
+  page.on("response", async (r) => {
+    if (r.request().method() !== "GET" || (r.status() !== 409 && r.status() < 500)) return;
+    const why = await r.json().then((v) => v.detail, () => "");
+    console.log(`  the panel answered ${r.status()} to GET ${new URL(r.url()).pathname}: ${String(why ?? "").slice(0, 200)}`);
+  });
+  page.on("requestfailed", (r) => { if (/\/files$/.test(new URL(r.url()).pathname)) console.log(`  the browser gave up on GET ${new URL(r.url()).pathname}: ${r.failure()?.errorText}`); });
   return { ctx, page };
 }
 

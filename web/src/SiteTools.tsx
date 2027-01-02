@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useLocation } from "@tanstack/react-router";
-import { Clock, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Clock, Play, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { PageActions } from "@/components/page-actions";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -17,7 +17,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronNotKept, cronPresets, cronRunWords, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronNotKept, cronNowMinutes, cronPresets, cronRunWords, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -76,16 +76,16 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     <PageActions>{cron.cron && !cron.full && <Button onClick={() => { cron.reset(); setAdding(true); }} data-testid="cron-open-add"><Plus data-icon="inline-start" aria-hidden="true" />Add cron job</Button>}</PageActions>
     <h2 ref={headingRef} id={`${ids}-heading`} tabIndex={-1} className="sr-only outline-none">This website's cron jobs</h2>
     <div className="text-sm text-muted-foreground">Run as <code translate="no">{site.username}</code>.{zone ? ` Times are on the server's clock (${zone}).` : ""}</div>
-    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it", hostName)}` : ""}</div>}
+    {site.state === "suspended" && <div className="flex items-center gap-2 text-sm text-foreground" data-testid="cron-suspended"><Clock className="size-4 text-muted-foreground" aria-hidden="true" />Suspended: its cron jobs do not run, also not with Run now, until it is resumed.{viewer.restricted ? ` ${onlyYourHostCan("resume it", hostName)}` : ""}</div>}
     {cron.problem && <ProblemAlert problem={cron.problem} onRetry={cron.retry} testId="cron-problem" />}
     {!cron.cron && cron.loading && <div aria-busy="true"><span className="sr-only">Loading cron jobs</span><Skeleton className="h-16 w-full" /></div>}
     {cron.cron && (cron.jobs.length === 0
       ? <div className="border-t border-border pt-4 text-sm text-muted-foreground" data-testid="cron-empty">No cron jobs yet. A cron job runs a command on a schedule, such as WordPress's own cron.</div>
-      : <CronTable cron={cron.cron} headingId={`${ids}-heading`} zone={zone} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
+      : <CronTable cron={cron.cron} headingId={`${ids}-heading`} zone={zone} busy={cron.busy} suspended={site.state === "suspended"} onRun={(index) => { cron.reset(); void cron.runNow(index); }} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
     {notKept && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm" data-testid="cron-not-recorded">
       <div className="flex max-w-prose min-w-0 grow basis-64 flex-col gap-1" role={cron.tried ? "alert" : undefined}>
         {cron.tried && !cron.busy && <span className="font-medium" data-testid="cron-again-failed">{notKept.fault ? "It did not work: the file still could not be written." : "It did not work: something outside the panel changed the jobs again."}</span>}
-        <span>{notKept.why}</span>
+        <span>{notKept.why} Run now is off until then.</span>
         <span>{notKept.fault && viewer.restricted ? onlyYourHostCan("put that right", hostName) : notKept.next}</span>
         {notKept.fault && !viewer.restricted && <Disclosure label="Technical details" technical>/usr/local/lib/sifruno/bin/cron-run.sh</Disclosure>}
       </div>
@@ -96,6 +96,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     {failure && !adding && removing === undefined && <ProblemAlert problem={failure.problem} onRetry={async () => { await cron.retry(); cron.forget(failure); }} testId="cron-save-problem" />}
     <Disclosure label="How cron jobs run">
       <span>Each command runs with /bin/sh in the home folder of <code translate="no">{site.username}</code>, within the website's resource limits. Root never runs them.</span>
+      <span>Run now starts a saved job once, with its command as saved, also between its times. It is not started again while it runs. After {cronNowMinutes} minutes it is stopped, with every program it started. No email follows a run that fails this way.</span>
       <span>A job worked when its command ends with exit code 0. Any other code is a failure, and the last lines it printed are shown here.</span>
       <span>What a job printed when it worked is not kept. To keep all of it, add <code translate="no">&gt;&gt; ~/cron.log 2&gt;&amp;1</code> to the command; then only that file has it.</span>
       <span>The results are in the home folder, in <code translate="no">.sifruno-cron</code>. The website can write there itself, so they say what the website reports.</span>
@@ -203,7 +204,7 @@ function AddCronJob({ zone, open, onOpenChange, busy, problem, onAdd }: { zone: 
 const stacked = "@max-[40rem]:block";
 const stackedCell = `${stacked} @max-[40rem]:p-0`;
 
-function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCron; headingId: string; zone: string; busy?: string; onRemove: (index: number) => void }) {
+function CronTable({ cron, headingId, zone, busy, suspended, onRun, onRemove }: { cron: WebsiteCron; headingId: string; zone: string; busy?: string; suspended: boolean; onRun: (index: number) => void; onRemove: (index: number) => void }) {
   return <div className="overflow-x-auto" role="region" aria-labelledby={headingId} tabIndex={0}>
     <table className={`w-full caption-bottom text-sm ${stacked}`} data-testid="cron-table">
       <caption className="sr-only">Cron jobs, in the order they were added</caption>
@@ -237,8 +238,13 @@ function CronTable({ cron, headingId, zone, busy, onRemove }: { cron: WebsiteCro
                 {runs.map((run) => <span key={run.text} className="flex flex-col" data-testid="cron-run" data-tone={run.tone}>
                   <StatusLight tone={run.tone} label={run.text} />
                   {run.when && <span className="ps-4 text-muted-foreground tabular-nums">{run.when}</span>}
+                  {run.took && <span className="ps-4 text-muted-foreground tabular-nums">{run.took}</span>}
                   {run.next && <span className="max-w-64 ps-4 text-xs text-muted-foreground @max-[40rem]:max-w-none">{run.next}</span>}
                 </span>)}
+                {job.id && <BusyButton type="button" variant="outline" size="sm" className="ms-4 w-fit pointer-coarse:h-11" focusableWhenDisabled={Boolean(job.running_since)} busy={busy === `run-${index}`} busyLabel="Starting…"
+                  disabled={Boolean(busy) || suspended || !cron.recorded || Boolean(job.running_since)} aria-label={`Run now, cron job ${index + 1}, ${job.schedule} ${job.command}`} onClick={() => onRun(index)} data-testid="cron-run-now">
+                  <Play data-icon="inline-start" aria-hidden="true" />Run now
+                </BusyButton>}
               </span>
             </TableCell>
             <TableCell className={`${stackedCell} align-top whitespace-nowrap tabular-nums @max-[40rem]:pt-2 @max-[40rem]:text-muted-foreground`} data-testid="cron-row-next"><span className="hidden @max-[40rem]:inline">Next run </span>{serverClock(job.next_run)}</TableCell>

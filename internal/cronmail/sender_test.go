@@ -274,6 +274,17 @@ func TestAStoppedRunAndARunNotYetKnownBringNoEmail(t *testing.T) {
 	f.expect("stopped", f.after(0, job("0 3 * * *", "true", hostaccounts.CronStopped), job("1 3 * * *", "true", "")), 0)
 }
 
+// A run that Run now started is watched by who pressed it: no email, and the
+// job's next failed run by its schedule is told of.
+func TestAFailedRunNowBringsNoEmail(t *testing.T) {
+	f := newFixture(t)
+	f.turn(true)
+	byHand := failing("0 3 * * *")
+	byHand.LastRun.ByHand = true
+	f.expect("run by hand", f.after(0, byHand), 0)
+	f.expect("then by its schedule", f.after(day, failing("0 3 * * *")), 1)
+}
+
 func TestOneEmailADayForAWebsite(t *testing.T) {
 	f := newFixture(t)
 	f.turn(true)

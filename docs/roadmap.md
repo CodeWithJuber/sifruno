@@ -6,7 +6,7 @@ What is planned and how far it is. [Features](features.md) says what each part i
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
 - **Now, waiting, later, not planned:** not built.
 
-The latest release is v0.9.10, of 2027-01-02. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+The latest release is v0.9.11, of 2027-01-02. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
 
 ## Before the first paying customer
 
@@ -33,7 +33,9 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Protected folders (a password for a folder) and blocked addresses | Done: [run](proofs/release-0.9.7-vm/folder-guard.txt) |
 | A web application firewall (ModSecurity with the OWASP Core Rule Set), opt-in with `--waf` and off until an admin turns it on: Detect only or Block, matched requests in Security, and a website's own switch and rules off on its Protection page | Done: [run](proofs/release-0.9.7-vm/security-waf.txt) |
 | Files, cron jobs, logs, disk and traffic | Done: [files](proofs/README.md#the-file-manager-on-the-dev-vm), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
+| A trash for deleted files: put back, delete for good, empty | Done: [run](proofs/after-0.9.10-vm/files-trash.txt), at the Panel helper; the page with stand-in answers |
 | How each cron job's last run went, on its page and on the website's Overview. The customer's Home and the list of websites do not name it | Done: [run](proofs/release-0.9.10-vm/site-tools.txt), at the Panel helper; the two pages with stand-in answers |
+| Run now: a saved cron job started once from its page | Done: [run](proofs/after-0.9.10-vm/site-tools-run-now.txt), at the Panel helper; the page with stand-in answers |
 | An email to the customer when a cron job of its website fails, off until an admin turns it on | Done: [run](proofs/release-0.9.10-vm/outgoing-email.txt) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |

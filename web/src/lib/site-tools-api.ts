@@ -1,5 +1,5 @@
 import type { Say } from "@/lib/i18n";
-import { formatBytes } from "./format";
+import { formatBytes, formatDuration } from "./format";
 import { validSession } from "./sites-api";
 import { parseWebsiteUsage, validAccountId } from "./websites-api";
 import type { WebsiteUsage } from "./websites-api";
@@ -13,7 +13,7 @@ export interface CronJob { schedule: string; command: string }
 // no date that comes (31 February).
 // running_since and last_run are what the website's own record says of its
 // runs; without either, how the job last ended is not known yet.
-export interface CronEntry extends CronJob { next_run: string; running_since?: string; last_run?: CronRun }
+export interface CronEntry extends CronJob { id?: string; next_run: string; running_since?: string; last_run?: CronRun }
 // How one run ended. stopped: ended before it could say, such as by a restart
 // of the server; it has no end and no code. output is the end of what a
 // failed run printed: shown as text, never as markup.
@@ -219,11 +219,15 @@ export function serverClock(value: string, locale?: string): string {
   return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(wall));
 }
 
+// How long a run that Run now started may take (hostaccounts.CronNowLimit).
+export const cronNowMinutes = 15;
+
 // How a job's last run went, in words. when is the run's start as serverClock
 // gives it; next is what the code usually means, where it is one of the few
 // the shell gives a meaning. A run that goes on comes before the one that
 // ended, whose failure stays in view (failed).
-export interface CronRunWords { tone: "success" | "danger" | "info" | "neutral"; text: string; when?: string; next?: string }
+// took is how long an ended run took; the times are whole seconds.
+export interface CronRunWords { tone: "success" | "danger" | "info" | "neutral"; text: string; when?: string; took?: string; next?: string }
 const codeMeans: Record<number, string> = {
   126: "The command was found but could not be run. Check that the file may be executed.",
   127: "The command was not found. Cron looks in /usr/bin and /bin only: write the program's whole path.",
@@ -235,9 +239,11 @@ export function cronRunWords(job: CronEntry, locale?: string): CronRunWords[] {
   const run = job.last_run;
   if (run) {
     const when = serverClock(run.started, locale);
-    if (run.result === "worked") out.push({ tone: "success", text: "Worked", when });
-    else if (run.result === "stopped") out.push({ tone: "danger", text: "Stopped before it finished", when, next: "The server restarted, the website was suspended, or something ended it." });
-    else out.push({ tone: "danger", text: `Failed with exit code ${run.exit_code}`, when, next: codeMeans[run.exit_code] });
+    const seconds = run.ended ? (Date.parse(run.ended) - Date.parse(run.started)) / 1000 : NaN;
+    const took = seconds >= 0 ? `Took ${seconds < 1 ? "less than 1\u00a0s" : formatDuration(seconds)}` : undefined;
+    if (run.result === "worked") out.push({ tone: "success", text: "Worked", when, took });
+    else if (run.result === "stopped") out.push({ tone: "danger", text: "Stopped before it finished", when, next: `The server restarted, the website was suspended, a run started with Run now passed ${cronNowMinutes} minutes, or something ended it.` });
+    else out.push({ tone: "danger", text: `Failed with exit code ${run.exit_code}`, when, took, next: codeMeans[run.exit_code] });
   }
   return out.length ? out : [{ tone: "neutral", text: "Not known yet" }];
 }
@@ -323,6 +329,11 @@ export function parseWebsiteCron(v: unknown): WebsiteCron | undefined {
     if (!object(j) || !text(j.schedule) || !text(j.command) || !runTime(j.next_run)) return undefined;
     if (scheduleProblem(j.schedule) || commandProblem(j.command)) return undefined;
     const job: CronEntry = { schedule: j.schedule, command: j.command, next_run: j.next_run as string };
+    // Names the job for Run now.
+    if (j.id !== undefined) {
+      if (!text(j.id) || !/^[a-f0-9]{16}$/.test(j.id)) return undefined;
+      job.id = j.id;
+    }
     if (j.running_since !== undefined) {
       if (!runTime(j.running_since) || j.running_since === "") return undefined;
       job.running_since = j.running_since;
@@ -347,10 +358,11 @@ export function parseWebsiteLog(v: unknown, kind: LogKind): WebsiteLog | undefin
 
 // ---- Errors -------------------------------------------------------------------
 
-type Operation = "jobs" | "save-jobs" | "log" | "usage";
+type Operation = "jobs" | "save-jobs" | "run-job" | "log" | "usage";
 const whatFailed: Record<Operation, string> = {
   jobs: "The cron jobs could not be loaded.",
   "save-jobs": "The cron jobs were not saved.",
+  "run-job": "The job was not started.",
   log: "The log could not be loaded.",
   usage: "The usage could not be loaded.",
 };
@@ -381,7 +393,7 @@ function serverText(v: unknown, limit = 500): string {
 
 // internal: a name the words leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const change = operation === "save-jobs";
+  const change = operation === "save-jobs" || operation === "run-job";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -450,6 +462,24 @@ export async function getCron(accountId: string, options: { signal?: AbortSignal
   const url = siteURL("jobs", accountId, "/cron");
   const cron = parseWebsiteCron(await request("jobs", url, { timeoutMs: readTimeoutMs, signal: options.signal }));
   if (!cron) throw unexpected("jobs", `GET ${url}`);
+  return cron;
+}
+
+// Starts one saved job now. The request holds a new value for each press, so
+// one that is sent twice starts one run, and no command: the server runs the
+// job as it was saved. The answer is the list with the job running, or with
+// how the run ended when it was over at once.
+export async function runCron(accountId: string, revision: number, job: string, options: { signal?: AbortSignal } = {}): Promise<WebsiteCron> {
+  const url = siteURL("run-job", accountId, "/cron/run");
+  const session = await request("run-job", "/api/v1/session", { timeoutMs: readTimeoutMs, signal: options.signal }).catch((error) => {
+    if (error instanceof SiteToolsApiError && error.status === 401) throw new SiteToolsApiError(401, whatFailed["run-job"], "Your sign-in has ended.", "Sign in again, then try again.", "GET /api/v1/session returned HTTP 401; nothing was sent");
+    throw error;
+  });
+  if (!validSession(session) || !session.authenticated) throw new SiteToolsApiError(401, whatFailed["run-job"], "Your sign-in has ended.", "Sign in again, then try again.", "GET /api/v1/session: not signed in; nothing was sent");
+  const press = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const body = { job, expected_revision: revision, request: press };
+  const cron = parseWebsiteCron(await request("run-job", url, { method: "POST", body, csrf: session.csrf_token, timeoutMs: changeTimeoutMs, signal: options.signal }));
+  if (!cron) throw unexpected("run-job", `POST ${url}`);
   return cron;
 }
 

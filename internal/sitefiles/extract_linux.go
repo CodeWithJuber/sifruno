@@ -434,7 +434,7 @@ func (x *extractor) discard() {
 	if x.hidden >= 0 {
 		unix.Close(x.hidden)
 		x.hidden = -1
-		removeTree(x.hiddenIn, x.hiddenAt, 0)
+		removeTree(x.hiddenIn, x.hiddenAt, 0, nil)
 	}
 }
 
@@ -781,7 +781,7 @@ func hiddenFolder(dir int) (string, int, string) {
 		}
 		fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
-			removeTree(dir, name, 0)
+			removeTree(dir, name, 0, nil)
 			return "", -1, classify(dir, name, err)
 		}
 		return name, fd, ""

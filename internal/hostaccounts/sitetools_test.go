@@ -42,6 +42,12 @@ type fakeSiteTools struct {
 	quotaCalls   [][]int
 	dirs         map[string]*memLogDir
 	states       map[string][]byte
+	// nowStarts are the runs Run now started, nowRunning the jobs whose
+	// unit is there; nowFail and nowProbe fail the start and the question.
+	nowStarts  []string
+	nowRunning map[string]bool
+	nowFail    error
+	nowProbe   error
 }
 
 func (f *fakeNative) tools() *fakeSiteTools {
@@ -89,6 +95,23 @@ func (f *fakeNative) CronRecords(_ Account, names []string) ([]cronRecord, int64
 		return out, 0
 	}
 	return out, max(t.cronSince, 1)
+}
+
+func (f *fakeNative) CronNowRunning(_ context.Context, _ record, name string) (bool, error) {
+	return f.tools().nowRunning[name], f.tools().nowProbe
+}
+
+func (f *fakeNative) StartCronNow(_ context.Context, r record, job CronJob) error {
+	t := f.tools()
+	if t.nowFail != nil {
+		return t.nowFail
+	}
+	t.nowStarts = append(t.nowStarts, r.Account.Username+": "+job.Command)
+	if t.nowRunning == nil {
+		t.nowRunning = map[string]bool{}
+	}
+	t.nowRunning[cronRecordName(job)] = true
+	return nil
 }
 
 func (f *fakeNative) InstallCronRun() error {

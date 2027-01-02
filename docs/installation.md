@@ -696,6 +696,19 @@ A website's **Cron jobs** page says for each job when it last ran and how that e
 - **To keep all a job prints,** add `>> ~/cron.log 2>&1` to its command. The page then has no lines to show, and the file grows until you empty it.
 - **Each job's line** in the website's crontab reads `/usr/local/lib/sifruno/bin/cron-run.sh`, which notes the start, the end and the exit code. Without that file the same line runs the command by itself, and no result is kept. That is so after an uninstall, and after going back to a release from before this: its `sifruno-rollback` takes the file along, and it comes back with the next update.
 
+### Run a cron job now
+
+On a website's **Cron jobs** page each saved job has **Run now**. Whoever may change the website's cron jobs may use it: an admin, and the website's customer where the plan has cron jobs. It starts the job once, with the command as saved, as the website's own user and within the website's limits. The page shows that it runs, and then the result as after any run. A change has to be saved first; a suspended website runs nothing.
+
+- **Not twice.** A job that is running, by its schedule or by Run now, is not started again. A program that a job started by Run now and left running in the background counts as running.
+- **The schedule goes on.** When the job's time comes during such a run, cron starts it as usual, beside it. Use `flock` in the command if two at once would do harm.
+- **At most 15 minutes.** After that the server ends the run and every program it started, and the page says it was stopped before it finished. A job that runs by its schedule has no such limit.
+- **Suspending or deleting the website** ends the run. Changing or removing the job does not; the run goes on, and the list no longer shows it.
+- **Not quite as cron starts it.** The command gets the same shell, home folder and search path (`/usr/bin:/bin`). It cannot gain more rights, so `sudo` and other setuid programs do not work in it, and variables that cron's login setup adds may be missing.
+- **No email** follows a run that fails this way, also when the emails about failed cron jobs are on. A run by the schedule that starts within 30 seconds of the press is treated the same; the next failed one is told of.
+- **Activity** records who pressed it and for which website, never the command or what it printed.
+- **After an update** the button needs the new Panel helper. Until it is restarted, the page says so and starts nothing.
+
 ### More domains on a website
 
 On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
@@ -725,6 +738,17 @@ On a website's **Protection** page, **Protect a folder** asks every visitor for 
 - A blocked address is the visitor's own, as in the access log (see below). This server's own addresses are refused, because the website's cron jobs use them. Only IPv4 addresses can be blocked here. A visitor who comes through Cloudflare over IPv6 can be blocked at Cloudflare.
 - A website has at most 32 folders with such rules, those from its `.htaccess` files included, with 64 users in all, and 64 blocked addresses or networks.
 - Both stay through a suspension, a restore of the website's files and a new PHP version. They go with the website when it is deleted. A website's backup and the cPanel backup file do not hold them. While an app in a container answers for the website, its folders are not reached, so none can be protected; blocked addresses hold.
+
+### Deleted files and the trash
+
+On a website's **Files** page, deleting a file or folder offers **Move to trash** and **Delete for good**. The admin, the customer and the customer's people have the same choice. **Trash**, on the same page, lists what was deleted, where it was, when and how large it is. **Put back** returns it to where it was, and makes folders that are missing on the way. It never replaces anything: if something has that name now, rename or move it first. **Delete for good** and **Empty trash** remove items for good. A suspended website's trash can be read, not changed.
+
+- The trash is the folder `.sifruno-trash` in the website's home, outside `public_html`, so the web server does not serve it. Only the website's own user can open it. It counts against the website's disk quota. The list of the home folder leaves it out; SFTP shows it.
+- **Items are removed after 30 days, the next time the file manager works on the website**: a folder is listed, something is deleted or moved to the trash, or the trash is opened. Nothing runs on its own, so a website whose file manager nobody uses keeps them, and a suspended website keeps them until it is active again. One very large trash can take several visits to clear.
+- The trash holds at most 1,000 items. If something cannot be moved there (the quota or the disk is full, the website's permissions do not allow it, or it is on another disk), it stays where it is and the page offers **Delete for good**.
+- The website's backups include the trash, and a malware scan reads it. The cPanel backup file that you download leaves it out. Deleting a file for good does not remove it from earlier backups.
+- A program that calls the panel's API keeps what it had: `POST .../files/delete` deletes for good. With `"trash": true` it moves to the trash.
+- After an update, restart the Panel helper (`systemctl restart sifruno-broker`) if the update did not. An older helper has no trash: the page says so, and nothing is deleted unless you choose **Delete for good**.
 
 ### Scan websites for malware
 

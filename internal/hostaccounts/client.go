@@ -818,6 +818,8 @@ func (c *client) answer(h *http.Client, req *http.Request, output any, limit int
 			return ErrInvalid
 		case "conflict":
 			return ErrConflict
+		case "cron_running":
+			return ErrCronRunning
 		case "delete_busy":
 			return ErrDeleteBusy
 		case "backup_list_busy":

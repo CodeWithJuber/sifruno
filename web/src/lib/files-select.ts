@@ -22,6 +22,10 @@ export const fileRoutes = {
   save: filesRoute("POST", "save"),
   rename: filesRoute("POST", "rename"),
   remove: filesRoute("POST", "delete"),
+  trash: filesRoute("GET", "trash"),
+  putBack: filesRoute("POST", "put-back"),
+  purge: filesRoute("POST", "purge"),
+  emptyTrash: filesRoute("POST", "empty-trash"),
   permissions: filesRoute("POST", "mode"),
   compress: filesRoute("POST", "compress"),
   copy: filesRoute("POST", "copy"),
@@ -178,14 +182,23 @@ export function countWords(entries: readonly Kind[], format: (n: number) => stri
   return joinWords([part(files, "file", "files"), part(folders, "folder", "folders"), part(links, "link", "links")].filter(Boolean), "and");
 }
 
+// What a delete does, as its dialog says it: to the trash, or (toTrash
+// false, for what is in the trash folder already) for good.
+export const keepDays = 30;
+export function deleteOutcome(count: number, toTrash: boolean): string {
+  const it = count === 1 ? "it" : "them";
+  if (!toTrash) return `This cannot be undone here; a backup can bring ${it} back.`;
+  return `${count === 1 ? "It moves" : "They move"} to the trash, where you can put ${it} back for ${keepDays} days. The trash counts against the website's disk quota: if you need the space now, choose Delete for good, which cannot be undone here.`;
+}
+
 // The delete question: how many files and folders, the first few names, and
 // what deleting them does.
-export function deleteQuestion(entries: readonly Kind[], listed = 5, format: (n: number) => string = String): { title: string; body: string; names: string[]; more: number } {
+export function deleteQuestion(entries: readonly Kind[], listed = 5, format: (n: number) => string = String, toTrash = true): { title: string; body: string; names: string[]; more: number } {
   const { folders, links } = kindCounts(entries);
   const body = [
-    folders ? `Everything inside ${folders === 1 ? "the folder" : "the folders"} is deleted too.` : "",
-    links ? "A link is removed as a link; what it points to is kept." : "",
-    `This cannot be undone here; a backup can bring ${entries.length === 1 ? "it" : "them"} back.`,
+    folders ? `Everything inside ${folders === 1 ? "the folder" : "the folders"} ${toTrash ? "goes too" : "is deleted too"}.` : "",
+    links ? `A link is ${toTrash ? "moved" : "removed"} as a link; what it points to is kept.` : "",
+    deleteOutcome(entries.length, toTrash),
   ].filter(Boolean).join(" ");
   const names = entries.slice(0, listed).map((entry) => entry.name);
   return { title: `Delete ${countWords(entries, format)}?`, body, names, more: entries.length - names.length };
@@ -195,11 +208,18 @@ export const moreText = (more: number, format: (n: number) => string = String) =
 
 // ---- The run and its report ---------------------------------------------------------------
 
-export type RunKind = "move" | "delete";
+export type RunKind = "move" | "trash" | "delete";
+
+// The words of a run: doing, done, and what an entry "could not be".
+export const runWords: Record<RunKind, { doing: string; done: string; past: string; tail: string }> = {
+  move: { doing: "Moving", done: "Moved", past: "moved", tail: "" },
+  trash: { doing: "Moving to the trash", done: "Moved", past: "moved", tail: " to the trash" },
+  delete: { doing: "Deleting", done: "Deleted", past: "deleted", tail: "" },
+};
 
 // "Moving 3 of 12": index is the entry being sent, from 0.
 export function progressLine(kind: RunKind, index: number, total: number, format: (n: number) => string = String): string {
-  return `${kind === "move" ? "Moving" : "Deleting"} ${format(index + 1)} of ${format(total)}`;
+  return `${runWords[kind].doing} ${format(index + 1)} of ${format(total)}`;
 }
 
 // Whether a failure stops the rest of the run: the next entries would meet
@@ -235,12 +255,12 @@ export interface RunTally {
 
 // The report's first line, also said in the page's status line.
 export function runSummary(t: RunTally, format: (n: number) => string = String): string {
-  const verb = t.kind === "move" ? "Moved" : "Deleted";
-  const where = t.kind === "move" && t.to !== undefined ? ` to ${folderLabel(t.to)}` : "";
+  const { done: verb, past, tail } = runWords[t.kind];
+  const where = t.kind === "move" && t.to !== undefined ? ` to ${folderLabel(t.to)}` : tail;
   const head = t.done === t.total
     ? t.total === 1 ? `${verb} 1 entry${where}.` : `${verb} all ${format(t.total)}${where}.`
     : `${verb} ${format(t.done)} of ${format(t.total)}${where}.`;
-  const failed = t.failed ? ` ${format(t.failed)} could not be ${t.kind === "move" ? "moved" : "deleted"}; ${t.failed === 1 ? "it is" : "each is"} listed below with why.` : "";
+  const failed = t.failed ? ` ${format(t.failed)} could not be ${past}${tail}; ${t.failed === 1 ? "it is" : "each is"} listed below with why.` : "";
   const why = t.halted ? t.halted : "you pressed Stop";
   const untried = t.notTried ? ` ${format(t.notTried)} ${t.notTried === 1 ? "was" : "were"} not tried because ${why}.` : "";
   return `${head}${failed}${untried}`;

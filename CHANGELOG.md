@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## [0.9.11] - 2027-01-02
+
+A deleted file can be put back, a cron job can be started at once, and the panel
+has a button for a Panel helper that stopped.
+
+### Added
+
+- **Run now for a cron job.** Each saved job has a button that starts it once,
+  as the website's own user, without waiting for its time. The page shows that it
+  runs and then how it went. A job that runs is not started a second time, and a
+  run started this way ends after 15 minutes. In the API:
+  `POST /api/v1/websites/sites/{account_id}/cron/run`. See
+  [Run a cron job now](docs/installation.md#run-a-cron-job-now).
+- **The file manager has a trash.** Deleting a file or folder moves it to the
+  website's trash, from where **Put back** returns it to its place, never over a
+  file that is there now. **Delete for good** is the second choice. The trash
+  counts against the website's disk quota, and what is in it for more than 30 days
+  is removed when the file manager is next used on that website. Programs that
+  call the API still delete for good unless they send `"trash": true`. See
+  [Deleted files and the trash](docs/installation.md#deleted-files-and-the-trash).
+
 ### Changed
 
 - **A stopped Panel helper can be started from the Updates page.** When it does

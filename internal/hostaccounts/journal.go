@@ -332,6 +332,11 @@ func (s *store) endWithRecord(operation string, r record, p pending, status, act
 				return err
 			}
 		}
+		if c := tx.Bucket(cronNowBucket); c != nil {
+			if err := c.Delete([]byte(r.Account.ID)); err != nil {
+				return err
+			}
+		}
 		return accounts.Delete([]byte(r.Account.ID))
 	})
 	if e != nil {

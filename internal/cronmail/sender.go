@@ -426,7 +426,8 @@ func (s *Sender) website(ctx context.Context, a hostaccounts.Account, jobs []hos
 		key := jobKey(j.CronJob)
 		worked := j.LastRun != nil && j.LastRun.Result == hostaccounts.CronWorked
 		still[key] = !worked
-		if j.LastRun != nil && j.LastRun.Result == hostaccounts.CronFailed && !slices.ContainsFunc(failed, func(f failure) bool { return f.key == key }) {
+		// Who pressed Run now watches that run, so it is no news by email.
+		if j.LastRun != nil && j.LastRun.Result == hostaccounts.CronFailed && !j.LastRun.ByHand && !slices.ContainsFunc(failed, func(f failure) bool { return f.key == key }) {
 			failed = append(failed, failure{key, j.Schedule, j.LastRun.Started, j.LastRun.ExitCode})
 		}
 	}

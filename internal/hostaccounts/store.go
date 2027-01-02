@@ -322,6 +322,9 @@ type store struct {
 	// terminals are the open terminals (store_terminal.go), outside the lock
 	// like those. A suspend, a delete and the broker's end end them.
 	terminals terminals
+	// cronNowSeen are the Run now requests this broker answered, by account
+	// and request, under mu (cron_now.go).
+	cronNowSeen map[string]time.Time
 	// backup runs restic and the database tools (nil: off). backupMu lets
 	// one backup operation run at a time, outside mu, so a long backup
 	// holds no other account.

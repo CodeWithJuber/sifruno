@@ -135,12 +135,8 @@ func (n *linuxSystem) StartTerminal(ctx context.Context, r record, in TerminalIn
 	if ctx.Err() != nil || n.webUID <= 0 || !r.Web.enabled() || n.limitsUID(r.Account.UID) != nil {
 		return nil, ErrUnavailable
 	}
-	for _, p := range []string{systemdRun, setprivPath, envPath} {
-		before, ok := n.tools[p]
-		actual, e := trustedFile(p, false)
-		if !ok || e != nil || !os.SameFile(before, actual) || before.Size() != actual.Size() || !before.ModTime().Equal(actual.ModTime()) {
-			return nil, ErrUnavailable
-		}
+	if !n.pinned(systemdRun, setprivPath, envPath) {
+		return nil, ErrUnavailable
 	}
 	runs := func(p string) bool {
 		info, e := trustedFile(p, false)
@@ -169,6 +165,19 @@ func (n *linuxSystem) StartTerminal(ctx context.Context, r record, in TerminalIn
 	cmd.Dir = "/"
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
 	return startOnTerminal(cmd, in, r.Account.UID, func() error { return n.killTerminal(unit) })
+}
+
+// pinned reports whether each of these programs is still the file the broker
+// found at its start.
+func (n *linuxSystem) pinned(paths ...string) bool {
+	for _, p := range paths {
+		before, ok := n.tools[p]
+		actual, e := trustedFile(p, false)
+		if !ok || e != nil || !os.SameFile(before, actual) || before.Size() != actual.Size() || !before.ModTime().Equal(actual.ModTime()) {
+			return false
+		}
+	}
+	return true
 }
 
 // killTerminal kills every process left in a terminal's scope: a job in the

@@ -39,6 +39,7 @@ type WebsiteCron struct {
 
 // WebsiteCronJob is one installed job.
 type WebsiteCronJob struct {
+	ID       string `json:"id" doc:"Names the job, by its schedule and command, for Run now."`
 	Schedule string `json:"schedule" doc:"Five cron fields: minute, hour, day of month, month, day of week."`
 	Command  string `json:"command" doc:"Run with /bin/sh as the hosting account's user, in its home."`
 	NextRun  string `json:"next_run" doc:"When it runs next, RFC 3339 on the server's clock; empty when the schedule names no date that comes."`
@@ -70,6 +71,14 @@ type WebsiteCronJobInput struct {
 	Command  string `json:"command" maxLength:"1024" doc:"One line, without %, which cron turns into a new line, and not starting with - or *."`
 }
 
+// WebsiteCronRunBody asks for one saved job to be run now. It names the job;
+// there is no command in it. The middleware has already checked its shape.
+type WebsiteCronRunBody struct {
+	Job              string `json:"job" doc:"The job's id, from the job list."`
+	ExpectedRevision uint64 `json:"expected_revision" minimum:"1" doc:"The revision the job list had."`
+	Request          string `json:"request" doc:"32 hexadecimal digits, new for each press. The same value sent again starts nothing more."`
+}
+
 // WebsiteLog is the end of one of a site's logs.
 type WebsiteLog struct {
 	Kind      string   `json:"kind" enum:"access,error"`
@@ -93,6 +102,10 @@ type websiteCronInput struct {
 	AccountID string `path:"account_id"`
 	Body      WebsiteCronBody
 }
+type websiteCronRunInput struct {
+	AccountID string `path:"account_id"`
+	Body      WebsiteCronRunBody
+}
 type websiteLogInput struct {
 	AccountID string `path:"account_id"`
 	Kind      string `path:"kind"`
@@ -109,15 +122,22 @@ const (
 	siteLogKinds       = "A website has an access log and an error log; there is no other."
 	websiteCronChanged = "Scheduled jobs changed on the website's page"
 	cronBodyLimit      = 64 << 10
-	usageListWait      = 4 * time.Second
+	cronRunBodyLimit   = 1 << 10
+
+	cronNowOld       = "This server's Panel helper is from before Run now, so the job was not started. Its schedule goes on as before. Whoever runs this server needs to finish the update and restart the Panel helper, then try again."
+	cronNowRunning   = "This job is running already, so it was not started again. Wait until it ends; the list then says how it went. A program the job left running counts too, for at most 15 minutes after a run that Run now started."
+	cronNowRefused   = "The job was not started: the list of jobs changed, or the website is busy with an install or a restore. Reload the page. If it then says to save the jobs again, do that, and try again."
+	cronNowSuspended = "The job was not started, because the website is suspended and runs no cron jobs. Resume the website first."
+	cronNowUnsure    = "The server could not start the job, or did not answer, so the panel cannot tell whether it runs. Reload the page to see before you try again."
+	usageListWait    = 4 * time.Second
 )
 
 var cronTooMany = fmt.Sprintf("A website can have at most %d cron jobs.", hostaccounts.MaxCronJobs)
 
-var cronPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/cron$`)
+var cronPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/cron(/run)?$`)
 
-// allowedCronMutation is the jobs' POST, whose body is checked by
-// prepareCronJSON instead of the wizard's text-only rule.
+// allowedCronMutation is the jobs' POST and Run now's, whose bodies are
+// checked by prepareCronJSON instead of the wizard's text-only rule.
 func allowedCronMutation(r *http.Request) bool {
 	return r.Method == http.MethodPost && cronPath.MatchString(r.URL.Path)
 }
@@ -128,6 +148,9 @@ func allowedCronMutation(r *http.Request) bool {
 // exactly schedule and command, both text. Keys are compared exactly, since
 // Go's decoder would take another case. Nothing from the body is echoed.
 func prepareCronJSON(w http.ResponseWriter, r *http.Request) bool {
+	if strings.HasSuffix(r.URL.Path, "/run") {
+		return prepareCronRunJSON(w, r)
+	}
 	fail := func(status int, message string) bool {
 		operator.WriteError(w, status, "invalid_request", message)
 		return false
@@ -184,6 +207,61 @@ func prepareCronJSON(w http.ResponseWriter, r *http.Request) bool {
 	r.ContentLength = int64(len(raw))
 	return true
 }
+
+// prepareCronRunJSON bounds and checks Run now's body: one object with
+// exactly job, expected_revision and request, each once and spelled so.
+func prepareCronRunJSON(w http.ResponseWriter, r *http.Request) bool {
+	const shape = "Send only job, expected_revision and request, each once."
+	fail := func(status int) bool {
+		operator.WriteError(w, status, "invalid_request", shape)
+		return false
+	}
+	if ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || ct != "application/json" {
+		return fail(415)
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Second))
+	defer http.NewResponseController(w).SetReadDeadline(time.Time{})
+	raw, err := io.ReadAll(io.LimitReader(r.Body, cronRunBodyLimit+1))
+	if err != nil || len(raw) > cronRunBodyLimit || !utf8.Valid(raw) || !json.Valid(raw) {
+		return fail(400)
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	if t, err := d.Token(); err != nil || t != json.Delim('{') {
+		return fail(400)
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		t, _ := d.Token()
+		key, _ := t.(string)
+		var value json.RawMessage
+		if seen[key] || d.Decode(&value) != nil {
+			return fail(422)
+		}
+		seen[key] = true
+		var text string
+		switch key {
+		case "job", "request":
+			if json.Unmarshal(value, &text) != nil || !cronRunValue.MatchString(text) {
+				return fail(422)
+			}
+		case "expected_revision":
+			if !wholeNumber.Match(bytes.TrimSpace(value)) {
+				return fail(422)
+			}
+		default:
+			return fail(422)
+		}
+	}
+	if len(seen) != 3 {
+		return fail(422)
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
+	return true
+}
+
+// cronRunValue is a job's id or a press's value: hexadecimal, never a command.
+var cronRunValue = regexp.MustCompile(`^[a-f0-9]{16,32}$`)
 
 // cronJobsShape checks the jobs array's shape; "" when it is right.
 func cronJobsShape(raw json.RawMessage) string {
@@ -280,6 +358,31 @@ func registerSiteTools(a huma.API, o Options) {
 		}
 		return &websiteCronOutput{Body: websiteCron(res)}, nil
 	})
+	huma.Register(a, huma.Operation{OperationID: "run-website-cron", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/cron/run", MaxBodyBytes: cronRunBodyLimit, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true}, func(ctx context.Context, in *websiteCronRunInput) (*websiteCronOutput, error) {
+		_, _, account, err := tools(ctx, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case in.Body.ExpectedRevision == 0:
+			return nil, huma.Error422UnprocessableEntity(websiteNoRevision)
+		case account.State == "suspended":
+			return nil, huma.Error409Conflict(cronNowSuspended)
+		case account.State == "recovery_required":
+			return nil, huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
+		case in.Body.ExpectedRevision != account.Revision:
+			return nil, huma.Error409Conflict(websiteStale)
+		}
+		t, ok := o.Accounts.(hostaccounts.CronNowService)
+		if !ok {
+			return nil, huma.Error503ServiceUnavailable(cronNowOld, errors.New("account service: no operation to run a cron job now"))
+		}
+		res, err := t.RunCronNow(ctx, account.ID, hostaccounts.CronNowInput{Job: in.Body.Job, ExpectedRevision: in.Body.ExpectedRevision, Request: in.Body.Request}, siteActor(ctx))
+		if err != nil {
+			return nil, cronNowError(err)
+		}
+		return &websiteCronOutput{Body: websiteCron(res)}, nil
+	})
 	huma.Register(a, get("get-website-log", "/api/v1/websites/sites/{account_id}/logs/{kind}"), func(ctx context.Context, in *websiteLogInput) (*websiteLogOutput, error) {
 		if in.Kind != "access" && in.Kind != "error" {
 			return nil, huma.Error404NotFound(siteLogKinds)
@@ -307,6 +410,24 @@ func registerSiteTools(a huma.API, o Options) {
 	})
 }
 
+// cronNowError explains why Run now started nothing. The website is known by
+// now, so "not found" is the answer of a Panel helper without the operation.
+func cronNowError(err error) error {
+	technical := errors.New("account service: " + err.Error())
+	switch {
+	case errors.Is(err, hostaccounts.ErrNotFound):
+		return huma.Error503ServiceUnavailable(cronNowOld, technical)
+	case errors.Is(err, hostaccounts.ErrCronRunning):
+		return huma.Error409Conflict(cronNowRunning, technical)
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return huma.Error409Conflict(cronNowRefused, technical)
+	case errors.Is(err, hostaccounts.ErrRecovery):
+		return huma.Error503ServiceUnavailable(websiteRecovery, technical)
+	default:
+		return huma.Error503ServiceUnavailable(cronNowUnsure, technical)
+	}
+}
+
 // siteToolsReadError explains a failed read; recovery is what the read
 // itself says when its record does not check out.
 func siteToolsReadError(err error, recovery string) error {
@@ -328,7 +449,7 @@ func siteToolsReadError(err error, recovery string) error {
 func websiteCron(res hostaccounts.CronResult) WebsiteCron {
 	out := WebsiteCron{Jobs: make([]WebsiteCronJob, 0, len(res.Jobs)), MaxJobs: hostaccounts.MaxCronJobs, ServerTime: res.ServerTime, Revision: res.Account.Revision, State: res.Account.State, Recorded: res.Recorded, RecordFault: res.RecordFault}
 	for _, j := range res.Jobs {
-		job := WebsiteCronJob{Schedule: j.Schedule, Command: j.Command, NextRun: j.NextRun, RunningSince: j.RunningSince}
+		job := WebsiteCronJob{ID: hostaccounts.CronJobID(j.CronJob), Schedule: j.Schedule, Command: j.Command, NextRun: j.NextRun, RunningSince: j.RunningSince}
 		if run := j.LastRun; run != nil {
 			job.LastRun = &WebsiteCronRun{Result: run.Result, Started: run.Started, Ended: run.Ended, ExitCode: run.ExitCode, Output: run.Output}
 		}

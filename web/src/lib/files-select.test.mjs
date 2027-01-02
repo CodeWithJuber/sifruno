@@ -166,9 +166,10 @@ test("the delete question counts files and folders and names the first few", () 
   assert.deepEqual(q.names, ["a.php", "b.php", "old", "c.php", "d.php"]);
   assert.equal(q.more, 2);
   assert.equal(select.moreText(q.more), "and 2 more");
-  assert.equal(q.body, "Everything inside the folder is deleted too. This cannot be undone here; a backup can bring them back.");
+  assert.equal(q.body, "Everything inside the folder goes too. They move to the trash, where you can put them back for 30 days. The trash counts against the website's disk quota: if you need the space now, choose Delete for good, which cannot be undone here.");
+  assert.equal(select.deleteQuestion(entries, 5, String, false).body, "Everything inside the folder is deleted too. This cannot be undone here; a backup can bring them back.");
   assert.equal(select.deleteQuestion([{ name: "x", type: "file" }]).title, "Delete 1 file?");
-  assert.equal(select.deleteQuestion([{ name: "x", type: "file" }]).body, "This cannot be undone here; a backup can bring it back.");
+  assert.equal(select.deleteQuestion([{ name: "x", type: "file" }]).body, "It moves to the trash, where you can put it back for 30 days. The trash counts against the website's disk quota: if you need the space now, choose Delete for good, which cannot be undone here.");
   assert.equal(select.deleteQuestion([{ name: "x", type: "link" }, { name: "y", type: "folder" }, { name: "z", type: "folder" }]).title, "Delete 2 folders and 1 link?");
   assert.equal(select.countWords([{ name: "s", type: "other" }, { name: "f", type: "folder" }, { name: "l", type: "link" }]), "1 file, 1 folder and 1 link");
   assert.equal(select.deleteQuestion([{ name: "x", type: "file" }]).more, 0);
@@ -209,6 +210,10 @@ test("the report's first line", () => {
   assert.equal(select.runSummary({ kind: "delete", total: 12, done: 12, failed: 0, notTried: 0, stopped: false }), "Deleted all 12.");
   assert.equal(select.runSummary({ kind: "delete", total: 12, done: 10, failed: 2, notTried: 0, stopped: false }), "Deleted 10 of 12. 2 could not be deleted; each is listed below with why.");
   assert.equal(select.runSummary({ ...base, to: "" }), "Moved all 3 to the home folder.");
+  // A run into the trash says so; it names no folder.
+  assert.equal(select.runSummary({ kind: "trash", total: 2, done: 2, failed: 0, notTried: 0, stopped: false }), "Moved all 2 to the trash.");
+  assert.equal(select.runSummary({ kind: "trash", total: 2, done: 1, failed: 1, notTried: 0, stopped: false }), "Moved 1 of 2 to the trash. 1 could not be moved to the trash; it is listed below with why.");
+  assert.equal(select.progressLine("trash", 0, 2), "Moving to the trash 1 of 2");
   assert.deepEqual(select.selectAgain([{ name: "a", ok: true }, { name: "b", ok: false }], ["c", "d"]), ["b", "c", "d"]);
 });
 

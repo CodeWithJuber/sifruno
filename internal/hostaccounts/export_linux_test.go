@@ -35,11 +35,12 @@ func testExporter(t *testing.T) (*exporter, *fakeTools, record) {
 	r.Account.Domain = "fixture.test"
 	r.Web = WebState{PHPVersion: "8.2", QuotaMiB: 200}
 	for name, body := range map[string]string{
-		"public_html/index.php":       "<?php echo 'hi';",
-		"public_html/wp-config.php":   "<?php define('DB_NAME', 'fixtureacct_wp');",
-		".ssh/authorized_keys":        "ssh-ed25519 AAAA tenant",
-		"public_html/root-owned":      "not the site's",
-		"public_html/cache/page.html": "<p>cached</p>",
+		"public_html/index.php":                           "<?php echo 'hi';",
+		"public_html/wp-config.php":                       "<?php define('DB_NAME', 'fixtureacct_wp');",
+		".ssh/authorized_keys":                            "ssh-ed25519 AAAA tenant",
+		"public_html/root-owned":                          "not the site's",
+		"public_html/cache/page.html":                     "<p>cached</p>",
+		".sifruno-trash/1767312000-0123456789abcdef/data": "deleted",
 	} {
 		p := filepath.Join(r.Account.Home, name)
 		if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
@@ -133,7 +134,7 @@ func TestExporterWritesTheSiteAsACpanelBackup(t *testing.T) {
 		t.Errorf("userdata: %q %q", got[top+"userdata/main"], got[top+"userdata/fixture.test"])
 	}
 	for name := range got {
-		if strings.Contains(name, ".ssh") || strings.Contains(name, "root-owned") || strings.Contains(name, "apache_tls") {
+		if strings.Contains(name, ".ssh") || strings.Contains(name, ".sifruno-trash") || strings.Contains(name, "root-owned") || strings.Contains(name, "apache_tls") {
 			t.Errorf("%s should not be in the file", name)
 		}
 	}

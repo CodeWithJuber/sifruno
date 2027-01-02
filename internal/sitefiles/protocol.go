@@ -195,6 +195,12 @@ type Request struct {
 	Unless  string `json:"unless,omitempty"`
 	// Branch is the branch a Git pack is made of (git_preview.go).
 	Branch string `json:"branch,omitempty"`
+	// Item is the trash item a restore or a purge is of (trash.go).
+	Item string `json:"item,omitempty"`
+	// Sweep asks a list, a delete, a trash or a list of the trash to remove
+	// the items the trash has kept for TrashKeepDays. The broker sets it
+	// for a website that may be changed.
+	Sweep bool `json:"sweep,omitempty"`
 }
 
 // Entry is one name in a folder, or the file an operation read, wrote or
@@ -219,7 +225,8 @@ type Entry struct {
 // codes below. A list fills Entries (sorted by name), Skipped (names the
 // file manager cannot show: not UTF-8, control characters, too long) and
 // Truncated (more than MaxEntries names). An access request fills Access,
-// an extract Extract, a compress Compress, a copy Copy, a Git operation Git.
+// an extract Extract, a compress Compress, a copy Copy, a Git operation Git,
+// an operation on the trash (IsTrash) Trash.
 // Every other success fills File.
 type Answer struct {
 	Error     string                   `json:"error,omitempty"`
@@ -232,6 +239,7 @@ type Answer struct {
 	Compress  *CompressResult          `json:"compress,omitempty"`
 	Copy      *CopyResult              `json:"copy,omitempty"`
 	Git       *GitStatus               `json:"git,omitempty"`
+	Trash     *TrashAnswer             `json:"trash,omitempty"`
 	// Detail is what git said, on a refusal of a Git operation only.
 	Detail string `json:"detail,omitempty"`
 }
@@ -376,6 +384,9 @@ const (
 	// and no_space and quota (less free room than the files and a margin
 	// before it starts, or a full disk or quota while it writes).
 	ErrTimeLimit = "time_limit" // a compress still packing, or a copy still copying, after CompressTime
+	// A move to the trash, and the trash's operations, also answer these:
+	ErrTrashFull    = "trash_full"    // the trash holds MaxTrashItems items
+	ErrTrashBlocked = "trash_blocked" // a file or link, or another's folder, is at the trash folder's name
 	// A copy answers exists (a ticked name is taken in the destination,
 	// before anything is written or while it copied), not_found, is_link and
 	// not_a_folder (either folder, or a ticked name, is not there, is or goes
@@ -387,7 +398,7 @@ const (
 	// failure removes what the copy wrote.
 )
 
-var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true, ErrTimeLimit: true}
+var errorCodes = map[string]bool{ErrInvalid: true, ErrNotFound: true, ErrExists: true, ErrNotAFolder: true, ErrIsAFolder: true, ErrNotAFile: true, ErrIsLink: true, ErrTooLarge: true, ErrBinary: true, ErrChanged: true, ErrPermission: true, ErrQuota: true, ErrNoSpace: true, ErrTooDeep: true, ErrFailed: true, ErrUnsupported: true, ErrNotArchive: true, ErrUnsafe: true, ErrTooMany: true, ErrLocked: true, ErrTimeLimit: true, ErrTrashFull: true, ErrTrashBlocked: true}
 
 // ErrorCode reports whether code is one an answer may carry.
 func ErrorCode(code string) bool { return errorCodes[code] }
@@ -459,13 +470,14 @@ func ArchiveKind(name string) string {
 // home's LockedFolder (lockedChange) is refused with errLocked.
 func Validate(r Request) error {
 	if IsGit(r.Op) {
-		if !validGit(r) {
+		if !validGit(r) || r.Item != "" || r.Sweep {
 			return errInvalid
 		}
 		return nil
 	}
 	names, ok := SplitPath(r.Path)
-	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || r.Branch != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
+	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || r.Branch != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) ||
+		(r.Sweep && !validSweep(r.Op)) || (r.Item != "") != (r.Op == OpTrashRestore || r.Op == OpTrashPurge) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)
@@ -474,6 +486,12 @@ func Validate(r Request) error {
 	switch r.Op {
 	case OpList:
 		ok = plain
+	case OpTrashList, OpTrashEmpty:
+		ok = plain && !target
+	case OpTrashRestore, OpTrashPurge:
+		ok = plain && !target && TrashID(r.Item)
+	case OpTrash:
+		ok = plain && target && !InTrash(r.Path)
 	case OpRead, OpDownload, OpMkdir, OpDelete:
 		ok = plain && target
 	case OpWrite:
@@ -520,7 +538,7 @@ var (
 // (Serve and validCopy); list, read, download and access only read.
 func lockedChange(r Request) bool {
 	switch r.Op {
-	case OpWrite, OpUpload, OpMkdir, OpDelete, OpMode, OpRename:
+	case OpWrite, OpUpload, OpMkdir, OpDelete, OpMode, OpRename, OpTrash:
 		return Locked(r.Path) || Locked(r.To)
 	}
 	return false
@@ -691,13 +709,19 @@ func ParseAnswer(r Request, line []byte) (Answer, error) {
 	}
 	if a.Error != "" {
 		if !ErrorCode(a.Error) || a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil ||
-			a.Git != nil || (a.Detail != "" && !IsGit(r.Op)) || !ValidDetail(a.Detail) {
+			a.Git != nil || a.Trash != nil || (a.Detail != "" && !IsGit(r.Op)) || !ValidDetail(a.Detail) {
 			return Answer{}, errInvalid
 		}
 		return a, nil
 	}
-	if a.Detail != "" || IsGit(r.Op) != (a.Git != nil) {
+	if a.Detail != "" || IsGit(r.Op) != (a.Git != nil) || IsTrash(r.Op) != (a.Trash != nil) {
 		return Answer{}, errInvalid
+	}
+	if a.Trash != nil {
+		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil || a.Git != nil || !validTrashAnswer(r, *a.Trash) {
+			return Answer{}, errInvalid
+		}
+		return a, nil
 	}
 	if a.Git != nil {
 		if a.Entries != nil || a.Skipped != 0 || a.Truncated || a.File != nil || a.Access != nil || a.Extract != nil || a.Compress != nil || a.Copy != nil || !ValidGitStatus(r.Op, *a.Git) {

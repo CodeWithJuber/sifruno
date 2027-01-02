@@ -22,14 +22,14 @@ import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { actionsFor, checkMove, checkName, checkText, compressFiles, copyFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
+import { actionsFor, checkMove, checkName, checkText, compressFiles, copyFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, inTrash, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
 import { canExtract, extractButton, extractReplaceLabel, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
 import type { ExtractChoice } from "@/lib/files-extract";
 import { canCopy, checkCopy, copyButton, copyEffects, copyNeedsAttention, copyResultSummary, copySummary, copyTitle } from "@/lib/files-copy";
 import { canCompress, compressButton, compressNeedsAttention, compressRules, compressSummary, compressWhat, extractWarning, tickedList, tickedProblem, zipName, zipNameProblem, zipStem, zipTo } from "@/lib/files-compress";
 import type { CompressWhat } from "@/lib/files-compress";
 import { filterEntries, findActive, findAnnouncement, findCountText, findHint } from "@/lib/files-find";
-import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
+import { allShownState, checkMoveMany, countWords, moveManyEffects, deleteOutcome, deleteQuestion, fileRights, filesSearch, findFromAddress, haltReason, moreText, moveManySummary, progressLine, pruneSelection, rightsNote, runSummary, runWords, selectable, selectAgain, selectAllLabel, selectedText, selectionAnnouncement, stopsTheRun, toggleAllShown } from "@/lib/files-select";
 import type { FileRights, RunKind } from "@/lib/files-select";
 import type { CopyResult, FileEntry, Folder as FolderList, Permissions, Triple } from "@/lib/files-api";
 import { getWebsite, listWebsites } from "@/lib/websites-api";
@@ -52,6 +52,7 @@ import { SettingRow, SettingRows } from "@/components/setting-row";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 import type { MenuAction } from "./WebsitesPage";
+import { SiteTrash } from "@/SiteTrash";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
 import { usePageTitle } from "@/hooks/use-product-name";
@@ -103,6 +104,20 @@ type Dialogs =
   | { kind: "delete-many"; entries: FileEntry[] }
   | { kind: "run" };
 
+// Why nothing here can be changed, when the website is not active.
+function ReadOnlyNote({ site }: { site: Website }) {
+  const { viewer } = useShell();
+  const hostName = useHostName();
+  return site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
+      <LockKeyhole aria-hidden="true" />
+      <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
+      {/* An admin resumes or checks it; a customer is told who can. */}
+      <AlertDescription>{site.state === "suspended"
+        ? nextStepFor(viewer.restricted, "Resume the website on its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
+        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
+  </Alert>;
+}
+
 // One run over several entries: one request each, one after another.
 interface RunResult { name: string; ok: boolean; problem?: Problem }
 interface Run {
@@ -124,7 +139,7 @@ interface Upload { id: number; file: File; sent: number; state: "waiting" | "sen
 
 interface Editing { path: string; version: string; saved: string; draft: string; isNew: boolean }
 
-export function SiteFiles({ accountId, path }: { accountId: string; path: string }) {
+export function SiteFiles({ accountId, path, trash = false }: { accountId: string; path: string; trash?: boolean }) {
   const navigate = useNavigate();
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -345,10 +360,10 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
       const name = names[index];
       try {
         if (kind === "move") await moveEntry(accountId, joinPath(folderNow, name), to ?? "");
-        else await deleteEntry(accountId, joinPath(folderNow, name));
+        else await deleteEntry(accountId, joinPath(folderNow, name), { trash: kind === "trash" });
         results.push({ name, ok: true });
       } catch (error) {
-        const failed = problemFrom(error, kind === "move" ? "Nothing was moved." : "Nothing was deleted.");
+        const failed = problemFrom(error, kind === "delete" ? "Nothing was deleted." : kind === "trash" ? "Nothing was moved to the trash." : "Nothing was moved.");
         results.push({ name, ok: false, problem: failed });
         if (stopsTheRun(failed)) halted = haltReason(failed);
       }
@@ -420,16 +435,14 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
     <div aria-live="polite" className="sr-only" data-testid="files-announcer">{spoken}</div>
   </div>;
 
+  const toggleTrash = (on: boolean) => { setNotice(""); setActionProblem(undefined); void navigate({ to: "/websites/sites/$accountId/files", params: { accountId }, search: { ...(path ? { path } : {}), ...(on ? { view: "trash" as const } : {}) } }); };
   const trail = pathTrail(path);
+  if (trash) return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
+    <ReadOnlyNote site={site} />
+    <SiteTrash accountId={accountId} writable={site.state === "active"} rights={rights} onBack={() => toggleTrash(false)} />
+  </div>;
   return <div className="flex w-full flex-col gap-4" data-testid="site-files" data-account-id={site.account_id}>
-    {site.state !== "active" && <Alert variant="info" data-testid="files-read-only">
-      <LockKeyhole aria-hidden="true" />
-      <AlertTitle>{site.state === "suspended" ? "Suspended: files are read-only" : "Files are read-only for now"}</AlertTitle>
-      {/* An admin resumes or checks it; a customer is told who can. */}
-      <AlertDescription>{site.state === "suspended"
-        ? nextStepFor(viewer.restricted, "Resume the website on its Settings page to change them.", `This website was suspended by ${hostLabel(hostName)}. ${onlyYourHostCan("resume it", hostName)}`)
-        : nextStepFor(viewer.restricted, "The hosting account needs a check first. Its Settings page says what to do.", `The hosting account needs a check first. ${onlyYourHostCan("run that check", hostName)}`)}</AlertDescription>
-    </Alert>}
+    <ReadOnlyNote site={site} />
 
     {actionProblem && <ProblemAlert problem={actionProblem} testId="files-action-problem">
       <Button variant="outline" size="sm" onClick={() => setActionProblem(undefined)}>Dismiss</Button>
@@ -461,9 +474,11 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               {rights.newFolder && <Button variant="outline" size="sm" onClick={() => open({ kind: "new-folder" })} data-testid="files-new-folder"><FolderPlus aria-hidden="true" />New folder</Button>}
               {!phone && rights.save && <Button variant="outline" size="sm" onClick={() => open({ kind: "new-file" })} data-testid="files-new-file"><FileText aria-hidden="true" />New file</Button>}
             </>}
+            {!phone && rights.trash && <Button variant="outline" size="sm" onClick={() => toggleTrash(true)} data-testid="files-trash-open"><Trash2 aria-hidden="true" />Trash</Button>}
             {phone
               ? <ActionMenu label="More for this folder" testId="files-more" actions={[
                 ...(writable && rights.save ? [{ label: "New file", onClick: () => open({ kind: "new-file" }), testId: "files-new-file" }] : []),
+                ...(rights.trash ? [{ label: "Trash", onClick: () => toggleTrash(true), testId: "files-trash-open" }] : []),
                 { label: "Refresh", onClick: reload, disabled: loading, testId: "files-refresh" },
               ]} />
               : <Button variant="ghost" size="icon-sm" onClick={reload} disabled={loading} data-testid="files-refresh"><RefreshCw aria-hidden="true" /><span className="sr-only">Refresh</span></Button>}
@@ -570,7 +585,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
                 if (left.length) setDialog({ ...dialog, entries: left }); else setDialogOpen(false);
               }} />
           : dialog.kind === "delete-many"
-            ? <DeleteManyForm entries={dialog.entries} onCancel={() => setDialogOpen(false)} onDelete={() => void startRun("delete", dialog.entries)} />
+            ? <DeleteManyForm entries={dialog.entries} trashable={!inTrash(path)} onCancel={() => setDialogOpen(false)} onDelete={(toTrash) => void startRun(toTrash ? "trash" : "delete", dialog.entries)} />
           : dialog.kind === "extract"
             ? <ExtractForm key={`extract-${dialog.entry.name}`} accountId={accountId} entry={dialog.entry} folder={path} taken={names} onBusy={setExtracting}
               onCancel={() => setDialogOpen(false)} onDone={(message, partial) => { setLeftBehind(partial ? message : ""); finished(message); }} />
@@ -593,8 +608,8 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
               ? <MoveForm key={`move-${dialog.entry.name}`} accountId={accountId} entries={[dialog.entry]} folder={path}
                 onCancel={() => setDialogOpen(false)} onMoved={(to) => movedTo(dialog.entry.name, to)} />
             : dialog.kind === "delete"
-              ? <DeleteForm entry={dialog.entry} onCancel={() => setDialogOpen(false)}
-                onDelete={async () => { await deleteEntry(accountId, joinPath(path, dialog.entry.name)); finished(`Deleted ${dialog.entry.name}.`); }} />
+              ? <DeleteForm entry={dialog.entry} trashable={!inTrash(path)} onCancel={() => setDialogOpen(false)}
+                onDelete={async (toTrash) => { await deleteEntry(accountId, joinPath(path, dialog.entry.name), { trash: toTrash }); finished(toTrash ? `Moved ${dialog.entry.name} to the trash.` : `Deleted ${dialog.entry.name} for good.`); }} />
               : <ModeForm key={`mode-${dialog.entry.name}`} entry={dialog.entry} onCancel={() => setDialogOpen(false)}
                 onSave={async (mode) => { await setPermissions(accountId, joinPath(path, dialog.entry.name), mode); finished(`Changed the permissions of ${dialog.entry.name} to ${mode} (${modeLabel(mode)}).`); }} />)}
       </DialogContent>
@@ -795,8 +810,8 @@ function SelectionBar({ count, mayMove, mayCopy, mayDelete, mayCompress, onClear
 
 // The question before deleting several: how many files and folders, the
 // first few names, and what it does. Cancel has focus.
-function DeleteManyForm({ entries, onDelete, onCancel }: { entries: FileEntry[]; onDelete: () => void; onCancel: () => void }) {
-  const question = deleteQuestion(entries, 5, formatNumber);
+function DeleteManyForm({ entries, trashable, onDelete, onCancel }: { entries: FileEntry[]; trashable: boolean; onDelete: (toTrash: boolean) => void; onCancel: () => void }) {
+  const question = deleteQuestion(entries, 5, formatNumber, trashable);
   return <div className="flex min-w-0 flex-col gap-4" data-testid="delete-many-form">
     <DialogHeader>
       <DialogTitle className="wrap-anywhere" data-testid="delete-many-title">{question.title}</DialogTitle>
@@ -808,7 +823,8 @@ function DeleteManyForm({ entries, onDelete, onCancel }: { entries: FileEntry[];
     </ul>
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} autoFocus>Cancel</Button>
-      <Button type="button" variant="destructive" onClick={onDelete} data-testid="delete-many-confirm"><Trash2 aria-hidden="true" />Delete {formatNumber(entries.length)}</Button>
+      {trashable && <Button type="button" variant="outline" className="text-destructive" onClick={() => onDelete(false)} data-testid="delete-many-forever">Delete for good</Button>}
+      <Button type="button" variant={trashable ? "default" : "destructive"} onClick={() => onDelete(trashable)} data-testid="delete-many-confirm"><Trash2 aria-hidden="true" />{trashable ? `Move ${formatNumber(entries.length)} to trash` : `Delete ${formatNumber(entries.length)} for good`}</Button>
     </DialogFooter>
   </div>;
 }
@@ -830,14 +846,15 @@ function RunView({ run, onStop, onClose }: { run: Run; onStop: () => void; onClo
     const timer = window.setTimeout(() => { if (document.activeElement !== actionRef.current) actionRef.current?.focus(); }, 50);
     return () => window.clearTimeout(timer);
   }, [run.finished]);
+  const words = runWords[run.kind];
   const line = progressLine(run.kind, run.index, total, formatNumber);
   const summary = runSummary({ kind: run.kind, total, done, failed: failed.length, notTried: run.untried.length, stopped: !run.halted && run.untried.length > 0, halted: run.halted, to: run.to }, formatNumber);
-  const past = run.kind === "move" ? "moved" : "deleted";
+  const past = words.past;
   return <div className="flex min-w-0 flex-col gap-4" data-testid="files-run" data-state={run.finished ? "finished" : "running"}>
     {!run.finished
       ? <>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{run.kind === "move" ? "Moving" : "Deleting"} {formatNumber(total)} {total === 1 ? "entry" : "entries"}{where}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{run.kind === "delete" ? "Deleting" : "Moving"} {formatNumber(total)} {total === 1 ? "entry" : "entries"}{where || words.tail}</DialogTitle>
           <DialogDescription>One at a time. Stop finishes the one being {past} and leaves the rest as they are.</DialogDescription>
         </DialogHeader>
         <Progress value={run.results.length} max={total} aria-label={line} />
@@ -848,7 +865,7 @@ function RunView({ run, onStop, onClose }: { run: Run; onStop: () => void; onClo
       </>
       : <>
         <DialogHeader>
-          <DialogTitle className="wrap-anywhere">{failed.length || run.untried.length ? `${run.kind === "move" ? "Moved" : "Deleted"} ${formatNumber(done)} of ${formatNumber(total)}` : run.kind === "move" ? "Moved" : "Deleted"}</DialogTitle>
+          <DialogTitle className="wrap-anywhere">{failed.length || run.untried.length ? `${words.done} ${formatNumber(done)} of ${formatNumber(total)}` : words.done}</DialogTitle>
           <DialogDescription className="wrap-anywhere" data-testid="files-run-summary">{summary}</DialogDescription>
         </DialogHeader>
         {failed.length > 0 && <ul role="list" aria-label={`Not ${past}`} className="flex max-h-72 min-w-0 flex-col gap-2 overflow-y-auto" data-testid="files-run-failed">
@@ -945,28 +962,29 @@ function NameForm({ title, label, description, initial, taken, submit, onSubmit,
   </form>;
 }
 
-function DeleteForm({ entry, onDelete, onCancel }: { entry: FileEntry; onDelete: () => Promise<void>; onCancel: () => void }) {
+function DeleteForm({ entry, trashable, onDelete, onCancel }: { entry: FileEntry; trashable: boolean; onDelete: (toTrash: boolean) => Promise<void>; onCancel: () => void }) {
   const problemFrom = useProblemFrom();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const what = entry.type === "folder" ? `the folder ${entry.name} and everything in it` : entry.type === "link" ? `the link ${entry.name}` : `${entry.name}`;
-  const send = async () => {
+  const send = async (toTrash: boolean) => {
     setBusy(true);
     setProblem(undefined);
-    try { await onDelete(); } catch (failure) { setProblem(problemFrom(failure, "Nothing was deleted.")); } finally { setBusy(false); }
+    try { await onDelete(toTrash); } catch (failure) { setProblem(problemFrom(failure, toTrash ? "Nothing was moved to the trash." : "Nothing was deleted.")); } finally { setBusy(false); }
   };
   return <div className="flex flex-col gap-4">
     <DialogHeader>
       <DialogTitle className="wrap-anywhere">Delete {what}?</DialogTitle>
       <DialogDescription>
-        {entry.type === "folder" ? "Every file and folder inside it is deleted too. A link inside is removed as a link; what it points to is kept. " : entry.type === "link" ? "Only the link is removed; what it points to is kept. " : ""}
-        This cannot be undone here; a backup can bring it back.
+        {entry.type === "folder" ? `Every file and folder inside it ${trashable ? "goes too" : "is deleted too"}. A link inside stays a link; what it points to is kept. ` : entry.type === "link" ? "Only the link itself; what it points to is kept. " : ""}
+        {deleteOutcome(1, trashable)}
       </DialogDescription>
     </DialogHeader>
     {problem && <ProblemAlert problem={problem} testId="dialog-problem" />}
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onCancel} disabled={busy} autoFocus>Cancel</Button>
-      <Button type="button" variant="destructive" onClick={() => void send()} disabled={busy} data-testid="delete-confirm"><Trash2 aria-hidden="true" />{busy ? "Deleting…" : "Delete"}</Button>
+      {trashable && <Button type="button" variant="outline" className="text-destructive" onClick={() => void send(false)} disabled={busy} data-testid="delete-forever">Delete for good</Button>}
+      <Button type="button" variant={trashable ? "default" : "destructive"} onClick={() => void send(trashable)} disabled={busy} data-testid="delete-confirm"><Trash2 aria-hidden="true" />{busy ? "Working…" : trashable ? "Move to trash" : "Delete for good"}</Button>
     </DialogFooter>
   </div>;
 }

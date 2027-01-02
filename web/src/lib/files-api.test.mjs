@@ -597,3 +597,31 @@ test("a copy's answer that does not add up leaves the outcome open", async () =>
     });
   }
 });
+
+test("a place without a Try again asks a busy website's folder again, a few times", async () => {
+  const folder = { path: "", entries: [], skipped: 0, truncated: false };
+  const answers = (list, asked) => async () => { asked.n++; const next = list.shift(); if (next instanceof Error) throw next; return new Response(JSON.stringify(next === 200 ? folder : { title: "x", status: next, detail: "The website is busy." }), { status: next }); };
+  const waits = [1, 1, 1];
+  for (const [list, asked, status] of [
+    [[409, 503, 200], 3, 200], // busy, no answer, then the folder
+    [[new TypeError("offline"), 200], 2, 200],
+    [[409, 409, 409, 409, 200], 4, 409], // the last failure is told
+    [[404, 200], 1, 404], // not a matter of waiting
+    [[401, 200], 1, 401],
+  ]) {
+    const seen = { n: 0 };
+    await withFetch(answers([...list], seen), async () => {
+      if (status === 200) assert.deepEqual((await api.listFolderAgain(accountId, "", { waits })).entries, []);
+      else await assert.rejects(api.listFolderAgain(accountId, "", { waits }), (e) => e instanceof api.FilesApiError && e.status === status);
+    });
+    assert.equal(seen.n, asked, list.join());
+  }
+  // Closing the dialog ends the wait, and nothing more is asked.
+  const seen = { n: 0 }; const controller = new AbortController();
+  await withFetch(answers([409, 200], seen), async () => {
+    const waiting = api.listFolderAgain(accountId, "", { waits: [60_000], signal: controller.signal });
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(waiting);
+  });
+  assert.equal(seen.n, 1);
+});

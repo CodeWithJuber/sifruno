@@ -2,7 +2,8 @@
 # Runs inside the dev VM as root (proof.sh update-failed copies it in, with a
 # newer release beside it). Proves that an update whose release does not start
 # ends on the release from before: once with a Panel helper that does not
-# start, once with a panel that does not. The updater, its systemd unit, the
+# start, once with a panel that does not, once with a helper that starts,
+# answers and ends a few seconds later. The updater, its systemd unit, the
 # installer and the units are the real ones; only get.sh, which would download
 # from GitHub, is a stand-in that starts the release copied in. Then the
 # release as it is must install. Prints PASS/FAIL per check.
@@ -35,8 +36,9 @@ works() {
 }
 wait_works() { for _ in $(seq 60); do works 2>/dev/null && return 0; sleep 2; done; return 1; }
 
-# broken NAME PROGRAM: the new release with a PROGRAM that answers questions
-# but does not stay running.
+# broken NAME PROGRAM [late]: the new release with a PROGRAM that answers
+# questions but does not start, or with late, a helper that ends three seconds
+# after its socket is there.
 broken() {
   local dir="$BIN/$1"
   rm -rf -- "$dir"
@@ -48,6 +50,19 @@ case "\${1:-}" in --version | --check-*) exec $BIN/real-$2 "\$@" ;; esac
 echo "$2 of the proof does not start" >&2
 exit 1
 SH
+  if [ "${3:-}" = late ]; then
+    cat >"$dir/bin/$2" <<SH
+#!/usr/bin/bash
+case "\${1:-}" in --version | --check-*) exec $BIN/real-$2 "\$@" ;; esac
+$BIN/real-$2 "\$@" &
+until [ -S $SOCKET ]; do sleep 0.2; done
+sleep 3
+echo "$2 of the proof does not start for long" >&2
+kill "\$!"
+wait
+exit 1
+SH
+  fi
   chmod 0755 "$dir/bin/$2" "$BIN/real-$2"
   (cd "$dir" && cut -c67- SHA256SUMS >"$BIN/files" && xargs -d '\n' sha256sum <"$BIN/files" >SHA256SUMS)
 }
@@ -84,11 +99,13 @@ trap 'if [ "$(version)" = "$OLD" ]; then cp -a "$BIN/get.sh.real" "$INSTALLED/bi
 ACCOUNTS="$(accounts)"
 
 round=1
-for part in "hostbroker:the Panel helper" "sifruno:the panel"; do
+for part in "hostbroker:the Panel helper does not start" "sifruno:the panel does not start" "hostbroker:the Panel helper answers and then ends:late"; do
   round=$((round + 1))
+  late=""
+  if [[ $part == *:late ]]; then late=late part="${part%:late}"; fi
   echo
-  echo "## $round. An update to a release whose ${part#*:} does not start"
-  broken "broken-${part%%:*}" "${part%%:*}"
+  echo "## $round. An update to a release of which ${part#*:}"
+  broken "broken-${part%%:*}" "${part%%:*}" $late
   : >"$BIN/seen"
   (while sleep 1; do curl -q --noproxy '*' --max-time 5 -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/ >>"$BIN/seen"; done) &
   watch=$!
@@ -97,6 +114,9 @@ for part in "hostbroker:the Panel helper" "sifruno:the panel"; do
   kill "$watch"
   echo "the update took $(($(date +%s) - started)) seconds; the web server answered $(sort "$BIN/seen" | uniq -c | xargs)"
   cat "$STATUS"
+  if [ -n "$late" ]; then
+    check "its log says that the helper did not stay up" grep -q "The account broker does not stay up" "$LOG"
+  fi
   check "the updater says it failed, with the status for going back" grep -qx exit=20 "$STATUS"
   check "its log names the cause" grep -q "${part%%:*} of the proof does not start" "$LOG"
   check "its log says that the server is back on $OLD" grep -q "this server is back on $OLD" "$LOG"
@@ -108,10 +128,11 @@ for part in "hostbroker:the Panel helper" "sifruno:the panel"; do
 done
 
 echo
-echo "## 4. The release as it is, after both"
+echo "## 5. The release as it is, after all three"
 update "$NEW"
 cat "$STATUS"
 check "the updater says it succeeded" grep -qx state=succeeded "$STATUS"
+check "the installer saw both services stay up" grep -q "both services stayed up for 10 seconds" "$LOG"
 check "$NEXT is installed" test "$(version)" = "$NEXT"
 check "the panel and the Panel helper answer" wait_works
 check "the hosting accounts are what they were" test "$(accounts)" = "$ACCOUNTS"

@@ -294,6 +294,22 @@ rb_restore_error() {
   fi
 }
 
+# rb_steady: whether both services go on running for ten seconds. A program can
+# answer once and end a moment later, and systemd starts it again in between, so
+# the process has to be the same one all the time.
+rb_steady() {
+  local unit second pids=()
+  for unit in "$RB_BROKER" "$RB_PANEL"; do
+    pids+=("$(/usr/bin/systemctl show --property=MainPID --value -- "$unit")") || return 1
+  done
+  for ((second=0; second<10; second++)); do
+    /usr/bin/sleep 1
+    /usr/bin/systemctl is-active --quiet "$RB_BROKER" && /usr/bin/systemctl is-active --quiet "$RB_PANEL" || return 1
+    [[ $(/usr/bin/systemctl show --property=MainPID --value -- "$RB_BROKER") == "${pids[0]}" &&
+      $(/usr/bin/systemctl show --property=MainPID --value -- "$RB_PANEL") == "${pids[1]}" ]] || return 1
+  done
+}
+
 rb_start() {
   local attempt
   phase=reload
@@ -317,10 +333,10 @@ rb_start() {
   for ((attempt=0; attempt<90; attempt++)); do
     if /usr/bin/systemctl is-active --quiet "$RB_BROKER" &&
        /usr/bin/systemctl is-active --quiet "$RB_PANEL" &&
-       /usr/bin/curl -q --noproxy '*' --max-time 2 -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null; then
+       /usr/bin/curl -q --noproxy '*' --max-time 2 -fsS -o /dev/null http://127.0.0.1:8080/ 2>/dev/null && rb_steady; then
       return 0
     fi
-    if /usr/bin/systemctl is-failed --quiet "$RB_PANEL"; then return 1; fi
+    if /usr/bin/systemctl is-failed --quiet "$RB_PANEL" || /usr/bin/systemctl is-failed --quiet "$RB_BROKER"; then return 1; fi
     /usr/bin/sleep 2
   done
   return 1

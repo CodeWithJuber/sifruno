@@ -282,7 +282,13 @@ func (s *store) endDelete(r record, p pending, status, actor, reason string) err
 	if p.Action != "delete" {
 		return recovery("delete", r, "find the delete's intent", ErrRecovery)
 	}
-	return s.endWithRecord("delete", r, p, status, actor, reason)
+	if err := s.endWithRecord("delete", r, p, status, actor, reason); err != nil {
+		return err
+	}
+	// Nobody asks for the next step of a website that is gone, so the lock that
+	// was kept for it does not hold up the backups of the others.
+	s.freeBackupLock(r.Account.ID)
+	return nil
 }
 
 // endWithRecord ends p, r's pending operation, and removes its account. In

@@ -233,6 +233,7 @@ elif PHASE == "firewall":
     s = state(b)
     check("the page says the firewall is off", s.get("firewall", {}).get("installed") and not s.get("firewall", {}).get("running"), json.dumps(s.get("firewall")))
     check("it says what turning it on lets in, SSH's port with it", "22/tcp" in (s.get("opens") or []) and "https" in (s.get("opens") or []), s.get("opens"))
+    check("and the panel's own port, though the panel is opened by its IP address", "8443/tcp" in (s.get("opens") or []), s.get("opens"))
     status, out = b.call("POST", "/api/v1/security/firewall/start", {})
     check("Turn on answers with the firewall on", status == 200 and out.get("firewall", {}).get("running"), (status, out.get("detail")))
     check("sign-in blocking runs again with its jails", wait(30, lambda: sorted(state(b).get("blocking", {}).get("jails") or []) == ["sifruno-panel", "sifruno-sshd"]), json.dumps(state(b).get("blocking")))
@@ -300,7 +301,11 @@ case "${1:-}" in
     check "SSH answers from 10.89.0.3 with the firewall on" reaches sifadm 22
     check "the panel's HTTPS port answers from 10.89.0.3" reaches sifadm 8443
     "$F2B" get sifruno-sshd ignoreip 2>/dev/null | sed 's/^/ignoreip: /'
-    check "the jails let every IPv6 address through (::/0 in ignoreip)" bash -c "$F2B get sifruno-sshd ignoreip | grep -q '::/0' && $F2B get sifruno-panel ignoreip | grep -q '::/0'"
+    # fail2ban writes the network ::/0 as "::" in its answer.
+    check "both jails ignore ::/0" bash -c "$F2B get sifruno-sshd ignoreip | grep -qE -- '- ::(/0)?\$' && $F2B get sifruno-panel ignoreip | grep -qE -- '- ::(/0)?\$'"
+    check "and for this fail2ban that is every IPv6 address, and no IPv4 one" /usr/bin/python3 -c 'from fail2ban.server.ipdns import IPAddr
+every = IPAddr("::/0")
+raise SystemExit(not (IPAddr("2001:db8::5").isInNet(every) and IPAddr("fe80::1").isInNet(every)) or IPAddr("192.0.2.9").isInNet(every))'
     check "the SSH jail reads only sshd's own journal rows" bash -c "$F2B get sifruno-sshd journalmatch | grep -q 'sshd.service _COMM=sshd' && ! $F2B get sifruno-sshd journalmatch | grep -q '+ _COMM='"
     "$F2B" get sifruno-sshd journalmatch 2>/dev/null | sed 's/^/journalmatch: /'
     panel setup
@@ -327,7 +332,9 @@ case "${1:-}" in
     check "SSH answers from 10.89.0.2 before" reaches sifban 22
     fail_ssh sifban
     check "fail2ban blocks 10.89.0.2 in sifruno-sshd" until_true 30 banned sifruno-sshd "$BAD_IP"
-    check "SSH no longer answers 10.89.0.2" blocked sifban 22
+    # fail2ban lists an address first and then runs firewall-cmd, which takes
+    # seconds in a VM without KVM.
+    check "SSH no longer answers 10.89.0.2" until_true 30 blocked sifban 22
     check "SSH still answers 10.89.0.3" reaches sifadm 22
     "$F2B" get sifruno-sshd banip --with-time 2>/dev/null | sed 's/^/fail2ban: /'
     panel ssh-listed
@@ -342,7 +349,7 @@ case "${1:-}" in
     journalctl -u sifruno --since -3min --no-pager -o cat | grep 'Sign-in failed' | tail -n 6 | sed 's/^/panel log: /'
     check "the panel's log names the time and the address, and no login or password" bash -c "journalctl -u sifruno --since -3min --no-pager -o cat | grep 'Sign-in failed' | grep -q '^Sign-in failed at [0-9TZ:-]* from $BAD_IP\$' && ! journalctl -u sifruno --since -3min --no-pager -o cat | grep -q 'nobody[0-9]'"
     check "fail2ban blocks 10.89.0.2 in sifruno-panel" until_true 30 banned sifruno-panel "$BAD_IP"
-    check "the panel no longer answers 10.89.0.2" blocked sifban 8443
+    check "the panel no longer answers 10.89.0.2" until_true 30 blocked sifban 8443
     check "SSH still answers 10.89.0.2 (only the panel's port is closed to it)" reaches sifban 22
     panel panel-listed
     check "the panel answers 10.89.0.2 again" until_true 10 reaches sifban 8443

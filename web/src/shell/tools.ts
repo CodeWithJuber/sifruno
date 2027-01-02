@@ -102,7 +102,7 @@ export const websiteTools: readonly Tool[] = [
   { id: "forwarders", label: msg("Forwarders"), description: "Pass mail on to another address.", group: "email", icon: Forward, keywords: "email forward forwarder catch-all default address", target: tab("email", "email-forwarders"), plan: "email" },
   { id: "mail-records", label: msg("Mail DNS records"), description: "What makes your mail arrive and be trusted.", group: "email", icon: MailCheck, keywords: "email mx spf dkim dmarc deliverability spam", target: tab("email", "email-records"), plan: "email" },
 
-  { id: "databases", label: msg("Databases"), description: "Make, size up and delete databases.", group: "databases", icon: Database, keywords: "mysql mariadb sql database", target: tab("databases"), plan: "databases" },
+  { id: "databases", label: msg("Databases"), description: "Make, size up and delete databases.", group: "databases", icon: Database, keywords: "mysql mariadb sql database download export dump", target: tab("databases"), plan: "databases" },
   { id: "database-users", label: msg("Database users"), description: "The names and passwords programs connect with.", group: "databases", icon: Users, keywords: "mysql mariadb database user password", target: tab("databases", "database-users"), plan: "databases" },
   { id: "phpmyadmin", label: msg("phpMyAdmin"), description: "See and change the tables of a database.", group: "databases", icon: TableProperties, keywords: "phpmyadmin sql tables import export query", target: tab("databases", "database-list"), plan: "databases" },
 

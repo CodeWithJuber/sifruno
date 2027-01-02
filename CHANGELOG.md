@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Download a database.** The menu beside each database on a website's Databases
+  page has "Download database", which saves it as one compressed SQL file with its
+  views, triggers, procedures and events. The file goes straight to the browser,
+  and no copy stays on the server. Activity notes each download.
 - **A customer who forgot the password can choose a new one.** The sign-in page
   has "Forgot your password?", which emails a link to the address you keep for
   that customer. The link works once, for an hour, and the new password is saved

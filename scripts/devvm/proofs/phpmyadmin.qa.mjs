@@ -5,6 +5,7 @@
 // setup with the access key), HTTPS for panel.proof.test (the admin), and
 // phpMyAdmin's own HTTPS origin on another port. It makes two PHP sites with
 // a database each, opens phpMyAdmin from the first one's Databases page, and
+// downloads the database there, and
 // asks the VM (phpmyadmin.guest.sh) to check the temporary user and, later,
 // that it expired. The access key is read from the seeded state and never
 // printed; the admin's password, its authenticator key and the sites'
@@ -13,7 +14,8 @@
 //     <state-dir> <out-dir> <domain> <vm.sh> <guest-dir> [chrome-executable]
 import { createHmac, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync, statSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import https from "node:https";
 import { chromium } from "playwright";
@@ -242,6 +244,42 @@ try {
   await again.locator("#pma_navigation_tree").waitFor({ timeout: 30000 }).catch(() => {});
   check("the admission cookie alone, with no code, lets the browser back in", alone?.status() === 200 && (await again.locator("#pma_navigation_tree").count()) === 1);
 
+  console.log(`## Browser: Download database on ${a.domain}'s Databases page`);
+  check("the VM gives the database tables, a trigger, a procedure, a view and a view that is broken", guestStep(`seed ${a.user}`));
+  const row = page.locator(`[data-testid="database-row"][data-name="${a.user}_wp"]`);
+  const openMenu = async () => { await row.getByTestId("database-actions").click(); await page.getByTestId("download-database").waitFor(); };
+  await openMenu();
+  await page.screenshot({ path: join(outDir, "1440-database-menu.png") });
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), page.getByTestId("download-database").click()]);
+  const saved = join(outDir, "download.sql.gz");
+  await file.saveAs(saved);
+  const sqlText = gunzipSync(readFileSync(saved)).toString("utf8");
+  console.log(`  ${file.suggestedFilename().replace(a.user, "USER")}: ${statSync(saved).size} bytes, ${sqlText.length} characters of SQL`);
+  check("one click downloads NAME-DATE.sql.gz, whole to its last line", (await file.failure()) === null && new RegExp(`^${a.user}_wp-\\d{4}-\\d\\d-\\d\\d\\.sql\\.gz$`).test(file.suggestedFilename()) && /-- Dump completed on [^\n]+\n?$/.test(sqlText), sqlText.slice(-80));
+  const said = await page.getByTestId("databases-notice").innerText();
+  check("the page says that it started, and names the broken view it left out", said.includes(`The download of ${a.user}_wp started.`) && said.includes("proof_broken") && !said.includes("proof_good"), said);
+  await page.screenshot({ path: join(outDir, "1440-database-download.png") });
+  check(`nothing of ${b.user}'s is in it`, !sqlText.includes(b.user) && !sqlText.includes("proof_broken"));
+  execFileSync(vmsh, ["put", saved, `${guestDir}/download.sql.gz`]);
+  check("the VM loads the file into an empty database and finds the same", guestStep(`downloaded ${guestDir} ${a.user}`));
+  const stopped = await page.evaluate(async (path) => {
+    const session = await (await fetch("/api/v1/session")).json();
+    const post = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: "{}" });
+    const { url } = await post.json();
+    const control = new AbortController();
+    const answer = await fetch(url, { signal: control.signal });
+    const first = await answer.body.getReader().read();
+    // A second download of this website while the first one runs.
+    const second = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: "{}" });
+    const detail = (await second.json()).detail ?? "";
+    control.abort();
+    const used = await fetch(url);
+    return { answer: answer.status, first: first.value?.length ?? 0, second: second.status, detail, used: used.status };
+  }, `/api/v1/websites/sites/${a.id}/databases/${a.user}_wp/download`);
+  check("a second download of the same website waits for the first (429, with the reason)", stopped.answer === 200 && stopped.first > 0 && stopped.second === 429 && stopped.detail.includes("being downloaded already"), JSON.stringify(stopped));
+  check("the address works once (404 after it)", stopped.used === 404, String(stopped.used));
+  check("the VM sees the stopped download's database user dropped", guestStep("stopped"));
+
   console.log("## VM: the temporary user and its password");
   check("the VM's checks of the temporary user pass", guestStep(`check ${guestDir} ${a.user} ${b.user}`));
 
@@ -281,6 +319,10 @@ try {
   const theirClick = `/api/v1/websites/sites/${b.id}/databases/phpmyadmin`;
   const opened = await ask(theirs, theirClick, {});
   check("a customer sets up their login and opens phpMyAdmin for their website", ready.status === 200 && opened.status === 201, `${invited.status} ${begun.status} ${ready.status} ${opened.status}`);
+  const theirFile = await ask(theirs, `/api/v1/websites/sites/${b.id}/databases/${b.user}_wp/download`, {});
+  const notTheirs = [await ask(theirs, `/api/v1/websites/sites/${a.id}/databases/${a.user}_wp/download`, {}), await ask(theirs, `/api/v1/websites/sites/${b.id}/databases/${a.user}_wp/download`, {})];
+  const got = await theirs.evaluate(async (url) => { const r = await fetch(url); return `${r.status} ${r.headers.get("content-type")} ${(await r.arrayBuffer()).byteLength > 100}`; }, theirFile.body.url ?? "/");
+  check("they can download their own database, and not another website's", theirFile.status === 201 && got === "200 application/gzip true" && notTheirs.every((r) => r.status === 403 || r.status === 404), `${theirFile.status} ${got} ${notTheirs.map((r) => r.status).join(" ")}`);
   const theirTab = await customer.newPage();
   await theirTab.goto(opened.body.url ?? pmaOrigin);
   await theirTab.locator("#pma_navigation_tree").waitFor({ timeout: 60000 }).catch(() => {});

@@ -89,7 +89,7 @@ test("values read in plain words", () => {
 });
 
 test("answers are checked against the contract", () => {
-  assert.deepEqual(api.parseWebsiteCron({ $schema: "x", ...cron() }), cron());
+  assert.deepEqual(api.parseWebsiteCron({ $schema: "x", ...cron() }), { ...cron(), recorded: true });
   assert.equal(api.parseWebsiteCron(cron({ jobs: [{ schedule: "@reboot", command: "x", next_run: "" }] })), undefined);
   assert.equal(api.parseWebsiteCron(cron({ max_jobs: 10 })), undefined);
   assert.equal(api.parseWebsiteCron(cron({ revision: 0 })), undefined);
@@ -236,4 +236,40 @@ test("traffic stands beside what the plan names for a month", () => {
   assert.deepEqual(plain(api.trafficUse(usage(3 * gib, false))), { words: "3 GB in November 2026 so far", limit: 0, near: false, over: false });
   assert.deepEqual(plain(api.trafficUse(usage(3 * gib), 50)), { words: "3 GB of 50 GB in November 2026", limit: 50 * gib, near: false, over: false });
   assert.deepEqual([40 * gib - 1, 40 * gib, 50 * gib - 1, 50 * gib].map((n) => { const u = api.trafficUse(usage(n), 50); return [u.near, u.over]; }), [[false, false], [true, false], [true, false], [true, true]]);
+});
+
+test("a job's last run is read strictly and said in words", () => {
+  const at = "2026-11-24T10:05:00+04:00", end = "2026-11-24T10:05:09+04:00";
+  const withRun = (change) => cron({ recorded: true, jobs: [{ ...cron().jobs[0], ...change }] });
+  const failed = { result: "failed", started: at, ended: end, exit_code: 127, output: "sh: wp: not found <b>" };
+  for (const change of [{}, { running_since: at }, { last_run: failed }, { running_since: at, last_run: { result: "worked", started: at, ended: end, exit_code: 0 } }, { last_run: { result: "stopped", started: at, exit_code: 0 } }]) {
+    assert.deepEqual(api.parseWebsiteCron(withRun(change)), withRun(change), JSON.stringify(change));
+  }
+  assert.equal(api.parseWebsiteCron(cron({ recorded: false })).recorded, false);
+  for (const change of [{ running_since: "" }, { running_since: "now" }, { last_run: null }, { last_run: { ...failed, result: "ok" } }, { last_run: { ...failed, exit_code: 256 } }, { last_run: { ...failed, started: "" } }, { last_run: { ...failed, output: ["x"] } }]) {
+    assert.equal(api.parseWebsiteCron(withRun(change)), undefined, JSON.stringify(change));
+  }
+  assert.equal(api.parseWebsiteCron(cron({ recorded: "no" })), undefined);
+  // While no record is kept, an old run is not called the last one.
+  assert.deepEqual(api.parseWebsiteCron({ ...withRun({ last_run: failed, running_since: at }), recorded: false }), cron({ recorded: false }));
+
+  // Why, and what to do: saving again helps, or the server's file is at fault.
+  assert.equal(api.cronNotKept(cron({ recorded: true })), undefined);
+  assert.equal(api.cronNotKept(cron({ recorded: false, jobs: [] })), undefined);
+  assert.match(api.cronNotKept(cron({ recorded: false })).next, /^Save them again/);
+  const fault = api.parseWebsiteCron(cron({ recorded: false, record_fault: true }));
+  assert.equal(fault.record_fault, true);
+  assert.match(api.cronNotKept(fault).why, /could not write the file/);
+  assert.doesNotMatch(api.cronNotKept(fault).next, /[Ss]ave them again/);
+  assert.equal(api.parseWebsiteCron(cron({ record_fault: "yes" })), undefined);
+
+  const words = (change) => api.cronRunWords({ ...cron().jobs[0], ...change }, "en-GB").map((w) => [w.tone, w.text, w.when]);
+  const when = "24 Nov 2026, 10:05";
+  assert.deepEqual(words({}), [["neutral", "Not known yet", undefined]]);
+  assert.deepEqual(words({ last_run: { result: "worked", started: at, ended: end, exit_code: 0 } }), [["success", "Worked", when]]);
+  // A run that goes on does not hide that the one before it failed.
+  assert.deepEqual(words({ running_since: at, last_run: failed }), [["info", "Running since", when], ["danger", "Failed with exit code 127", when]]);
+  assert.deepEqual(words({ last_run: { result: "stopped", started: at, exit_code: 0 } }), [["danger", "Stopped before it finished", when]]);
+  assert.match(api.cronRunWords({ ...cron().jobs[0], last_run: failed })[0].next, /whole path/);
+  assert.equal(api.cronRunWords({ ...cron().jobs[0], last_run: { ...failed, exit_code: 1 } })[0].next, undefined);
 });

@@ -822,7 +822,8 @@ func (s *store) serverCron(ctx context.Context, m migrationRecord, owner sitesou
 	case code != 0:
 		return migrationFailed("source", errOut)
 	}
-	jobs, skipped, err := cpsource.ParseCrontab(out)
+	// A server that runs Sifruno has its jobs in lines that record them.
+	jobs, skipped, err := cpsource.ParseCrontab(plainCrontab(out))
 	if err != nil {
 		return &MigrationError{Step: "source", Detail: "The scheduled jobs of " + owner.Name + " on the old server could not be read."}
 	}

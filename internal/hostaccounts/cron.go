@@ -43,10 +43,17 @@ type CronJob struct {
 
 // CronEntry is a job as the account's job list shows it, with its next run
 // in the server's time zone (RFC 3339), or empty when the schedule names no
-// date that comes (31 February).
+// date that comes (31 February). RunningSince and LastRun come from the
+// job's own record in the home (cron_runs.go): the account's user can write
+// it, so they are what the website says of itself, never a fact the broker
+// acts on.
 type CronEntry struct {
 	CronJob
 	NextRun string `json:"next_run"`
+	// RunningSince is when the newest run started, while it goes on.
+	RunningSince string `json:"running_since,omitempty"`
+	// LastRun is the newest run that ended; nil when none is known.
+	LastRun *CronRun `json:"last_run,omitempty"`
 }
 
 // CronInput replaces the account's whole job set; an empty list removes
@@ -64,6 +71,14 @@ type CronResult struct {
 	Account    Account     `json:"account"`
 	Jobs       []CronEntry `json:"jobs"`
 	ServerTime string      `json:"server_time"`
+	// Recorded is false when the installed crontab keeps no record of how
+	// its jobs end: an earlier broker wrote it, or the account's user did.
+	// Saving the list again writes one that does.
+	Recorded bool `json:"recorded"`
+	// RecordFault is true when this server cannot keep a record of any job:
+	// cron_run.sh is not in place and could not be written. Saving again
+	// tries once more and changes nothing else.
+	RecordFault bool `json:"record_fault,omitempty"`
 }
 
 // cronDigestPattern is a job set's journal target: the SHA-256 of its job
@@ -251,7 +266,9 @@ func cronNumber(s string) (int, bool) {
 	return n, true
 }
 
-// cronLines is the jobs as crontab lines: "schedule command\n" each.
+// cronLines is the jobs as plain lines, "schedule command\n" each: what a
+// job set's digest and size limit are of. The installed file holds the same
+// jobs as renderCrontab writes them.
 func cronLines(jobs []CronJob) []byte {
 	var b bytes.Buffer
 	for _, j := range jobs {
@@ -282,11 +299,20 @@ const cronFileHeader = "# Managed by Sifruno. The panel rewrites this file from 
 // renderCrontab is the whole crontab file for a job set; nil for no jobs,
 // whose installed form is no file at all. cronie needs the last line to end
 // with a newline (entry.c), which every job line does.
+//
+// A job's line keeps how each run ended (cron_runs.go). What a job set is
+// called in the journal and the store stays the digest of its plain lines,
+// so an earlier broker reads the same records, and an earlier broker's
+// crontab goes on running as it is.
 func renderCrontab(jobs []CronJob) []byte {
 	if len(jobs) == 0 {
 		return nil
 	}
-	return append([]byte(cronFileHeader), cronLines(jobs)...)
+	b := []byte(cronFileHeader)
+	for _, j := range jobs {
+		b = append(b, j.Schedule+" "+recordedCommand(j)+"\n"...)
+	}
+	return b
 }
 
 // cronSearchDays bounds the next-run search: every schedule that runs at

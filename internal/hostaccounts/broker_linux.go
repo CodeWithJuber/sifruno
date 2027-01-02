@@ -199,6 +199,8 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	if s.reconcilePHPInstalls() != nil {
 		fmt.Fprintln(os.Stderr, "sifruno broker: the PHP install journal could not be read or written at start; PHP installs answer unavailable until it can")
 	}
+	// The file the cron jobs' lines read to keep how each run ended.
+	system.installCronRunAtStart()
 	// Updates: the broker starts the installer's updater for one release in
 	// a transient unit and reads its state (update.go); it waits on nothing.
 	s.update = newLinuxUpdater()

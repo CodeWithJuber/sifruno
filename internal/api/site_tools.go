@@ -32,6 +32,9 @@ type WebsiteCron struct {
 	ServerTime string           `json:"server_time" doc:"The server's clock, RFC 3339 with its UTC offset. Schedules run on this clock."`
 	Revision   uint64           `json:"revision" doc:"The hosting account's revision. A change sends it back as expected_revision."`
 	State      string           `json:"state" doc:"The hosting account's state. A suspended account runs no jobs."`
+	Recorded   bool             `json:"recorded" doc:"false when the installed crontab keeps no record of how its jobs end, such as one from before an update. Saving the list again changes that, unless record_fault is true. No job then has a run here."`
+	// RecordFault leaves out where the file is: a customer can read this.
+	RecordFault bool `json:"record_fault,omitempty" doc:"true when this server could not write the file that keeps how jobs end. They run as usual; saving the list again tries once more."`
 }
 
 // WebsiteCronJob is one installed job.
@@ -39,6 +42,19 @@ type WebsiteCronJob struct {
 	Schedule string `json:"schedule" doc:"Five cron fields: minute, hour, day of month, month, day of week."`
 	Command  string `json:"command" doc:"Run with /bin/sh as the hosting account's user, in its home."`
 	NextRun  string `json:"next_run" doc:"When it runs next, RFC 3339 on the server's clock; empty when the schedule names no date that comes."`
+	// The two below come from files in the website's home, which the website
+	// can write itself: they are about its own jobs and nothing else.
+	RunningSince string          `json:"running_since,omitempty" doc:"When the newest run started, while it goes on."`
+	LastRun      *WebsiteCronRun `json:"last_run,omitempty" doc:"The newest run that is over; absent when none is known yet."`
+}
+
+// WebsiteCronRun is how one run of a job ended.
+type WebsiteCronRun struct {
+	Result   string `json:"result" enum:"worked,failed,stopped" doc:"stopped: it was ended before it could say how it went, such as by a restart of the server."`
+	Started  string `json:"started" doc:"RFC 3339 on the server's clock."`
+	Ended    string `json:"ended,omitempty" doc:"Absent for a stopped run."`
+	ExitCode int    `json:"exit_code" doc:"0 for a run that worked or was stopped. A run that a signal ended has 128 and the signal's number."`
+	Output   string `json:"output,omitempty" doc:"The last lines a failed run printed, at most 2000 bytes. They hold what the command wrote: show them as text."`
 }
 
 // WebsiteCronBody replaces the site's whole job list. The middleware has
@@ -310,9 +326,13 @@ func siteToolsReadError(err error, recovery string) error {
 }
 
 func websiteCron(res hostaccounts.CronResult) WebsiteCron {
-	out := WebsiteCron{Jobs: make([]WebsiteCronJob, 0, len(res.Jobs)), MaxJobs: hostaccounts.MaxCronJobs, ServerTime: res.ServerTime, Revision: res.Account.Revision, State: res.Account.State}
+	out := WebsiteCron{Jobs: make([]WebsiteCronJob, 0, len(res.Jobs)), MaxJobs: hostaccounts.MaxCronJobs, ServerTime: res.ServerTime, Revision: res.Account.Revision, State: res.Account.State, Recorded: res.Recorded, RecordFault: res.RecordFault}
 	for _, j := range res.Jobs {
-		out.Jobs = append(out.Jobs, WebsiteCronJob{Schedule: j.Schedule, Command: j.Command, NextRun: j.NextRun})
+		job := WebsiteCronJob{Schedule: j.Schedule, Command: j.Command, NextRun: j.NextRun, RunningSince: j.RunningSince}
+		if run := j.LastRun; run != nil {
+			job.LastRun = &WebsiteCronRun{Result: run.Result, Started: run.Started, Ended: run.Ended, ExitCode: run.ExitCode, Output: run.Output}
+		}
+		out.Jobs = append(out.Jobs, job)
 	}
 	return out
 }

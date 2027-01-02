@@ -41,10 +41,18 @@ func (b *toolsBroker) Cron(_ context.Context, id string) (hostaccounts.CronResul
 	return hostaccounts.CronResult{}, hostaccounts.ErrNotFound
 }
 
+// The command says how the job's last run went: "failed …", "running …".
 func cronAnswer(a hostaccounts.Account, jobs []hostaccounts.CronJob) hostaccounts.CronResult {
-	res := hostaccounts.CronResult{Account: a, Jobs: []hostaccounts.CronEntry{}, ServerTime: "2026-11-24T10:00:00+04:00"}
+	res := hostaccounts.CronResult{Account: a, Jobs: []hostaccounts.CronEntry{}, ServerTime: "2026-11-24T10:00:00+04:00", Recorded: len(jobs) > 0}
 	for _, j := range jobs {
-		res.Jobs = append(res.Jobs, hostaccounts.CronEntry{CronJob: j, NextRun: "2026-11-24T10:05:00+04:00"})
+		e := hostaccounts.CronEntry{CronJob: j, NextRun: "2026-11-24T10:05:00+04:00"}
+		switch {
+		case strings.HasPrefix(j.Command, "failed"):
+			e.LastRun = &hostaccounts.CronRun{Result: hostaccounts.CronFailed, Started: "2026-11-24T09:55:00+04:00", Ended: "2026-11-24T09:55:02+04:00", ExitCode: 3, Output: "<b>no</b> disk"}
+		case strings.HasPrefix(j.Command, "running"):
+			e.RunningSince = "2026-11-24T09:59:00+04:00"
+		}
+		res.Jobs = append(res.Jobs, e)
 	}
 	return res
 }
@@ -254,5 +262,32 @@ func TestSiteToolsNeedTheAccountService(t *testing.T) {
 		if w.Code != 503 || problemDetail(t, w) != siteToolsMissing || !strings.Contains(problemTechnical(t, w), "restart the Panel helper") {
 			t.Errorf("%s: %d %s", suffix, w.Code, w.Body.String())
 		}
+	}
+}
+
+// What the Panel helper says of a job's runs reaches the page whole, and a
+// job nothing is known of has no run at all.
+func TestWebsiteCronSaysHowTheLastRunsEnded(t *testing.T) {
+	f, runner, broker := toolsFixture(t)
+	id := makeSite(t, runner, "example.com", "8.3").Result.AccountID
+	cookie, _ := websiteSignIn(t, f)
+	broker.jobs[id] = []hostaccounts.CronJob{{Schedule: "0 3 * * *", Command: "failed job"}, {Schedule: "0 4 * * *", Command: "running job"}, {Schedule: "0 5 * * *", Command: "new job"}}
+	w := websiteRequest(f.handler, "GET", "/api/v1/websites/sites/"+id+"/cron", nil, cookie, "")
+	var got WebsiteCron
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 3 || !got.Recorded {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	want := WebsiteCronRun{Result: "failed", Started: "2026-11-24T09:55:00+04:00", Ended: "2026-11-24T09:55:02+04:00", ExitCode: 3, Output: "<b>no</b> disk"}
+	if got.Jobs[0].LastRun == nil || *got.Jobs[0].LastRun != want || got.Jobs[0].RunningSince != "" {
+		t.Errorf("failed: %+v", got.Jobs[0])
+	}
+	if got.Jobs[1].LastRun != nil || got.Jobs[1].RunningSince != "2026-11-24T09:59:00+04:00" || got.Jobs[2].LastRun != nil || got.Jobs[2].RunningSince != "" {
+		t.Errorf("running and new: %s", w.Body)
+	}
+	if strings.Contains(w.Body.String(), "record_fault") || !websiteCron(hostaccounts.CronResult{RecordFault: true}).RecordFault {
+		t.Errorf("record_fault is not what the Panel helper said: %s", w.Body)
+	}
+	if strings.Count(w.Body.String(), `"last_run"`) != 1 {
+		t.Errorf("a run that is not known is sent: %s", w.Body)
 	}
 }

@@ -56,6 +56,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | **Disk and traffic over time**, by day and by month. | Website, Overview | Everyone | On |
 | **CPU and memory over time**, beside the website's limits, with a mark when a limit held it back. | Website, Overview | Everyone | On |
 | **Cron jobs.** Commands that run at set times, as the website's own user. | Website, Cron jobs | Everyone | On |
+| **How a cron job's last run went.** When it ran, whether it worked, its exit code, and the last lines of one that failed. The website's Overview names a job that failed. [Guide](installation.md#how-a-websites-cron-jobs-went) | Website, Cron jobs and Overview | Everyone | On |
 | **Logs.** The last lines of the access log and the error log. | Website, Logs | Everyone | On |
 | **Terminal.** A command line in the browser, as the website's own user and never as root. [Guide](installation.md#terminal-on-a-website) | Website, Terminal | Admin | Settings, **Terminals on websites** |
 | **Note.** A few words about a website for the other admins. No customer or reseller sees it. | Website, Settings; Websites, the row's menu | Admin | On |

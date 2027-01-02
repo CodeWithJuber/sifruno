@@ -13,6 +13,7 @@ import (
 // The broker's routes for scheduled jobs, logs and usage:
 //
 //	GET  /v1/accounts/{id}/cron         the installed jobs with their next runs
+//	                                    and how the last ones ended
 //	POST /v1/accounts/{id}/cron         jobs, expected_revision, reason
 //	GET  /v1/accounts/{id}/logs/access  the end of the site's access log
 //	GET  /v1/accounts/{id}/logs/error   the end of the site's error log
@@ -84,6 +85,7 @@ func serveSiteTools(ctx context.Context, w http.ResponseWriter, r *http.Request,
 			writeError(w, err)
 			return
 		}
+		s.addCronRuns(&result)
 		json.NewEncoder(w).Encode(result)
 	case r.Method != "GET":
 		writeError(w, ErrNotFound)
@@ -95,6 +97,7 @@ func serveSiteTools(ctx context.Context, w http.ResponseWriter, r *http.Request,
 			writeError(w, err)
 			return
 		}
+		s.addCronRuns(&result)
 		json.NewEncoder(w).Encode(result)
 	case what == "usage":
 		result, err := s.siteUsage(ctx, id)

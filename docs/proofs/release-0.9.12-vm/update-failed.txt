@@ -1,0 +1,72 @@
+# 2027-01-02 dev VM run: proof.sh update-failed, with a release whose Panel helper answers and then ends: 31 passed, 0 failed
+# From Sifruno v0.9.11 to a test build of 0.9.12 from branch claude/fix-update-steady-start (332d41c5, merged as #290).
+# The run on a server with websites, DNS, email and a container is release-0.9.9-vm/update-failed.txt; this one did not look at those services.
+# An update that does not start goes back by itself
+# 2027-01-02T12:24:46Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The installed release, running
+PASS  the panel and the Panel helper answer
+installed: Sifruno v0.9.11; the newer one: Sifruno v0.9.12
+
+## 2. An update to a release of which the Panel helper does not start
+the update took 243 seconds; the web server answered 183 404
+state=failed
+tag=v9.9.9
+started=2027-01-02T12:25:10Z
+finished=2027-01-02T12:29:08Z
+exit=20
+PASS  the updater says it failed, with the status for going back
+PASS  its log names the cause
+PASS  its log says that the server is back on Sifruno v0.9.11
+PASS  Sifruno v0.9.11 is installed
+PASS  its programs, UI, units and options are what they were
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+PASS  the web server answered every second
+
+## 3. An update to a release of which the panel does not start
+the update took 276 seconds; the web server answered 182 404
+state=failed
+tag=v9.9.9
+started=2027-01-02T12:29:20Z
+finished=2027-01-02T12:33:53Z
+exit=20
+PASS  the updater says it failed, with the status for going back
+PASS  its log names the cause
+PASS  its log says that the server is back on Sifruno v0.9.11
+PASS  Sifruno v0.9.11 is installed
+PASS  its programs, UI, units and options are what they were
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+PASS  the web server answered every second
+
+## 4. An update to a release of which the Panel helper answers and then ends
+the update took 330 seconds; the web server answered 226 404
+state=failed
+tag=v9.9.9
+started=2027-01-02T12:34:12Z
+finished=2027-01-02T12:39:33Z
+exit=20
+PASS  its log says that the helper did not stay up
+PASS  the updater says it failed, with the status for going back
+PASS  its log names the cause
+PASS  its log says that the server is back on Sifruno v0.9.11
+PASS  Sifruno v0.9.11 is installed
+PASS  its programs, UI, units and options are what they were
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+PASS  the web server answered every second
+
+## 5. The release as it is, after all three
+state=succeeded
+tag=v9.9.9
+started=2027-01-02T12:39:48Z
+finished=2027-01-02T12:42:38Z
+exit=0
+PASS  the updater says it succeeded
+PASS  the installer saw both services stay up
+PASS  Sifruno v0.9.12 is installed
+PASS  the panel and the Panel helper answer
+PASS  the hosting accounts are what they were
+
+0 check(s) failed

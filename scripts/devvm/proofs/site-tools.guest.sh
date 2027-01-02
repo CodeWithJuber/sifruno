@@ -5,7 +5,8 @@
 # nproc, within two minutes; a refused job changes nothing; the job list says
 # how each job's last run ended, for one that works, one that fails and one
 # that is killed, also with the disk limit used up, and a crontab from the
-# release before runs on until it is saved again; the access log
+# release before runs on until it is saved again; Run now starts a saved job
+# once and ends one that passes its time limit; the access log
 # tail shows a request just made; disk use grows after the user writes a
 # file; traffic grows after requests; delete takes the crontab and the
 # traffic counter away. Prints PASS/FAIL per check.
@@ -151,6 +152,43 @@ rm -f "/home/$SITE_USER/cron-plain.txt"
 check "without $CRON_RUN the job still runs" wait_for 130 test -s "/home/$SITE_USER/cron-plain.txt"
 check "and no run is listed as the last one" runs "not d['recorded'] and d.get('record_fault') and 'last_run' not in j[0]"
 mv "$CRON_RUN.away" "$CRON_RUN"
+
+echo
+echo "## 3c. Run now starts a saved job once, as the site's user"
+# None of these comes due while the proof runs.
+ran='0 0 1 1 * id -u > ~/now-ran.txt; cat /proc/self/cgroup >> ~/now-ran.txt; grep NoNewPrivs /proc/self/status >> ~/now-ran.txt'
+fails_job="0 0 1 1 * echo 'no such table'; exit 3"
+slow='0 0 1 1 * sleep 25'
+hangs='0 0 1 1 * sleep 600'
+set="$(drive set-cron --id "$id" --revision "$rev" --job "$ran" --job "$fails_job" --job "$slow" --job "$hangs" --reason 'Jobs for Run now')" || fail "the broker writes the jobs for Run now"
+rev="$(printf '%s' "$set" | revision)"
+run_now() { drive cron-run --id "$id" --revision "$rev" --job "$1"; }
+check "a run is started" run_now "$ran"
+check "it works and is marked as started by hand" wait_for 30 runs "j[0].get('last_run', {}).get('result') == 'worked' and j[0]['last_run'].get('by_hand')"
+echo "  the job wrote: $(paste -sd ' ' "/home/$SITE_USER/now-ran.txt" 2>&1)"
+check "it ran as the site's user (UID $uid)" test "$(head -1 "/home/$SITE_USER/now-ran.txt")" = "$uid"
+check "it ran in user-$uid.slice, in its own scope" grep -q "user-$uid.slice/sifruno-cronrun-$uid-" "/home/$SITE_USER/now-ran.txt"
+check "it can gain no privileges" grep -q 'NoNewPrivs:[[:space:]]*1' "/home/$SITE_USER/now-ran.txt"
+check "a run that fails is started" run_now "$fails_job"
+check "it is listed with its exit code and last lines" wait_for 30 runs "j[1].get('last_run', {}).get('exit_code') == 3 and j[1]['last_run']['output'] == 'no such table'"
+check "a slow run is started, and the broker answers at once" timeout 10 runuser -u sifpanel -- "$BIN/brokerdrive" --socket "$SOCKET" cron-run --id "$id" --revision "$rev" --job "$slow"
+check "it is listed as running" runs "'running_since' in j[2]"
+if again="$(run_now "$slow" 2>&1)"; then fail "a job that runs was started again"; else pass "a job that runs is not started again"; fi
+echo "  the broker answered: $again"
+check "one process of it runs" test "$(pgrep -u "$uid" -cfx 'sleep 25')" = 1
+check "it ends and works" wait_for 40 runs "'running_since' not in j[2] and j[2].get('last_run', {}).get('result') == 'worked'"
+# The limit of 15 minutes, made short for this proof by a drop-in for these
+# units alone.
+limit_dir=/run/systemd/system/sifruno-cronrun-.scope.d
+mkdir -p "$limit_dir"
+printf '[Scope]\nRuntimeMaxSec=10\n' >"$limit_dir/zz-proof.conf"
+systemctl daemon-reload
+check "a run that hangs is started" run_now "$hangs"
+echo "  its scope: $(systemctl show -p RuntimeMaxUSec "sifruno-cronrun-$uid-*.scope" 2>&1 | paste -sd ' ')"
+check "the time limit ends it and it is listed as stopped" wait_for 40 runs "'running_since' not in j[3] and j[3].get('last_run', {}).get('result') == 'stopped'"
+check "no process of it is left" bash -c "! pgrep -u $uid -fx 'sleep 600'"
+rm -rf "$limit_dir"
+systemctl daemon-reload
 
 echo
 echo "## 4. The access log tail shows a request just made"

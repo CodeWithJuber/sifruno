@@ -113,13 +113,16 @@ ended() { drive cron --id "$id" | field "['jobs'][$1]['last_run']['ended']"; }
 set="$(drive set-cron --id "$id" --revision "$rev" \
   --job "* * * * * echo 'it'\\''s fine' > ~/cron-ok.txt # a comment" \
   --job '* * * * * echo "no such table" >&2; exit 3' \
-  --job '* * * * * echo before; kill -9 $$' --reason 'Jobs that end in different ways')" || fail "the broker writes three jobs"
+  --job '* * * * * echo before; kill -9 $$' \
+  --job '* * * * * pgrep -fc cron-count-me > ~/cron-count.txt; true' --reason 'Jobs that end in different ways')" || fail "the broker writes four jobs"
 rev="$(printf '%s' "$set" | revision)"
-check "a job that has not run is not known yet" runs "d['recorded'] and len(j) == 3 and 'last_run' not in j[1]"
+check "a job that has not run is not known yet" runs "d['recorded'] and len(j) == 4 and 'last_run' not in j[1]"
 check "the one that works is listed as worked within two minutes" wait_for 130 runs "j[0].get('last_run', {}).get('result') == 'worked'"
 check "its command ran as written" test "$(cat "/home/$SITE_USER/cron-ok.txt")" = "it's fine"
 check "the one that fails is listed with its exit code and last lines" wait_for 70 runs "j[1].get('last_run', {}).get('exit_code') == 3 and j[1]['last_run']['output'] == 'no such table'"
 check "the one that is killed is listed as 137" wait_for 70 runs "j[2].get('last_run', {}).get('exit_code') == 137 and j[2]['last_run']['output'].startswith('before')"
+check "a job that counts itself has run" wait_for 70 test -s "/home/$SITE_USER/cron-count.txt"
+check "it finds its command in one process, as under crond alone" test "$(cat "/home/$SITE_USER/cron-count.txt")" = 1
 drive cron --id "$id" | python3 -m json.tool | sed 's/^/    /'
 echo "  the records: $(find "/home/$SITE_USER/.sifruno-cron" -type f -printf '%f %u %m %s; ' 2>&1)"
 # With the disk limit used up, a record that is there is still renewed.
@@ -146,6 +149,7 @@ check "saving the same jobs keeps their results from then on" wait_for 130 runs 
 mv "$CRON_RUN" "$CRON_RUN.away"
 rm -f "/home/$SITE_USER/cron-plain.txt"
 check "without $CRON_RUN the job still runs" wait_for 130 test -s "/home/$SITE_USER/cron-plain.txt"
+check "and no run is listed as the last one" runs "not d['recorded'] and d.get('record_fault') and 'last_run' not in j[0]"
 mv "$CRON_RUN.away" "$CRON_RUN"
 
 echo

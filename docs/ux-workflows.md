@@ -14,7 +14,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 
 1. **A website can sit on several customer logins, or on none.** The panel shows whose it is and the Admin changes it, but no single Customer owns it, so nothing says who pays when two logins have it.
 2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
-3. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
+3. **A Reseller's customer cannot ask its host from inside the panel.** It reads who the host is and how to reach them; the other Customers have **Ask your host**. No email tells a Customer that its request was answered.
 4. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
 5. **No message tells of a failed cron job.** The website's Cron jobs page and its Overview say so to who opens them. Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs; neither the Customer's Home nor the list of Websites names such a job. Logs show their last lines without statistics.
 6. **SFTP takes keys only**, no password.
@@ -35,6 +35,8 @@ The audits' ten problems, and where each was fixed. The proofs are pictures and 
 | The host had no name | The Admin sets a name and contact in Settings, and customers read it | `web/src/shell/HostContact.tsx`; [proof](proofs/ux-daily-tools/u03-your-host) |
 | Nothing was ever sent | Alerts by webhook or email, and setup links by email, through an SMTP account of the Admin's | `internal/alerts`, `internal/outmail`; [webhook](proofs/ux-alerts/u01-alerts), [email](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | Activity listed file checkpoints | Who changed what, on which website, and how it ended, with a tab for sign-ins | `internal/activitylog`; [proof](proofs/ux-activity/u03-activity-log) |
+
+Fixed since those ten: a customer could only read how to reach its host, and now asks for more from its website's Overview (`web/src/websites/AskHost.tsx`, `web/src/customers/RequestsPage.tsx`, `internal/customerrequests`).
 
 ## The model
 
@@ -73,6 +75,7 @@ Home
 Websites and customers
   Websites    New website, Move a website here; Open panel on each
   Customers   Plans
+  Requests    what customers asked for, with the number of open ones
 Server
   Backups
   DNS
@@ -98,6 +101,7 @@ Account       at the foot
 | One customer at a glance | Customers > the customer's username: details, last sign-in, websites, people, reseller, recent activity, with the row's actions |
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
+| Answer what a customer asks for | **Requests**: the open ones are on top, each with a link to where it is changed. Make the change there, then **Answer**: done or declined, with a note the customer reads |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | See whether a website's cron jobs work | The website's **Cron jobs**: when each last ran, whether it worked, and the last lines of one that failed. The Overview names a job whose last run failed |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
@@ -148,7 +152,8 @@ Account       at the foot
 A website's panel:
 
 ```
-Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory
+Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory,
+                  Ask your host
 Files             the file manager, SFTP access, deploy from Git, previews of pull requests
 Databases         databases, their users, phpMyAdmin
 Domains and SSL   domains, redirects, the certificate or one of your own, and the DNS records when the zone is here
@@ -173,6 +178,8 @@ Account     at the foot
 Beside the website's name, **Visit website** and, for WordPress, **WordPress admin**: one press opens wp-admin in a new tab, signed in. Where the plan leaves that out, it opens WordPress's own sign-in page.
 
 To update WordPress, its plugins and its themes, the Customer opens **Overview**, **WordPress updates**: **Check for updates**, then **Update all**. A backup is made first. The page can be reloaded while the update runs: it follows it again, and shows the result for an hour after it ended. If the home page stops answering afterwards, the page says so and names the way back: that backup on **Backups**, or the host where the plan leaves Backups out. A plan can leave the updates out too.
+
+To get more disk space, more mailboxes, another PHP version or something else, the Customer opens **Overview**, **Ask your host**, and **Write a request**. The answer comes to the same place. It can withdraw a request that waits.
 
 There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 

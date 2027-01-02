@@ -671,6 +671,18 @@ On **Customers**, a customer's username opens that customer's own page, at `/cus
 
 Changes on a website it no longer has are not in it. Neither is a change that the record keeps without the customer's name, such as making the login, making a website for it or starting to view the panel as it. If an earlier login with the same username was removed, what it did is left out, except on a website the customer has now. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
+### What customers ask you for
+
+On a website's **Overview** a customer finds **Ask your host**: more disk space, more mailboxes or mailbox space, another PHP version, or something else, with a text of up to 1,000 letters. The form asks not to write passwords there. **Requests**, in the admin's menu under **Websites and customers**, lists what every customer asked for, newest first and the open ones on top, with the number of open ones in the menu. Each leads to the place where you change it: the website's disk limit, its Email or its PHP version.
+
+**Answer** marks a request **done** or **declined**, with a note of up to 500 letters if you like. The customer reads it where it asked. An answer changes nothing on the website, so make the change first. An answer is final: a second admin who answers the same request is told that it was answered.
+
+- **Who can ask:** a customer and the people it added, and a reseller for the websites it has. They see their own requests only, also when another customer has the same website. **A reseller's customer cannot ask here:** its host is the reseller, whose contact details it has, and you are not told of it. An admin who views the panel as a customer sees its requests and sends none. An API token can do none of this.
+- **At most** 3 open requests for one website and 10 sent in 24 hours by one customer with its people. The customer can withdraw an open one; its text is then deleted. When all customers together have 1,000 open requests, the next one is refused and says so.
+- **What is kept:** an open request until it is answered or withdrawn, an answered one for 90 days and at most 500 of them. Deleting a website deletes its requests. They are in `/var/lib/sifpanel/state/customer-requests`, readable only by the panel, and in the copies of the panel's state.
+- **Email:** while alerts by email are on, the alert addresses get one email for a new request, at most one an hour; the next one says how many wait. It names the customer, the website and the kind, never what the customer wrote. The customer gets no email about the answer.
+- **Activity** records who sent, withdrew or answered a request and for which website, never the text or the note.
+
 ### How a website's cron jobs went
 
 A website's **Cron jobs** page says for each job when it last ran and how that ended: it worked (exit code 0), it failed (any other code, with the last lines it printed), it was stopped before it finished, it still runs, or it is not known yet. The website's Overview names a job whose last run failed. Nobody is emailed.
@@ -1124,6 +1136,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 | What | How it comes back |
 |---|---|
 | Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the other servers of the Servers page with their tokens (both kinds), the activity log, hosting plans | From the copy, in step 4 |
+| What customers asked you for, with your answers | From the copy, in step 4, for the admins. A website made again has a new ID, so its old requests no longer open it, and its customer no longer sees them |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
 | Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys, previews of pull requests and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves or had previews: turn that on again on each website's Files page. An account whose name begins with `pv` and whose address ends in `sslip.io` was a preview; leave it out. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |

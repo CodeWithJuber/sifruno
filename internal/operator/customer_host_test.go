@@ -21,3 +21,21 @@ func TestCustomerHost(t *testing.T) {
 		}
 	}
 }
+
+func TestCustomerHasWebsite(t *testing.T) {
+	f := resellerFixture(t)
+	customers := f.m.customers.Load()
+	i, _ := customers.find("cafe")
+	if len(customers.Customers[i].Websites) == 0 {
+		t.Fatal("the cafe has no website")
+	}
+	site := customers.Customers[i].Websites[0]
+	if !f.m.CustomerHasWebsite("cafe", site) {
+		t.Error("the cafe does not have its own website")
+	}
+	for _, other := range [][2]string{{"cafe", "nothing"}, {"cafe", ""}, {"nobody", site}, {"Cafe", site}, {f.admin.name, site}} {
+		if f.m.CustomerHasWebsite(other[0], other[1]) {
+			t.Errorf("%q has %q", other[0], other[1])
+		}
+	}
+}

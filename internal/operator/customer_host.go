@@ -30,3 +30,12 @@ func (m *Manager) CustomerHost(username string) (CustomerHost, bool) {
 	// Under alone decides, whether or not that reseller is still there.
 	return CustomerHost{Username: c.Username, Name: c.Name, Since: c.CreatedAt, Reseller: c.Under != ""}, true
 }
+
+// CustomerHasWebsite says whether the customer with exactly this username has
+// the website now, so that it can read what the host answers about it. Like
+// CustomerHost it only reads.
+func (m *Manager) CustomerHasWebsite(username, accountID string) bool {
+	logins := m.customers.Load()
+	i, found := logins.find(username)
+	return found && logins.Customers[i].Of == "" && logins.Customers[i].has(accountID)
+}

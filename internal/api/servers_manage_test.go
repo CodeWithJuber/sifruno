@@ -507,7 +507,13 @@ func TestAChangeIsNotedUntilItIsDone(t *testing.T) {
 	// Stop managing drops the note, also of a change that ends after it.
 	p.loseAnswers("")
 	done = state("suspended")
+	if c := p.changes(); len(c) != 1 {
+		t.Errorf("before Stop managing: %+v", c)
+	}
 	p.read(p.do("POST", "/"+p.id+"/manage/remove", map[string]any{"expected_revision": p.revision}), 200, nil)
+	if c := p.changes(); len(c) != 0 {
+		t.Errorf("after Stop managing, before the answer: %+v", c)
+	}
 	answer <- struct{}{}
 	p.read(<-done, 200, nil)
 	if c := p.changes(); len(c) != 0 {

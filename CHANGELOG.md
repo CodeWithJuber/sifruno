@@ -18,6 +18,11 @@
 
 ### Fixed
 
+- **An update whose new version starts and then stops goes back by itself.** The
+  update took the first answer of the Panel helper and the panel for success.
+  A helper that ended a moment later left the server without one. Now both have
+  to stay up for 10 seconds, or the version from before comes back.
+  `sifruno-rollback` checks the same before it says that it worked.
 - **A restart of the panel no longer delays an alert.** An alert that was on its
   way by email or to the webhook when the panel stopped was noted as the mail
   server's or the receiver's fault, and the email waited at least 5 minutes. The

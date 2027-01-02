@@ -175,13 +175,28 @@ func JobFailure(kind, step, detail string) (reason, details string) {
 }
 
 // WebsiteResult is a finished job as a website's Backups page shows it: a
-// failed backup or restore with JobFailure's reason and details, anything
-// else as it is. r itself is not changed.
+// failed backup or restore with JobFailure's reason and details, and so a
+// WordPress update whose backup failed; anything else as it is. An update's
+// own failure is already in words for both readers (explainUpdate). r itself
+// is not changed.
 func WebsiteResult(r *BackupResult) *BackupResult {
-	if r == nil || r.Status != "failed" || (r.Kind != "backup" && r.Kind != "restore") {
+	if r == nil || r.Status != "failed" {
 		return r
 	}
 	out := *r
+	switch r.Kind {
+	case "backup", "restore":
+	case "update":
+		// An update has the backup made before it from the moment there is one.
+		if r.Snapshot != "" {
+			return r
+		}
+		out.Message, out.Detail = JobFailure("backup", r.Step, r.Detail)
+		out.Message = beforeUpdateFailed + out.Message
+		return &out
+	default:
+		return r
+	}
 	if r.BeforeFailed {
 		// The failure is the backup's before the restore, not the restore's.
 		out.Message, out.Detail = JobFailure("backup", r.Step, r.Detail)

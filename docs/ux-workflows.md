@@ -17,9 +17,8 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 3. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
 4. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
 5. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
-6. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
-7. **No message tells of a failed cron job.** The website's Cron jobs page and its Overview say so to who opens them. Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs; neither the Customer's Home nor the list of Websites names such a job. Logs show their last lines without statistics.
-8. **SFTP takes keys only**, no password.
+6. **No message tells of a failed cron job.** The website's Cron jobs page and its Overview say so to who opens them. Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs; neither the Customer's Home nor the list of Websites names such a job. Logs show their last lines without statistics.
+7. **SFTP takes keys only**, no password.
 
 ## Fixed since
 
@@ -171,6 +170,8 @@ Account     at the foot
 ```
 
 Beside the website's name, **Visit website** and, for WordPress, **WordPress admin**: one press opens wp-admin in a new tab, signed in. Where the plan leaves that out, it opens WordPress's own sign-in page.
+
+To update WordPress, its plugins and its themes, the Customer opens **Overview**, **WordPress updates**: **Check for updates**, then **Update all**. A backup is made first. The page can be reloaded while the update runs: it follows it again, and shows the result for an hour after it ended. If the home page stops answering afterwards, the page says so and names the way back: that backup on **Backups**, or the host where the plan leaves Backups out. A plan can leave the updates out too.
 
 There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 

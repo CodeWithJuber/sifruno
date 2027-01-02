@@ -106,7 +106,7 @@ test("numbers, times and lines read plainly", () => {
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.
   assert.match(api.runningLine({ kind: "drill", started_at: "2026-11-23T22:30:00Z", actor: "local-operator" }, "UTC"), /^A restore test is running\. Started by an admin at /);
-  assert.deepEqual(["scheduler", "local-operator", "", "owner"].map(api.actorLabel), ["the nightly schedule", "an admin", "an admin", "owner"]);
+  assert.deepEqual(["scheduler", "local-operator", "", "owner", "customer:alice"].map(api.actorLabel), ["the nightly schedule", "an admin", "an admin", "owner", "alice"]);
   assert.equal(api.kindLabel.drill, "Restore test");
   assert.equal(api.resultTechnical({ step: "copy", detail: "cp: cannot create", snapshot: snapshotId }), `step: copy\ncp: cannot create\nbackup id: ${snapshotId}`);
 });
@@ -620,6 +620,10 @@ test("a WordPress update sends the parts named and the page's revision, and its 
   assert.equal(read.last_update.version, "6.8.1");
   assert.equal(read.last_update.snapshot, snapshotId);
   assert.equal(api.kindLabel[read.last_update.kind], "WordPress update");
+  // Whether nothing was updated, from a server that says so.
+  assert.equal("unchanged" in read.last_update, false);
+  assert.equal(api.parseSiteBackups(site({ last_update: { ...update, unchanged: true } })).last_update.unchanged, true);
+  assert.equal(api.parseSiteBackups(site({ last_update: { ...update, unchanged: "yes" } })), undefined);
   // An older server sends no last_update; one of another kind is refused.
   assert.equal("last_update" in api.parseSiteBackups(site()), false);
   assert.equal(api.parseSiteBackups(site({ last_update: { ...update, kind: "backup" } })), undefined);

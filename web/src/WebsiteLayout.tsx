@@ -16,7 +16,7 @@ import { copyWebsiteRoute, makesWebsites } from "@/lib/auth-api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
-import { wordPressUpdateRoute, wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
+import { canCheckWordPress, wordPressUpdateRoute } from "@/lib/wordpress-updates-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { emailViewFor } from "@/lib/email-page";
 import { wordpressEmailNote } from "@/lib/website-email";
@@ -391,8 +391,8 @@ export function WebsiteOverviewTab() {
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups"), canCron ? cron.data : undefined));
   const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
   const resources = useResourceUse(site.account_id, canResources);
-  // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
-  const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
+  // The update check runs WP-CLI as the website's user, on a live WordPress website.
+  const canCheckUpdates = canCheckWordPress(site, viewer, toolsOff);
   // A copy says what is held on it to everybody who has it.
   const makes = makesWebsites(viewer.session) && viewer.can(copyWebsiteRoute);
   const canHaveCopy = site.kind === "wordpress" && site.state === "active";
@@ -432,7 +432,7 @@ export function WebsiteOverviewTab() {
     </div>
     {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
-    {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
+    {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} backups={backups} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
     {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} live={putLive} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
       <h3 id={`${ids}-activity`}>Recent activity</h3>

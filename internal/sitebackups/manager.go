@@ -78,6 +78,9 @@ type BackupResult struct {
 	// so nothing was restored and Step and Detail are that backup's.
 	Before       string `json:"before,omitempty" doc:"For a restore a customer started, or of one file or folder: the backup of the website as it was, made just before it. Restoring it goes back to that."`
 	BeforeFailed bool   `json:"before_failed,omitempty" doc:"For the same restores: the backup of the website as it was could not be made, so nothing was restored."`
+	// An older panel's state file has no such key, and an older panel passes
+	// over it when it reads this one's.
+	Unchanged bool `json:"unchanged,omitempty" doc:"For a WordPress update that failed: nothing of the website was updated, so there is nothing to put back. Left out when something was, or may have been."`
 }
 
 // RestoreDrill is the server's last restore drill.
@@ -109,6 +112,9 @@ type siteState struct {
 	LastBackup  *BackupResult `json:"last_backup,omitempty"`
 	LastRestore *BackupResult `json:"last_restore,omitempty"`
 	LastUpdate  *BackupResult `json:"last_update,omitempty"`
+	// CustomerUpdates is when the backups before its customers' WordPress
+	// updates of the last day were made (UpdateWordPress).
+	CustomerUpdates []time.Time `json:"customer_updates,omitempty"`
 	// Live is a test copy on its way over this website, until the website
 	// is whole again, and LastLive the last one that ended (put_live.go).
 	Live     *liveState  `json:"live,omitempty"`

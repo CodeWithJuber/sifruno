@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Customers can check their own WordPress website for updates** and install
+  them from its Overview, after a backup. Plans have a new entry, **WordPress
+  updates**, which is on for every plan, also existing ones. Before going back to
+  an older release, tick it on each plan.
 - **A website's cron jobs say how their last run went.** The **Cron jobs** page
   shows when each job last ran and whether it worked, failed (with its exit
   code and the last lines it printed), was stopped or still runs, and the

@@ -60,13 +60,13 @@ func TestPanelHostRefused(t *testing.T) {
 	}
 }
 
-// The installer's --protect-signins reaches the broker's options as it is;
-// without it blocking is not turned on at start.
+// The installer's --protect-signins and --panel-public reach the broker's
+// options as they are; without the first, blocking is not turned on at start.
 func TestProtectSigninsReachesTheBroker(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		args := []string{"--state", "/private/state", "--socket", "/private/socket", "--homes", "/srv/managed", "--controller-uid", "2000"}
 		if on {
-			args = append(args, "--protect-signins")
+			args = append(args, "--protect-signins", "--panel-public")
 		}
 		var got hostaccounts.BrokerOptions
 		var out, errs bytes.Buffer
@@ -78,7 +78,7 @@ func TestProtectSigninsReachesTheBroker(t *testing.T) {
 			got = opts
 			return nil
 		})
-		if code != 0 || got.ProtectSignins != on || errs.String() != "" {
+		if code != 0 || got.ProtectSignins != on || got.PanelPublic != on || errs.String() != "" {
 			t.Fatalf("%v: code %d, %+v, %q", on, code, got, errs.String())
 		}
 	}

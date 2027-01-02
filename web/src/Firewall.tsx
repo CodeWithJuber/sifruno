@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TechnicalDetails } from "@/BackupParts";
 import { formatDateTime } from "@/lib/format";
 import {
-  addressProblem, blockingWords, changeRoutes, coversWords, firewallWarning, firewallWords, getSecurity, installSecurity, installWords, openName, parseAddress,
+  addressProblem, blockingWords, changeRoutes, coversWords, firewallWarning, firewallWords, getSecurity, installSecurity, installWords, openNames, parseAddress,
   blockedMoreWords, isLoopback, rulesWords, securityRoute, serviceName, setNeverBlock, setSigninBlocking, startFirewall, technicalDetails, unblockAddress, whatFailed, yourAddressWords,
 } from "@/lib/security-api";
 import type { BlockedAddress, SecurityReport } from "@/lib/security-api";
@@ -85,12 +85,12 @@ function Firewall({ model, report }: { model: Model; report: SecurityReport }) {
     state={<div className="flex min-w-0 flex-col gap-1">
       <StatusLight tone={tone[words.tone]} label={words.title} />
       {f.running && f.zones.length <= 1 && <ul role="list" data-testid="security-firewall-open" className="flex flex-col gap-0.5">
-        {[...f.services, ...f.ports].map((entry) => <li key={entry}>{openName(entry, report.ssh_ports)}</li>)}
+        {openNames([...f.services, ...f.ports], report.ssh_ports).map((name) => <li key={name}>{name}</li>)}
       </ul>}
       {f.running && f.zones.length > 1 && f.zones.map((z) => <div key={z.name} className="flex flex-col gap-0.5" data-testid="security-firewall-zone" data-zone={z.name}>
         <span className="font-medium text-foreground">Zone <bdi dir="ltr" translate="no">{z.name}</bdi>{z.default ? " (the default)" : ""}</span>
         <ul role="list" className="flex flex-col gap-0.5 ps-3">
-          {[...z.services, ...z.ports].map((entry) => <li key={entry}>{openName(entry, report.ssh_ports)}</li>)}
+          {openNames([...z.services, ...z.ports], report.ssh_ports).map((name) => <li key={name}>{name}</li>)}
           {z.services.length + z.ports.length === 0 && <li>Nothing</li>}
         </ul>
       </div>)}
@@ -109,7 +109,7 @@ function Firewall({ model, report }: { model: Model; report: SecurityReport }) {
         <div className="flex flex-col gap-2 text-sm">
           <p className="font-medium">It will let in:</p>
           <ul role="list" className="flex list-disc flex-col gap-0.5 ps-5" data-testid="security-firewall-opens">
-            {report.opens.map((entry) => <li key={entry}>{openName(entry, report.ssh_ports)}</li>)}
+            {openNames(report.opens, report.ssh_ports).map((name) => <li key={name}>{name}</li>)}
           </ul>
         </div>
         {problem && <ProblemAlert problem={problem} testId="security-firewall-problem" />}

@@ -28,6 +28,15 @@
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **How safe is this server.** The **Security** page opens with a score, such as
+  "7 of 10 checks are good", and the checks that need work first. Each says what
+  was found, why it matters, and opens the screen that puts it right: two-step
+  sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
+  versions, updates, the web application firewall, certificates, backups, the
+  weekly malware scan, unused API tokens and alerts. What the panel could not
+  read is "Not known" and counts neither way. An admin can set a check aside
+  with a reason, and bring it back. Nothing new is asked of the server or of
+  the internet for it.
 
 ### Fixed
 
@@ -48,6 +57,22 @@
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.
+- **The Firewall page opens on AlmaLinux 9.9.** With the firewall running there,
+  the page could not be read, sign-in blocking did not turn on, and **Turn on**
+  stopped the firewall again right after it had started it, because the
+  firewall's list does not mark its default zone there. Sifruno now asks for
+  that zone by name here too.
+- **Sign-in blocking stays on after it is turned on.** Where fail2ban had not
+  run before, as on a new server, Sifruno sent it a command seconds before it
+  was ready. That failed, and sign-in blocking was turned off again. Sifruno now
+  waits for fail2ban's first answer.
+- **Failed sign-ins to the panel are blocked however you open it.** Where the
+  panel is opened by the server's IP address, or by a name without a Let's
+  Encrypt certificate, only failed SSH sign-ins were blocked, and **Turn on**
+  for the firewall did not open the panel's port 8443, so the panel could no
+  longer be reached. If that happened to you, run
+  `firewall-cmd --permanent --add-port=8443/tcp` and `firewall-cmd --reload` on
+  the server.
 
 ## [0.9.7] - 2027-01-01
 

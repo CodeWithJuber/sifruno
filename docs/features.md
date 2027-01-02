@@ -243,7 +243,7 @@ Nothing here is on until an admin turns it on, and nothing here is for customers
 | --- | --- | --- |
 | **AI help.** Explains a website's error log, and can suggest a PHP setting or version. You read what is sent before it goes, and you make the change. [Guide](installation.md#ai-help) | Website, Logs | Settings, **AI help**: choose a service and give its key |
 | **Let AI help raise PHP limits by itself.** For one website, up to a ceiling you set. Error lines are then sent without anyone reading them first. [Guide](installation.md#let-ai-help-raise-php-limits-by-itself) | Website, Settings, **PHP settings** | There, after AI help is on |
-| **AI assistants.** † An assistant that speaks MCP connects with an API token and asks about the websites and the server. It only reads. [Guide](installation.md#connect-an-ai-assistant) | Settings, **AI assistants** | There, then make a token |
+| **AI assistants.** An assistant that speaks MCP connects with an API token and asks about the websites and the server. It only reads. [Guide](installation.md#connect-an-ai-assistant) | Settings, **AI assistants** | There, then make a token |
 
 Settings also has **AI spending**. It counts only paid work that somebody recorded with `panelctl budget`, not AI help: set a limit for AI help with the service itself.
 

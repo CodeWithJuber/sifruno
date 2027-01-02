@@ -77,7 +77,7 @@ func collectServices(ctx context.Context) Services {
 	// the active states before the collector discards the entire sample.
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		deadline = time.Now().Add(CollectionTimeout)
+		deadline = time.Now().Add(ServiceTimeout)
 	}
 	typesCtx, cancel := context.WithDeadline(ctx, deadline.Add(-time.Second))
 	defer cancel()

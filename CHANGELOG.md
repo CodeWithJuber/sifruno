@@ -19,6 +19,10 @@
   or that somebody changed them outside Sifruno, and sent you to a log that named
   no fault. It now says that the server was busy, that nothing was changed, and
   to try again in a minute.
+- **A slow server knows which services start with it.** Systemd can take some
+  seconds to list them, and the panel stopped waiting after three: Services then
+  showed no start type, and an AI assistant was told that the services are not
+  known. The panel now waits up to 20 seconds, beside its other readings.
 
 ## [0.9.12] - 2027-01-02
 

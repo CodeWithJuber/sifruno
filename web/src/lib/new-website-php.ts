@@ -1,3 +1,4 @@
+import { phpEnded, phpLabel } from "./websites-api";
 import type { PhpStatus } from "./wordpress-api";
 
 // The PHP version field of New website. The server's status says which
@@ -12,9 +13,9 @@ export interface PhpOption { version: string; state: PhpState; label: string; di
 const marks: Record<PhpState, string> = {
   installed: "",
   unknown: "",
-  "installs-first": " (installs first)",
-  installing: " (installing now)",
-  unavailable: " (cannot be installed here)",
+  "installs-first": "installs first",
+  installing: "installing now",
+  unavailable: "cannot be installed here",
 };
 
 function stateOf(version: string, status: PhpStatus | undefined): PhpState {
@@ -24,10 +25,10 @@ function stateOf(version: string, status: PhpStatus | undefined): PhpState {
   return status.installable.includes(version) ? "installs-first" : "unavailable";
 }
 
-export function phpOptions(offered: readonly string[], status: PhpStatus | undefined): PhpOption[] {
+export function phpOptions(offered: readonly string[], status: PhpStatus | undefined, now: Date = new Date()): PhpOption[] {
   return offered.map((version) => {
     const state = stateOf(version, status);
-    return { version, state, label: `PHP ${version}${marks[state]}`, disabled: state === "unavailable" };
+    return { version, state, label: phpLabel(version, now, marks[state] ? [marks[state]] : []), disabled: state === "unavailable" };
   });
 }
 
@@ -39,19 +40,25 @@ const newer = (a: string, b: string) => {
 
 // The version the form starts with: preferred (8.3) when the server has it,
 // else the newest offered version it has, else preferred, which installs first.
-export function defaultPhp(offered: readonly string[], status: PhpStatus | undefined, preferred: string): string {
-  if (!status || status.installed.includes(preferred)) return preferred;
-  const have = offered.filter((version) => status.installed.includes(version)).sort(newer);
-  return have.at(-1) ?? preferred;
+// A version that gets no more security fixes comes last: one that still gets
+// them is installed first instead, where the person may install (not with
+// onlyInstalled, a reseller) and the server can.
+export function defaultPhp(offered: readonly string[], status: PhpStatus | undefined, preferred: string, onlyInstalled = false, now: Date = new Date()): string {
+  if (!status) return preferred;
+  const fixed = (version: string) => !phpEnded(version, now);
+  const best = (versions: readonly string[]) => versions.includes(preferred) ? preferred : [...versions].sort(newer).at(-1);
+  const have = offered.filter((version) => status.installed.includes(version));
+  const canHave = onlyInstalled ? [] : offered.filter((version) => status.installable.includes(version) || status.installing === version);
+  return best(have.filter(fixed)) ?? best(canHave.filter(fixed)) ?? best(have) ?? preferred;
 }
 
 // The version the form holds once the status is known: the person's own
 // choice (picked, or brought back by "Back to the form") while the form can
 // still offer it, else the default.
-export function settlePhp(current: string, chosen: boolean, offered: readonly string[], status: PhpStatus | undefined, preferred: string): string {
+export function settlePhp(current: string, chosen: boolean, offered: readonly string[], status: PhpStatus | undefined, preferred: string, onlyInstalled = false, now: Date = new Date()): string {
   if (!status) return current;
   const option = phpOptions(offered, status).find((o) => o.version === current);
-  return chosen && option && !option.disabled ? current : defaultPhp(offered, status, preferred);
+  return chosen && option && !option.disabled ? current : defaultPhp(offered, status, preferred, onlyInstalled, now);
 }
 
 // What a reseller may choose: installing a version changes the server for

@@ -1,4 +1,4 @@
-import { dayLabel, httpsState } from "./websites-api";
+import { dayLabel, httpsState, phpEndNote } from "./websites-api";
 import type { WebsiteAccessNote, WebsiteDetail, WebsitePlan, WebsiteUsage } from "./websites-api";
 import { diskUse, serverClock } from "./site-tools-api";
 import type { WebsiteCron } from "./site-tools-api";
@@ -388,11 +388,17 @@ function httpsLine(site: WebsiteDetail, now: Date, restricted: boolean, canFiles
   return line("ok", `Valid until ${dayLabel(https.until)}.`);
 }
 
-function phpLine(site: WebsiteDetail, restricted: boolean): HealthLine {
+function phpLine(site: WebsiteDetail, now: Date, restricted: boolean): HealthLine {
   const line = (state: HealthState, detail: string, act: Act = {}): HealthLine => ({ id: "php", label: "PHP version", state, detail, ...act });
   if (!site.php_version) return line("unknown", "Not reported for this website.");
   if (site.php_versions.length === 0) return line("unknown", `PHP ${site.php_version}. The panel found no PHP versions installed on this server, so it cannot check it.`);
-  if (site.php_versions.includes(site.php_version)) return line("ok", `PHP ${site.php_version}, installed on this server.`);
+  if (site.php_versions.includes(site.php_version)) {
+    const ended = phpEndNote(site.php_version, now);
+    if (!ended) return line("ok", `PHP ${site.php_version}, installed on this server.`);
+    return restricted
+      ? line("attention", ended, { host: "change the website's PHP version" })
+      : line("attention", `${ended} Change the website to a newer version, then look whether it still works.`, { fix: "settings" });
+  }
   const missing = `PHP ${site.php_version} is not one of the versions installed on this server (${site.php_versions.join(", ")}).`;
   return restricted
     ? line("problem", missing, { host: "change the website's PHP version" })
@@ -486,7 +492,7 @@ function cronLines(cron: WebsiteCron | undefined): HealthLine[] {
 // website's cron jobs, once read, for a reader who has that page.
 export function healthChecklist(site: WebsiteDetail, usage: Reading<WebsiteUsage>, backups: Reading<SiteBackups>, now: Date = new Date(), restricted = false, canFiles = true, canBackups = true, cron?: WebsiteCron): HealthLine[] {
   if (site.state === "partly_deleted") return [servingLine(site, restricted, canFiles)];
-  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, restricted), backupLine(backups, now, restricted, site.created_at, site.state, canBackups), diskLine(usage, restricted, canFiles), ...cronLines(cron)];
+  return [servingLine(site, restricted, canFiles), httpsLine(site, now, restricted, canFiles), phpLine(site, now, restricted), backupLine(backups, now, restricted, site.created_at, site.state, canBackups), diskLine(usage, restricted, canFiles), ...cronLines(cron)];
 }
 
 // ---- Recent activity ------------------------------------------------------------

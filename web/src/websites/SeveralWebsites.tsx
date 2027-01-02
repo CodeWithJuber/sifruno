@@ -17,7 +17,7 @@ import { applyPlan, getPlans, planFailed, planWords, readPlansRoute, setPlanRout
 import type { PlanList, PlanRun } from "@/lib/plans-api";
 import { canTick, jobsOf, noPlan, phpFailure, phpLeftOut, phpNow, phpRoute, phpRunText, phpVersionsRoute, planLeftOut, planNow, planRunText, tickShown, tickedOf, tickedSites, tickedText, websitesFile, websitesFileName } from "@/lib/several-websites";
 import { replaceRow } from "@/lib/website-rows";
-import { changePhpVersion } from "@/lib/websites-api";
+import { changePhpVersion, phpLabel } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { getPhpStatus } from "@/lib/wordpress-api";
 import { useShell } from "@/shell/context";
@@ -214,7 +214,7 @@ function PhpForm(props: FormProps) {
       <FieldLabel htmlFor={`${ids}-version`}>New version</FieldLabel>
       <NativeSelect id={`${ids}-version`} className="w-full" value={version} disabled={started} onChange={(event) => setVersion(event.target.value)} aria-describedby={`${ids}-versions`} data-testid="several-php-select">
         <NativeSelectOption value="" disabled>Choose a version…</NativeSelectOption>
-        {php.data.installed.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+        {php.data.installed.map((option) => <NativeSelectOption key={option} value={option}>{phpLabel(option)}</NativeSelectOption>)}
       </NativeSelect>
       <FieldDescription id={`${ids}-versions`}>
         {php.data.installed.length === 0 ? "This server has no PHP version for websites yet." : "These versions are installed on this server."}{php.data.installable.length > 0 && " To install another one, open a website's Settings."}

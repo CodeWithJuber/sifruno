@@ -479,6 +479,10 @@ test("PHP: a version not installed on the server is a problem; unreported is unk
   assert.deepEqual([php({ php_version: "8.1" }).state, php({ php_version: "8.1" }).fix], ["problem", "settings"]);
   assert.match(php({ php_version: "8.1" }).detail, /\(8\.2, 8\.3\)/);
   assert.equal(php({ php_version: "" }).state, "unknown");
+  // Installed, and its makers fix nothing in it any more.
+  const old = (customer) => line(page.healthChecklist(site({ php_version: "7.4", php_versions: ["7.4", "8.3"] }), ok, ok, now, customer), "php");
+  assert.deepEqual([old(false).state, old(false).fix, old(true).state, old(true).fix, old(true).host], ["attention", "settings", "attention", undefined, "change the website's PHP version"]);
+  assert.match(old(false).detail, /^PHP 7\.4 gets no more security fixes: they ended on .*2022.*\. Change the website to a newer version/);
   assert.equal(php({ php_versions: [] }).state, "unknown");
 });
 

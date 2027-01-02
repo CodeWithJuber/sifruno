@@ -21,6 +21,7 @@ import { appChecks, checkDatabasePassword, checkDiskGB, createAppSite, createPhp
 import type { ListedApp, JobResult, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
+import { phpEndNote } from "@/lib/websites-api";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { websiteEmail } from "@/lib/email-page";
 import { goesLive, heldOnCopy, stillGoesOut } from "@/lib/test-copy";
@@ -356,20 +357,21 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
     if (!php.status) return;
     const status = php.status;
     setValues((current) => {
-      const version = settlePhp(current.php_version, phpChosen, phpVersions, status, defaultPhpVersion);
+      const version = settlePhp(current.php_version, phpChosen, phpVersions, status, defaultPhpVersion, Boolean(maker));
       return version === current.php_version ? current : { ...current, php_version: version };
     });
-  }, [php.status, phpChosen]);
+  }, [php.status, phpChosen, maker]);
   // An app runs on fewer versions than the server offers.
   const offered: readonly string[] = app ? app.php_versions : phpVersions;
   useEffect(() => {
     if (!app) return;
     setValues((current) => app.php_versions.includes(current.php_version) ? current
-      : { ...current, php_version: settlePhp(current.php_version, false, app.php_versions, php.status, app.php_versions[0]) });
-  }, [app, php.status]);
+      : { ...current, php_version: settlePhp(current.php_version, false, app.php_versions, php.status, app.php_versions[0], Boolean(maker)) });
+  }, [app, php.status, maker]);
   const allPhp = phpOptions(offered, php.status);
   const phpChoices = maker ? installedOnly(allPhp) : allPhp;
   const phpChoice = phpChoices.find((choice) => choice.version === values.php_version);
+  const phpEnd = phpChoice ? phpEndNote(phpChoice.version) : "";
   const change = (name: FormField, value: string) => {
     markEdited(name);
     if (name === "title") setOwnTitle(true);
@@ -537,7 +539,7 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
             label={<>More options <span className="text-muted-foreground">({rare})</span></>}>
             <Field data-invalid={errors.php_version ? true : undefined}>
               <FieldLabel htmlFor={fieldId("php_version")}>{labels.php_version}</FieldLabel>
-              <Hint name="php_version"><span data-testid="php-version-hint">{app && phpChoice?.state === "installed" && !php.checkFailed ? `${app.name} runs on this version.` : maker ? installedHint(phpChoices, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php", contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php")}</span></Hint>
+              <Hint name="php_version"><span data-testid="php-version-hint">{app && phpChoice?.state === "installed" && !php.checkFailed ? `${app.name} runs on this version.` : maker ? installedHint(phpChoices, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php", contactHost(hostName)) : phpHint(phpChoice, php.checkFailed, values.kind === "wordpress" ? "wordpress" : "php")}</span>{phpEnd && <span data-testid="php-version-ended"> {phpEnd} Choose it only for an old website that needs it.</span>}</Hint>
               {/* Each option names its state, so the choice reads out complete. */}
               <NativeSelect {...bind("php_version")} className="max-w-full" autoComplete="off" required
                 value={values.php_version} onChange={(e) => change("php_version", e.target.value)} data-testid="php-version-select">

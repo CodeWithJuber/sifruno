@@ -209,7 +209,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | **Your own limits for alerts.** † From which percent a disk, a website's disk space or its traffic needs attention. | Settings, **Alerts**, **Change limits** | Admin | On, at 85%, 80% and 80% |
 | **Outgoing email** through an SMTP account of yours, for alerts, setup links and the emails below. | Settings, **Alerts** | Admin | Fill it in |
 | **Emails to customers about disk space**, at 80% and when the website is full. | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
-| **Emails to customers about failed cron jobs.** † One email for a website naming the jobs that began to fail, with schedule, time and exit code, never command or output; at most one a day. [Guide](installation.md#how-a-websites-cron-jobs-went) | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
+| **Emails to customers about failed cron jobs.** One email for a website naming the jobs that began to fail, with schedule, time and exit code, never command or output; at most one a day. [Guide](installation.md#how-a-websites-cron-jobs-went) | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
 | **Notice to customers.** A message that every customer reads in its panel, until a time you choose. | Settings, **Notice to customers** | Admin | Write one |
 | **Status page.** † Anyone can see, without signing in, whether websites, email, databases, DNS and the panel work now, and what you write about a problem or planned maintenance. [Guide](installation.md#the-status-page) | Settings, **Status page**; visitors open `/status` | Admin | Turn it on there |
 

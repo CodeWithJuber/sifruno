@@ -107,7 +107,10 @@ func (b *liveBroker) WordPressLiveState(_ context.Context, id string, in hostacc
 	result := &hostaccounts.WordPressLiveResult{Version: "6.9", Rules: true}
 	switch b.website {
 	case "half":
-		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: !b.open, Replaced: true}, nil
+		if b.kept = b.kept || in.Keep && b.open; b.kept {
+			return hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true}, nil
+		}
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: !b.open, Replaced: true, Files: true, Database: !b.putIn.FilesOnly}, nil
 	case "the copy":
 		if b.kept = b.kept || in.Keep; b.kept {
 			return hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true, Result: result}, nil

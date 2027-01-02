@@ -13,6 +13,7 @@ import (
 // really is: a restore, a person in the file manager or an earlier try that went
 // on without the panel can have changed it. So the panel looks again every
 // minute, says what it finds, and puts a closed one back as soon as that works.
+// One that has been open since it was closed only goes back when a person asks.
 
 // liveAgainAfter are the gaps between the tries the panel makes by itself; the
 // last one repeats until liveAgainFor has passed. Each can read the whole backup.
@@ -49,11 +50,17 @@ func (m *Manager) LiveDue(ctx context.Context, now time.Time) {
 		if !ok {
 			continue
 		}
-		// One that is open has people on it: what they wrote would be lost.
-		if state.Closed && job.due(now) {
+		// One that is open, or was, has people on it: what they wrote would be
+		// lost. Nothing of a suspended website runs.
+		if state.Closed && !state.SeenOpen && job.due(now) && m.isActive(ctx, id) {
 			_, _ = m.again(id, "panel", backOnce)
 		}
 	}
+}
+
+func (m *Manager) isActive(ctx context.Context, id string) bool {
+	account, err := m.account(ctx, id)
+	return err == nil && account.State == "active"
 }
 
 // lookAt corrects what is told of one website that was not put back. It answers
@@ -67,7 +74,7 @@ func (m *Manager) lookAt(ctx context.Context, id string, job liveState) (hostacc
 	if err != nil || state.Busy {
 		return state, false
 	}
-	m.correctLive(id, job, func(s *siteState) { s.found(state, false) })
+	m.correctLive(id, job, func(s *siteState) { s.found(state, m.now(), false) })
 	return state, true
 }
 
@@ -90,9 +97,9 @@ func (m *Manager) correctLive(id string, seen liveState, change func(*siteState)
 }
 
 func (s *siteState) noPutBack() {
-	if s.LastLive != nil && s.LastLive.PutBack {
+	if s.LastLive != nil && s.LastLive.left() {
 		last := *s.LastLive
-		last.PutBack = false
+		last.PutBack, last.PutBackWhat, last.OnlyByHand, last.NoWayBack = false, "", false, false
 		s.LastLive = &last
 	}
 }
@@ -100,19 +107,24 @@ func (s *siteState) noPutBack() {
 // found tells how a website is that was not put back. It changes nothing when
 // that is what was told already. restored: a restore has just ended, whose own
 // result says what there is to say of a website that is whole.
-func (s *siteState) found(state hostaccounts.WordPressLiveState, restored bool) {
+func (s *siteState) found(state hostaccounts.WordPressLiveState, now time.Time, restored bool) {
 	last := s.Live.result()
 	if s.LastLive != nil {
 		last = *s.LastLive
 	}
 	before := last
 	cause := liveCause{s.Live.Why, s.Live.Next, s.Live.Detail}
-	last.tell(s.Live.Domain, cause, state, false)
-	if last.Website == before.Website && last.PutBack == before.PutBack && (last.Website == LiveClosed || last.Message == before.Message) {
+	last.tell(s.Live.Domain, cause, s.Live.Gone, state, false)
+	same := last.Website == before.Website && last.PutBack == before.PutBack && last.PutBackWhat == before.PutBackWhat && last.OnlyByHand == before.OnlyByHand && last.NoWayBack == before.NoWayBack
+	// What the job itself added to the words stays while it is so.
+	if same && (last.left() || last.Message == before.Message) {
 		return
 	}
+	if last.Website == LiveClosed && before.Website == LivePut {
+		s.Live.Since, s.Live.Tries = now, 0
+	}
 	s.LastLive = &last
-	if !last.PutBack {
+	if !last.left() {
 		s.Live = nil
 		if restored {
 			s.LastLive = nil
@@ -130,10 +142,41 @@ func (m *Manager) PutBackAgain(ctx context.Context, id, seen, actor string) (Liv
 	if job, left := m.leftLive()[id]; left {
 		m.lookAt(ctx, id, job)
 	}
-	if last := m.Live(id).Last; last != nil && last.PutBack && last.Website != seen {
+	if last := m.Live(id).Last; last != nil && last.left() && last.Website != seen {
 		return LiveJob{}, ErrLiveChanged
 	}
 	return m.again(id, actor, backAsked)
+}
+
+// KeepAsItIs leaves an open website that was not put back as it is now, for good.
+func (m *Manager) KeepAsItIs(ctx context.Context, id string) error {
+	if _, ok := m.broker.(hostaccounts.WordPressLiveService); !ok {
+		return ErrNoPutLive
+	}
+	if job, left := m.leftLive()[id]; left {
+		m.lookAt(ctx, id, job)
+	}
+	job, left := m.leftLive()[id]
+	if !left {
+		if m.Live(id).Running != nil {
+			return ErrBusy
+		}
+		return ErrNothingToPutBack
+	}
+	if last := m.Live(id).Last; last == nil || last.Website != LivePut {
+		return ErrLiveChanged
+	}
+	state, err := m.liveState(ctx, id, job.Snapshot, true)
+	switch {
+	case errors.Is(err, hostaccounts.ErrConflict):
+		return ErrBusy
+	case err != nil:
+		return err
+	case state.State != hostaccounts.LiveKept:
+		return ErrLiveChanged
+	}
+	m.correctLive(id, job, func(s *siteState) { s.found(state, m.now(), false) })
+	return nil
 }
 
 func (m *Manager) again(id, actor string, how int) (LiveJob, error) {
@@ -150,6 +193,9 @@ func (m *Manager) again(id, actor string, how int) (LiveJob, error) {
 	s.Live.Ended, s.Live.Phase = false, LiveRestoring
 	if how == backOnce {
 		s.Live.Tries++
+	} else {
+		// What follows is a new attempt, with a week of its own.
+		s.Live.Since, s.Live.Tries, s.Live.Gone = time.Time{}, 0, ""
 	}
 	if err := m.save(); err != nil {
 		*s.Live = was
@@ -190,7 +236,7 @@ func (m *Manager) liveAfterRestore(ctx context.Context, id string, result Backup
 	return func(s *siteState) {
 		// Without an answer the next look says it.
 		if err == nil && s.Live != nil {
-			s.found(state, worked)
+			s.found(state, m.now(), worked)
 		}
 	}
 }

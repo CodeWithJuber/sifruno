@@ -75,9 +75,12 @@ func TestLiveDueCorrectsWhatIsTold(t *testing.T) {
 		"put back by an earlier try": {hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, DatabaseFrom: &at}}, LiveRestored, "from 30 Dec 2026, 08:15 UTC on are lost", false},
 		"restored without the panel": {hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, ByRestore: "both"}}, LiveRestored, "was restored from a backup", false},
 		"its files alone are back":   {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Replaced: true, Database: true}, LivePut, "its database is still the one", true},
+		"opened by hand, in full":    {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, SeenOpen: true, Replaced: true, Files: true, Database: true}, LivePut, "not all of its own, and its database is still the one", true},
+		"its wp-config.php is gone":  {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, SeenOpen: true}, LivePut, "its wp-config.php is missing", true},
+		"it was said to stay":        {hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true}, LivePut, "stays as it is now", false},
 		"opened by hand":             {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Replaced: true, Files: true}, LivePut, "is open, but has files of", true},
-		"it stays":                   {hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true}, LivePut, "stays like that", false},
-		"it is closed still":         {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: true, Replaced: true}, LiveClosed, "visitors still read", true},
+		"it stays":                   {hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true, Result: &hostaccounts.WordPressLiveResult{Version: "6.9"}}, LivePut, "stays like that", false},
+		"it is closed still":         {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: true, Replaced: true, Files: true, Database: true}, LiveClosed, "visitors still read", true},
 		"it never began":             {hostaccounts.WordPressLiveState{}, LiveUnchanged, "Nothing was replaced", false},
 	} {
 		b, m, live, from := leftClosed(t)

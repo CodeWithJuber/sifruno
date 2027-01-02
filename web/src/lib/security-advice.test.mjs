@@ -68,6 +68,7 @@ test("a button leads to the screen that puts it right", () => {
   assert.equal(go(check("signin_blocking", "bad", "off")), "/security/firewall");
   assert.equal(go(check("web_firewall", "bad", "off")), "/security#firewall");
   assert.equal(go(check("malware_scanner", "bad", "not_weekly")), "/security#malware-scanner-heading");
+  assert.equal(go(check("web_server", "bad", "old")), "/server");
   assert.equal(go(check("updates", "bad", "newer")), "/updates");
   assert.equal(go(check("backups", "bad", "no_storage")), "/server/backups");
   assert.equal(go(check("alerts", "bad", "off")), "/settings#alerts");

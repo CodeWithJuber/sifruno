@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"sifruno/internal/version"
 )
 
 // State is what a check found.
@@ -30,6 +32,7 @@ const (
 	SignInBlocking      = "signin_blocking"
 	MalwareFound        = "malware_found"
 	PHPVersions         = "php_versions"
+	WebServer           = "web_server"
 	Updates             = "updates"
 	WebFirewall         = "web_firewall"
 	WebsiteCertificates = "website_certificates"
@@ -41,7 +44,7 @@ const (
 )
 
 // IDs are every check.
-var IDs = []string{Admins, Firewall, SignInBlocking, MalwareFound, PHPVersions, Updates, WebFirewall, WebsiteCertificates, PanelCertificate, Backups, MalwareScanner, APITokens, Alerts}
+var IDs = []string{Admins, Firewall, SignInBlocking, MalwareFound, PHPVersions, WebServer, Updates, WebFirewall, WebsiteCertificates, PanelCertificate, Backups, MalwareScanner, APITokens, Alerts}
 
 // Unread is the code of a check whose source could not be read.
 const Unread = "unread"
@@ -164,6 +167,27 @@ func CheckWebFirewall(offered, ready, enabled, blocks bool) Check {
 		return bad(WebFirewall, "detects_only")
 	}
 	return good(WebFirewall, "blocks")
+}
+
+// webServerFixed is the oldest OpenLiteSpeed without a hole its release log
+// calls critical (openlitespeed.org/release-log/version-1-9-x, 1.9.5 of
+// 2026-11-26); CVE-2026-163990 was closed before it, in 1.9.3. The installer
+// leaves a web server that is already there as it is, so an old one stays
+// until an admin updates it.
+const webServerFixed = "1.9.5"
+
+// CheckWebServer takes the version as OpenLiteSpeed's own VERSION file has it.
+func CheckWebServer(installed string) Check {
+	order, ok := version.Compare("v"+installed, "v"+webServerFixed)
+	if !ok {
+		return CouldNotRead(WebServer, "OpenLiteSpeed's VERSION file does not say a version as 1.2.3")
+	}
+	c := good(WebServer, "fixed")
+	if order < 0 {
+		c = bad(WebServer, "old")
+	}
+	c.Version = installed
+	return c
 }
 
 // releaseKept is how long "this is the newest release" stays believable

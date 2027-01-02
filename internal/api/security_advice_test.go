@@ -126,6 +126,7 @@ func adviceFixture(t *testing.T) *adviceRig {
 	address := panelHTTPS("panel.example.com")
 	address.LetsEncrypt = &panelLetsEncryptFake{status: panelcert.Status{Names: []string{"panel.example.com"}, ForFirstName: true, NotAfter: time.Now().Add(60 * 24 * time.Hour)}}
 
+	webServerIs(t, "1.9.6\n")
 	b := &adviceBroker{web: hostaccounts.Firewall{Offered: true, Ready: true, Enabled: true, Mode: "block", Revision: 1}, websiteErr: map[string]error{},
 		malwareBroker: &malwareBroker{sitesBroker: sites, scanner: hostaccounts.MalwareScanner{Installed: true, Signatures: true, SignaturesAt: time.Now().Add(-20 * time.Hour)}, views: map[string]hostaccounts.WebsiteMalware{
 			site.AccountID: {AccountID: site.AccountID, Ready: true, Scan: &hostaccounts.MalwareScan{State: "done", FinishedAt: time.Now().Add(-8 * 24 * time.Hour), Findings: []hostaccounts.MalwareFinding{{Path: "public_html/checked.php", State: "kept"}}}},
@@ -143,6 +144,21 @@ func adviceFixture(t *testing.T) *adviceRig {
 	rig.handler = New(rig.options)
 	rig.cookie, rig.csrf = websiteSignIn(t, rig.siteFixture)
 	return rig
+}
+
+// webServerIs puts text where OpenLiteSpeed's package has its version; none
+// with "".
+func webServerIs(t *testing.T, text string) {
+	t.Helper()
+	old := webServerVersion
+	t.Cleanup(func() { webServerVersion = old })
+	webServerVersion = filepath.Join(realTempDir(t), "VERSION")
+	if text == "" {
+		return
+	}
+	if err := os.WriteFile(webServerVersion, []byte(text), 0644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (r *adviceRig) read(t *testing.T) SecurityAdvice {
@@ -184,7 +200,7 @@ func TestSecurityAdviceReadsEverySource(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	for id, code := range map[string]string{
-		securityadvice.Admins: "no_admin", securityadvice.Firewall: "on", securityadvice.SignInBlocking: "on", securityadvice.MalwareFound: "nothing_found", securityadvice.PHPVersions: "supported",
+		securityadvice.Admins: "no_admin", securityadvice.Firewall: "on", securityadvice.SignInBlocking: "on", securityadvice.MalwareFound: "nothing_found", securityadvice.PHPVersions: "supported", securityadvice.WebServer: "fixed",
 		securityadvice.Updates: "newest", securityadvice.WebFirewall: "blocks", securityadvice.WebsiteCertificates: "in_place", securityadvice.PanelCertificate: "trusted", securityadvice.Backups: "recent",
 		securityadvice.MalwareScanner: "weekly", securityadvice.APITokens: "none", securityadvice.Alerts: "email",
 	} {
@@ -236,6 +252,7 @@ func TestSecurityAdviceSaysWhatNeedsWork(t *testing.T) {
 	r.storage.configured = false
 	r.options.PanelAddress.LetsEncrypt = nil
 	version.Tag = "v1.3.0"
+	webServerIs(t, "1.9.2\n")
 	email, err := r.options.Alerts.Email().Read()
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +262,7 @@ func TestSecurityAdviceSaysWhatNeedsWork(t *testing.T) {
 	}
 	got := r.read(t)
 	for id, code := range map[string]string{
-		securityadvice.Firewall: "off", securityadvice.SignInBlocking: "off", securityadvice.MalwareFound: "found", securityadvice.PHPVersions: "ended", securityadvice.Updates: "newer",
+		securityadvice.Firewall: "off", securityadvice.SignInBlocking: "off", securityadvice.MalwareFound: "found", securityadvice.PHPVersions: "ended", securityadvice.WebServer: "old", securityadvice.Updates: "newer",
 		securityadvice.WebFirewall: "detects_only", securityadvice.WebsiteCertificates: "missing", securityadvice.PanelCertificate: "self_signed", securityadvice.Backups: "no_storage",
 		securityadvice.MalwareScanner: "no_signatures", securityadvice.Alerts: "off",
 	} {
@@ -259,7 +276,7 @@ func TestSecurityAdviceSaysWhatNeedsWork(t *testing.T) {
 			t.Errorf("%s names %+v", check, c)
 		}
 	}
-	if got.check(t, securityadvice.PHPVersions).Version != "7.4" || got.check(t, securityadvice.Updates).Version != "v1.4.0" {
+	if got.check(t, securityadvice.PHPVersions).Version != "7.4" || got.check(t, securityadvice.Updates).Version != "v1.4.0" || got.check(t, securityadvice.WebServer).Version != "1.9.2" {
 		t.Errorf("versions: %+v %+v", got.check(t, securityadvice.PHPVersions), got.check(t, securityadvice.Updates))
 	}
 	// A suspended website's certificate is left to end, so it is not counted.
@@ -273,6 +290,7 @@ func TestSecurityAdviceSaysWhatNeedsWork(t *testing.T) {
 // and the page still answers.
 func TestSecurityAdviceNeverCallsTheUnreadGood(t *testing.T) {
 	r := adviceFixture(t)
+	webServerIs(t, "")
 	r.handler = New(Options{Operator: r.manager, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	got := r.read(t)
 	if got.Good != 1 || got.Counted != 2 || got.Unknown != len(securityadvice.IDs)-2 || got.AsideProblem == "" {

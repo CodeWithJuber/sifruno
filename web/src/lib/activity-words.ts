@@ -612,7 +612,7 @@ export const keptText = [
 
 // What of the record is about one customer, as the server picks it
 // (activityAbout in internal/api/activity.go).
-export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, and what others changed on them or on the websites it has now. Not shown: websites it no longer has, and making the login, which the record keeps without its name.";
+export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, and what others changed on them or on the websites it has now. Not shown: websites it no longer has, and what the record keeps without the customer's name: making the login, making a website for it and starting to view as it.";
 export const signInsOfCustomerText = "Shown here: this customer's own login and the people who sign in for it.";
 
 // When the record has nothing to show: a title and a sentence.

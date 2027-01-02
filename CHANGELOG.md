@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.9.8] - 2027-01-02
+
+A status page, previews of pull requests, your own brand, AI assistants that can
+ask about your websites, the panel in Arabic, and the firewall on AlmaLinux 9.9.
+After an update the **Security** page shows its score and **Server** has the mail
+queue; everything else waits until somebody turns it on. There is nothing to do
+before you update. With 0.9.7 on AlmaLinux 9.9, update first and turn the
+firewall or sign-in blocking on afterwards.
+
 ### Added
 
 - **How safe is this server.** The **Security** page opens with a score, such as

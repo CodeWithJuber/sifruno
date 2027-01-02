@@ -50,6 +50,10 @@
   be read it said only "The panel could not look", until you opened it again. It
   now asks a few more times by itself, then gives the reason and a "Look again"
   button.
+- **A slow server knows which services start with it.** Systemd can take some
+  seconds to list them, and the panel stopped waiting after three: Services then
+  showed no start type, and an AI assistant was told that the services are not
+  known. The panel now waits up to 20 seconds, beside its other readings.
 
 ## [0.9.11] - 2027-01-02
 

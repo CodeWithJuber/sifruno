@@ -9,6 +9,11 @@ const HistoryLimit = 120
 const ServiceLimit = 256
 const ServiceInterval = 30 * time.Second
 const CollectionTimeout = 4 * time.Second
+
+// ServiceTimeout is the services' own limit: they have a worker of their own,
+// so a slow answer holds up nothing else. systemd reads every unit file for
+// the list of which start with the server, which took 4 seconds on a slow one.
+const ServiceTimeout = 20 * time.Second
 const LibraryVersion = "v4.26.9"
 
 type Availability struct {

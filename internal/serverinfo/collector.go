@@ -90,7 +90,7 @@ func (c *Collector) sample(parent context.Context) {
 	c.accept(next)
 }
 func (c *Collector) sampleServices(parent context.Context) {
-	ctx, cancel := context.WithTimeout(parent, CollectionTimeout)
+	ctx, cancel := context.WithTimeout(parent, ServiceTimeout)
 	defer cancel()
 	result := Services{SampledAt: time.Now().UTC(), Manager: serviceManager(), Availability: Availability{Reason: "Service privacy identifiers unavailable"}, Items: []Service{}}
 	if len(c.serviceKey) == 32 {

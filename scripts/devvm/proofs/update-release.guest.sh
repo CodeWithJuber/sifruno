@@ -49,7 +49,9 @@ if [ -e "$INSTALLED" ] || [ -e /var/lib/sifruno-broker ]; then
 fi
 DIR="$(mktemp -d /root/update-release.XXXXXXXX)"
 trap 'kill "${watch:-}" "${watch_services:-}" 2>/dev/null; rm -rf -- "$DIR"' EXIT
-OPTIONS=(--no-firewall)
+# The panel opens from other computers, as on most servers: that gives both
+# services options of their own (0.9.8 did not start with one of them).
+OPTIONS=(--no-firewall --panel-host panel.example.test)
 # Documentation names and addresses: no mail and no question leaves the VM.
 [ -z "$SERVICES" ] || OPTIONS+=(--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test --containers)
 EMAIL=()

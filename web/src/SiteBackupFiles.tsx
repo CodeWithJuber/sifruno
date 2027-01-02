@@ -173,7 +173,11 @@ function RestoreItem({ accountId, data, snapshot, picked, busy, problem, onBack,
   const { path, item } = picked;
   const folder = parentPath(path);
   const day = backupDay(snapshot.time, data.timezone);
+  const problemFrom = useProblemFrom();
   const [now, setNow] = useState<Now>();
+  // Why the website's folder could not be read, while now is unknown.
+  const [unread, setUnread] = useState<Problem>();
+  const { attempt, retry, settle } = useRetry();
   const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
   const [way, setWay] = useState<"here" | "copy">("here");
   const [copyName, setCopyName] = useState(() => copyNameFor(item.name, item.type, day, new Set()));
@@ -192,14 +196,20 @@ function RestoreItem({ accountId, data, snapshot, picked, busy, problem, onBack,
         const entry = list.entries.find((e) => e.name === item.name);
         const names = new Set(list.entries.map((e) => e.name));
         const found: Now = entry ? { state: "there", entry } : list.truncated ? { state: "unknown" } : { state: "free" };
-        setNow(found); setTaken(names);
+        setNow(found); setTaken(names); setUnread(undefined); settle();
         if (!edited.current) setCopyName(copyNameFor(item.name, item.type, day, names));
         if (whyNotHere(item, found)) setWay("copy");
       },
-      (failure: unknown) => { if (!controller.signal.aborted) setNow({ state: failure instanceof FilesApiError && failure.status === 404 ? "no-folder" : "unknown" }); },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        const noFolder = failure instanceof FilesApiError && failure.status === 404;
+        setNow({ state: noFolder ? "no-folder" : "unknown" });
+        setUnread(noFolder ? undefined : { ...problemFrom(failure, ""), what: "The panel could not look at the website" });
+        settle();
+      },
     );
     return () => controller.abort();
-  }, [accountId, folder, item, day]);
+  }, [accountId, folder, item, day, attempt, settle, problemFrom]);
 
   const blocked = now ? whyNotHere(item, now) : "";
   const gone = now?.state === "no-folder";
@@ -236,6 +246,7 @@ function RestoreItem({ accountId, data, snapshot, picked, busy, problem, onBack,
         {!now ? "Looking…" : now.state === "there" ? has(now.entry.size, now.entry.modified, now.entry.type) : now.state === "free" ? "Not there" : now.state === "no-folder" ? "Its folder is not there any more" : "The panel could not look. The server checks again before it changes anything."}
       </dd>
     </dl>
+    {unread && <ProblemAlert problem={unread} retryLabel="Look again" onRetry={retry} testId="restore-item-unread" />}
     {gone
       ? <Alert variant="info" data-testid="restore-item-gone">
         <Folder aria-hidden="true" />

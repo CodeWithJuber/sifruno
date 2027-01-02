@@ -134,6 +134,8 @@ func TestWebsiteResultLeavesTheRecord(t *testing.T) {
 	for _, r := range []*BackupResult{
 		{Kind: "backup", Status: "succeeded", Message: "The site and its databases were backed up."},
 		{Kind: "drill", Status: "failed", Message: "restic found a problem", Step: "check"},
+		{Kind: "update", Status: "succeeded", Message: "WordPress was updated.", Snapshot: strings.Repeat("e", 64)},
+		{Kind: "update", Status: "failed", Message: "The update stopped while updating the plugins.", Step: "plugins", Snapshot: strings.Repeat("e", 64)},
 	} {
 		if WebsiteResult(r) != r {
 			t.Errorf("%+v was reworded", r)

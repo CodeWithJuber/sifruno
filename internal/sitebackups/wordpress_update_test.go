@@ -125,6 +125,11 @@ func TestWordPressUpdateStopsWithoutABackup(t *testing.T) {
 	if len(b.updated) != 0 || u == nil || u.Status != "failed" || u.Snapshot != "" || !strings.HasPrefix(u.Message, "Nothing was updated") || u.Step != "space" {
 		t.Fatalf("a failed backup must stop the update: %v %+v", b.calls, u)
 	}
+	// Its customer reads why too: no step that only an admin can take, which
+	// is under Technical details, as for a backup that failed by itself.
+	if got := WebsiteResult(u); got.Message != "Nothing was updated, because the backup before the update failed. There is not enough free disk space on this server, so nothing was backed up." || got.Detail != adminFreeSpace+"\nno space left" || got.Step != "space" || u.Detail != "no space left" {
+		t.Errorf("as the website's page shows it: %+v", got)
+	}
 }
 
 func TestWordPressUpdateFailures(t *testing.T) {
@@ -137,6 +142,7 @@ func TestWordPressUpdateFailures(t *testing.T) {
 	}{
 		"a step stopped":       {&hostaccounts.WordPressUpdateError{Step: "plugins", Detail: "Error: Only updated 0 of 1 plugins."}, []int{200}, "failed", "plugins", "while updating the plugins"},
 		"no WordPress":         {hostaccounts.ErrNotWordPress, []int{200}, "failed", "", "found no WordPress"},
+		"no PHP for WP-CLI":    {hostaccounts.ErrUnavailable, []int{200}, "failed", "", "Whoever runs this server can"},
 		"no answer":            {errors.New("socket closed"), []int{200}, "failed", "", "cannot tell how far"},
 		"the home page broke":  {nil, []int{200, 500}, "failed", "home page", "no longer answers (HTTP 500)"},
 		"the home page is off": {nil, []int{200, 0}, "failed", "home page", "no longer answers (no answer)"},
@@ -160,6 +166,10 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		}
 		if u == nil || u.Status != tc.status || u.Step != tc.step || !strings.Contains(u.Message, tc.contains) || u.Snapshot == "" {
 			t.Errorf("%s: %+v", name, u)
+		}
+		// A customer reads it as well: nothing here is a step it cannot take.
+		if strings.Contains(u.Message, "Panel helper") || strings.Contains(u.Message, "Run the installer") {
+			t.Errorf("%s: words for an admin only: %s", name, u.Message)
 		}
 		// The error's own words stay under Technical details.
 		if strings.Contains(u.Message, "connection refused") || (slices.Contains(tc.homes, 0) && !strings.Contains(u.Detail, "connection refused")) {

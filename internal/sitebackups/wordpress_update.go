@@ -178,7 +178,7 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 	}
 	if backup.Status != "succeeded" {
 		result.Status = "failed"
-		result.Message = "Nothing was updated, because the backup before the update failed. " + backup.Message
+		result.Message = beforeUpdateFailed + backup.Message
 		result.Step, result.Detail = backup.Step, backup.Detail
 		record()
 		return
@@ -248,8 +248,13 @@ func updatedWords(parts WordPressParts, version string) string {
 	return updated
 }
 
+// beforeUpdateFailed begins what an update says whose backup failed.
+const beforeUpdateFailed = "Nothing was updated, because the backup before the update failed. "
+
 // explainUpdate says what a failed update did: which step stopped and that
-// the backup taken before it can put the site back.
+// the backup taken before it can put the site back. The website's customer
+// reads it as well as an admin, so what only the admin can do is said of
+// "whoever runs this server".
 func explainUpdate(err error) (message, step, detail string) {
 	var failed *hostaccounts.WordPressUpdateError
 	switch {
@@ -264,10 +269,10 @@ func explainUpdate(err error) (message, step, detail string) {
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The website was busy or changed since the page was loaded, so nothing was updated. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrInvalid):
-		return "The Panel helper refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
+		return "The server refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrUnavailable):
-		return "The Panel helper could not run WP-CLI with this website's PHP, so nothing was updated. Run the installer again, then try again.", "", "account service: " + err.Error()
+		return "The server could not run WP-CLI with this website's PHP, so nothing was updated. Whoever runs this server can put that right by running the installer again.", "", "account service: " + err.Error()
 	default:
-		return "The Panel helper did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())
+		return "The server did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())
 	}
 }

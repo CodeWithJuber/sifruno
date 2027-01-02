@@ -22,9 +22,12 @@ import (
 // A website's WordPress updates, on its page: which parts of its WordPress
 // (core, plugins, themes) have a newer version on wordpress.org. The hosting
 // account service (the root broker) asks WP-CLI as the website's own user
-// and changes nothing; updating is a separate step. The route sits under
-// /api/v1/websites/, so the wizard's admission applies: a session. It is
-// the admin's (customer_routes.go).
+// and changes nothing; updating is a separate step. Both routes are the
+// website's customers' too, as far as its plan lets them
+// (customer_routes.go, plan_tools.go). A check can keep WordPress and the
+// server busy for minutes, so a customer has one at a time over all its
+// websites, a few seconds between two, and the server runs a few of them at
+// once (the limits of "Check now", dns_check.go). An admin's are not counted.
 //
 // Updating is the second route: a job in the website's backup slot
 // (sitebackups.UpdateWordPress) that backs the website up, has the broker
@@ -46,12 +49,16 @@ type websiteWordPressUpdatesOutput struct{ Body WebsiteWordPressUpdates }
 
 const (
 	wordPressUpdatesRoute    = "/api/v1/websites/sites/{account_id}/wordpress-updates"
-	wordPressUpdatesNotSetUp = "This server cannot check websites for WordPress updates yet, so none are shown. Update Sifruno on the server, then try again."
+	wordPressUpdatesNotSetUp = "This server cannot check websites for WordPress updates yet, so none are shown. Whoever runs this server can update Sifruno to get this."
 	wordPressUpdatesNotWP    = "This website has no WordPress that the panel can read, so there are no WordPress updates to show. If WordPress is in a folder of its own, check it in WordPress itself."
 	wordPressUpdatesNotLive  = "This website is suspended or not set up yet, so it cannot be checked for updates. Whoever runs this server can resume it."
 	wordPressUpdatesBusy     = "Another check, an install or a change is running for this website, so it was not checked now. Wait a minute, then check again."
 	wordPressUpdatesFailed   = "WordPress could not finish the update check, so no updates are shown. It often means wordpress.org did not answer, or the website's wp-config.php has an error. Try again in a few minutes; the technical details show what WordPress said."
 	wordPressUpdatesNoAnswer = "The server did not answer the update check, so no updates are shown. Reload the page to try again."
+	// What a customer's check asked for too soon says.
+	wordPressUpdatesStillOn = "A check for WordPress updates is still running on one of your websites. Wait for it to finish, then check again."
+	wordPressUpdatesTooSoon = "You checked for WordPress updates a moment ago. Wait a few seconds, then check again."
+	wordPressUpdatesInTurn  = "The server is checking other websites for updates just now. Wait a minute, then check again."
 	// The broker's own limit is 3 minutes; the page waits a little longer.
 	wordPressUpdatesWait = 4 * time.Minute
 )
@@ -76,7 +83,8 @@ const (
 	wordPressUpdateBadName  = "A plugin or theme name is not one the update check lists, so nothing was started. Check for updates again, then update from that list."
 	wordPressUpdateTooMany  = "One update can name at most 100 plugins and themes together, so nothing was started. Update them in smaller groups."
 	wordPressUpdateNotWP    = "This website is not a WordPress website, so there is nothing to update. Nothing was started."
-	wordPressUpdateNotSetUp = "This server cannot update WordPress from the panel yet, so nothing was started. Update Sifruno on the server, then try again."
+	wordPressUpdateNotSetUp = "This server cannot update WordPress from the panel yet, so nothing was started. Whoever runs this server can update Sifruno to get this."
+	wordPressUpdateNoBackup = "An update makes a backup first, and backups are not set up on this server, so nothing was updated. Whoever runs this server can set them up."
 	wordPressUpdateBusySlot = "This website already has a backup, restore or update running. Wait for it to finish, then try again."
 )
 
@@ -92,9 +100,10 @@ func isWordPressUpdatesRead(r *http.Request) bool {
 }
 
 func registerWebsiteWordPressUpdates(a huma.API, o Options) {
+	limits := newDNSCheckLimiter()
 	huma.Register(a, huma.Operation{OperationID: "get-website-wordpress-updates", Method: http.MethodGet, Path: wordPressUpdatesRoute, SkipValidateParams: true,
 		Summary:     "Check a website's WordPress for updates",
-		Description: "Asks wordpress.org, through WP-CLI running as the website's user, which of the website's WordPress core, plugins and themes have a newer version. Changes nothing. Takes up to a few minutes. 409 when the website has no WordPress, is not live, or another check or install is running.",
+		Description: "Asks wordpress.org, through WP-CLI running as the website's user, which of the website's WordPress core, plugins and themes have a newer version. Changes nothing. Takes up to a few minutes. 409 when the website has no WordPress, is not live, or another check or install is running. A customer has one check at a time, a few seconds between two, and waits its turn while the server runs several: 429 with Retry-After.",
 	}, func(ctx context.Context, in *websiteInput) (*websiteWordPressUpdatesOutput, error) {
 		site, account, err := findWebsite(ctx, o, in.AccountID)
 		if err != nil {
@@ -113,6 +122,26 @@ func registerWebsiteWordPressUpdates(a huma.API, o Options) {
 		if !ok {
 			return nil, huma.Error503ServiceUnavailable(wordPressUpdatesNotSetUp, wordPressUpdatesNotSetUpNote)
 		}
+		if p, _ := requestPrincipal(ctx); !mayNameOthers(ctx) {
+			wait, why, ok := limits.start(p.Customer, dnsCheckNow())
+			if !ok {
+				switch why {
+				case dnsCheckStillOn:
+					why = wordPressUpdatesStillOn
+				case dnsCheckServerBusy:
+					why = wordPressUpdatesInTurn
+				default:
+					why = wordPressUpdatesTooSoon
+				}
+				return nil, huma.ErrorWithHeaders(huma.Error429TooManyRequests(why), http.Header{"Retry-After": {retryAfter(wait)}})
+			}
+			defer func() { limits.done(p.Customer, dnsCheckNow()) }()
+			// The broker ends a check it began also when nobody waits for it
+			// any more, so the limit waits for it too.
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), wordPressUpdatesWait)
+			defer cancel()
+		}
 		found, err := service.WordPressUpdates(ctx, account.ID, hostaccounts.WordPressUpdatesInput{ExpectedRevision: account.Revision}, siteActor(ctx))
 		if err != nil {
 			return nil, wordPressUpdatesError(err)
@@ -125,7 +154,7 @@ func registerWebsiteWordPressUpdates(a huma.API, o Options) {
 		Summary:     "Update a website's WordPress, with a backup first",
 		Description: "Starts a job: a backup of the website, then WP-CLI updates the parts named as the website's user, then the panel asks for the home page again. Nothing is updated unless the backup succeeded. Read the progress and result from the website's backups (running, last_update). 409 when the website is busy, not live or not WordPress, or backup storage is not set up.",
 	}, func(ctx context.Context, in *websiteWordPressUpdateInput) (*websiteBackupStartedOutput, error) {
-		site, account, err := backupReadySite(ctx, o, in.AccountID)
+		site, account, err := backupReadySiteOr(ctx, o, in.AccountID, wordPressUpdateNoBackup)
 		if err != nil {
 			return nil, err
 		}

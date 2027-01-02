@@ -320,6 +320,40 @@ try {
     check("the admin removes it", (await readBy(admin)).text === "");
   }
 
+  console.log("## The customer asks its host for more");
+  {
+    const own = `/api/v1/websites/sites/${siteA.account_id}`, all = "/api/v1/customer-requests";
+    const listedFor = async () => JSON.parse((await call(admin, "GET", all)).text);
+    const text = "About 5 GB more, for photos.\nThank you.";
+    await cust.goto(customerOrigin + `/websites/sites/${siteA.account_id}`);
+    await cust.getByTestId("ask-host-open").click();
+    await cust.getByTestId("ask-host-field").fill(text);
+    await cust.getByTestId("ask-host-send").click();
+    await cust.getByTestId("ask-host-request").waitFor({ timeout: 60_000 });
+    const sent = (await listedFor()).items.find((r) => r.state === "open" && r.account_id === siteA.account_id);
+    check("the admin has the customer's request", sent?.text === text && sent.kind === "disk" && sent.domain === siteA.domain, JSON.stringify(sent));
+    const again = await call(cust, "POST", `${own}/request-send`, { kind: "disk", text });
+    check("the same request again is not a second one", again.status === 200 && JSON.parse(again.text).items.length === 1, `HTTP ${again.status} ${again.text.slice(0, 300)}`);
+    const other = await call(cust, "POST", `/api/v1/websites/sites/${siteB.account_id}/request-send`, { kind: "disk", text: "" });
+    check("the customer cannot ask about the other website", other.status === 404, `HTTP ${other.status}`);
+    const refused = [await call(cust, "GET", all), await call(cust, "POST", `${all}/${sent?.id}/answer`, { state: "done", note: "", expected_revision: 1 })].map((r) => r.status);
+    check("the customer cannot read or answer everybody's requests", refused.every((status) => status === 403), refused.join());
+    await admin.goto(origin + "/requests");
+    await shows(admin, "requests-open-list");
+    check("the menu counts it", (await admin.getByTestId("nav-requests-open").innerText()).startsWith("1"));
+    await admin.screenshot({ path: join(outDir, "1440-admin-requests.png"), fullPage: true });
+    await admin.getByTestId("requests-answer").first().click();
+    await admin.getByTestId("requests-note-field").fill("You have 5 GB more now.");
+    await admin.getByTestId("requests-done").click();
+    await admin.getByTestId("requests-notice").waitFor({ timeout: 60_000 });
+    await cust.reload();
+    await shows(cust, "ask-host-note");
+    check("the customer reads the answer where it asked", (await cust.getByTestId("ask-host-note").innerText()) === "You have 5 GB more now.");
+    await cust.screenshot({ path: join(outDir, "1440-customer-request-answered.png"), fullPage: true });
+    const kept = await call(admin, "GET", "/api/v1/activity?limit=50");
+    check("Activity has it, without the words", kept.status === 200 && kept.text.includes("send-website-request") && !kept.text.includes("for photos") && !kept.text.includes("5 GB more"), `HTTP ${kept.status}`);
+  }
+
   if (guestCommand) {
     console.log("## Customer: restores its own website from a backup");
     const storage = JSON.parse((await call(admin, "GET", "/api/v1/websites/backup-storage")).text);

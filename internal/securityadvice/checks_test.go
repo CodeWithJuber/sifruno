@@ -57,6 +57,13 @@ func TestChecks(t *testing.T) {
 		{"web firewall on without its files", CheckWebFirewall(true, false, true, true), WebFirewall, want{Bad, "files_missing", 0, 0}},
 		{"no web firewall", CheckWebFirewall(false, false, false, false), WebFirewall, want{Bad, "not_set_up", 0, 0}},
 
+		{"a web server with the fixes", CheckWebServer("1.9.5"), WebServer, want{Good, "fixed", 0, 0}},
+		{"a later web server", CheckWebServer("1.10.0"), WebServer, want{Good, "fixed", 0, 0}},
+		{"a web server before the fixes", CheckWebServer("1.9.4"), WebServer, want{Bad, "old", 0, 0}},
+		{"a web server of an older line", CheckWebServer("1.8.20"), WebServer, want{Bad, "old", 0, 0}},
+		{"a web server's version nobody can read", CheckWebServer("1.9"), WebServer, want{Unknown, Unread, 0, 0}},
+		{"no web server version", CheckWebServer(""), WebServer, want{Unknown, Unread, 0, 0}},
+
 		{"newest release", CheckUpdates(true, true, false, "v1.4.0", now.Add(-time.Hour), now), Updates, want{Good, "newest", 0, 0}},
 		{"newer release", CheckUpdates(true, true, true, "v1.5.0", now.Add(-30*day), now), Updates, want{Bad, "newer", 0, 0}},
 		{"never asked", CheckUpdates(true, false, false, "", time.Time{}, now), Updates, want{Unknown, "not_asked", 0, 0}},

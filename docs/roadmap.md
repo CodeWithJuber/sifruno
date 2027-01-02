@@ -86,7 +86,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Mail queue: the messages that wait to leave the server and why, who sends most of them, try now and remove | Built, not yet run on the dev VM (`proof.sh mail-queue`) |
 | An admin restarts a service of the server and reads its log in the panel | Done: [run](proofs/release-0.9.7-vm/services.txt) |
-| Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Built, not yet run on the dev VM (`proof.sh security-ban`) |
+| Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Done: [run](proofs/release-0.9.7-vm/security-ban.txt) |
 | Security, "How safe is this server": a score, the checks that need work first with the screen that puts each right, and a check set aside with a reason | Built, not yet run on the dev VM (`proof.sh security-advice`) |
 
 ## Phase 3: tools for developers

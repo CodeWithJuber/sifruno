@@ -1259,7 +1259,8 @@ files are made to match it again.
   never-block list, the server's own addresses, the SSH ports, what turning
   the firewall on would open, every zone in use with its services and
   ports, and the last install. It runs `systemctl show` of firewalld,
-  fail2ban, pdns and stalwart, `firewall-cmd --list-all-zones`,
+  fail2ban, pdns and stalwart, `firewall-cmd --get-default-zone` and
+  `--list-all-zones`,
   `fail2ban-client status` and `fail2ban-client get JAIL banip --with-time`
   for each of Sifruno's jails, read line by line, so any number of blocked
   addresses reads.
@@ -1283,7 +1284,11 @@ files are made to match it again.
   running (else `firewall_off`), and the SSH ports readable (else
   `ssh_port_unknown`). The admin's address, when it is IPv4 and not
   loopback, joins the never-block list. It writes the files, runs
-  `systemctl enable --now fail2ban.service` and `fail2ban-client reload`.
+  `systemctl enable --now fail2ban.service`, and `fail2ban-client reload` if
+  fail2ban already ran. systemd calls fail2ban active from the moment it is
+  started, seconds before it takes a command, so the broker asks
+  `fail2ban-client status` until it answers and has Sifruno's jails (at most
+  45 seconds to the first answer, then 5 for the jails).
   Off removes the files and reloads; fail2ban and its other jails go on.
   The files are written before the choice is stored; if writing or loading
   them fails, the files of the choice before are written again and the
@@ -1304,7 +1309,7 @@ files are made to match it again.
   and https, dns when PowerDNS is installed, 8443/tcp with `--panel-host`,
   25, 465, 587 and 993/tcp when Stalwart is installed, and every SSH port.
   Only then does it run `systemctl enable --now firewalld.service`, and it
-  reads `firewall-cmd --list-all-zones` after: if a zone in use then (the
+  reads `firewall-cmd --get-default-zone` and `--list-all-zones` after: if a zone in use then (the
   default, each active one, each one an interface or a source is bound to)
   does not let every SSH port in, it stops firewalld again. Stopping again
   runs `systemctl disable --now firewalld.service` on a fresh 30-second
@@ -1326,6 +1331,12 @@ the TCP ports root's running `/usr/sbin/sshd` listens on, from
 /etc/sysconfig/sshd, say); a process named sshd that runs another program or
 is not root's is not asked. A file, a socket table or a running sshd's open
 files that cannot be read refuses the whole read.
+
+The installer passes the broker `--panel-public` with every `--panel-host`, an
+IP address or a name without a certificate too: blocking then covers the
+panel's port 8443 (`sifruno-panel`), and turning the firewall on opens it.
+`--panel-host` on the broker cannot say this, since it holds only the names
+that get a certificate, the mail server's among them.
 
 With the broker's `--protect-signins` (the installer's), blocking is turned
 on at a start where nobody has chosen yet, if fail2ban is installed and

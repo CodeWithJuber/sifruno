@@ -200,6 +200,7 @@ func runWithPreviewServices(args []string, stdout, stderr io.Writer, probe func(
 	f.StringVar(&opts.HomesDir, "homes", "", "Dedicated managed home parent")
 	uid := f.Uint("controller-uid", 0, "Existing non-root controller UID")
 	f.BoolVar(&opts.ProtectSignins, "protect-signins", false, "Turn sign-in blocking (fail2ban) on at the first start where no admin has chosen; the installer's --protect-signins")
+	f.BoolVar(&opts.PanelPublic, "panel-public", false, "The panel's HTTPS port (8443) is open to other computers, so sign-in blocking covers it and turning the firewall on opens it; the installer passes it with every --panel-host")
 	if f.Parse(args) != nil || f.NArg() != 0 || *uid == 0 || uint64(*uid) > uint64(^uint32(0)) {
 		fmt.Fprintln(stderr, "Invalid native broker configuration")
 		return 2

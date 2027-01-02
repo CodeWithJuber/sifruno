@@ -434,6 +434,8 @@ type store struct {
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.
 	certRoots *x509.CertPool
+	// panelPublic is BrokerOptions.PanelPublic.
+	panelPublic bool
 	// interfaces reads this server's own addresses, which no website may
 	// block (protection.go); nil is net.InterfaceAddrs. Tests set their own.
 	interfaces func() ([]net.Addr, error)

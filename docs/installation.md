@@ -657,6 +657,16 @@ With a second token an admin of this panel can, on a server of the list: suspend
 
 This server keeps the second tokens in `servers/manage.json`, beside the list and with the same protection. Each is sent only to the address it was saved for: after a change of the address you save it again. Only an admin's own session can use it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
+### How a website's cron jobs went
+
+A website's **Cron jobs** page says for each job when it last ran and how that ended: it worked (exit code 0), it failed (any other code, with the last lines it printed), it was stopped before it finished, it still runs, or it is not known yet. The website's Overview names a job whose last run failed. Nobody is emailed.
+
+- **After an update** the jobs of websites you already had run on as before, and the page says that how they end is not kept. Press **Save them again** there once for each website; the jobs stay the same. New jobs, and every job of a list you change, need nothing.
+- **What is kept:** the last run of each job, in the folder `.sifruno-cron` of the website's home. It is at most 4 KB for a job and does not grow. Of a job that worked no output is kept. Backups and downloads of the website leave the folder out. The website's own programs can write there, so the page says what the website reports of itself.
+- **What a failed job printed** can hold a password or a key. Everyone who can open the website's Cron jobs page can read it.
+- **To keep all a job prints,** add `>> ~/cron.log 2>&1` to its command. The page then has no lines to show, and the file grows until you empty it.
+- **Each job's line** in the website's crontab reads `/usr/local/lib/sifruno/bin/cron-run.sh`, which notes the start, the end and the exit code. Without that file, such as after an uninstall, the same line runs the command by itself. The release before runs these lines as they are, and writes its own the next time the jobs are saved.
+
 ### More domains on a website
 
 On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.

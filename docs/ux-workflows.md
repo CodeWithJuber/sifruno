@@ -18,7 +18,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 4. **A Customer cannot ask for more** disk, a mailbox allowance or a PHP version from inside the panel. It reads who its host is and how to reach them.
 5. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
 6. **A Customer cannot update WordPress from the panel.** "Check for updates" and "Update all" are the Admin's; WordPress's own admin pages still do it.
-7. **Nobody hears of a failed cron job.** Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs. Logs show their last lines without statistics.
+7. **No message tells of a failed cron job.** The website's Cron jobs page and its Overview say so to who opens them. Alerts watch the server's own programs, among them the web, database, DNS and mail server, not what a website runs; neither the Customer's Home nor the list of Websites names such a job. Logs show their last lines without statistics.
 8. **SFTP takes keys only**, no password.
 
 ## Fixed since
@@ -100,6 +100,7 @@ Account       at the foot
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
+| See whether a website's cron jobs work | The website's **Cron jobs**: when each last ran, whether it worked, and the last lines of one that failed. The Overview names a job whose last run failed |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
 | Get into a website's WordPress | **WordPress admin**, beside the website's name or in its row's menu: wp-admin opens in a new tab, signed in. With several administrators the panel asks which one |
 | Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |
@@ -154,7 +155,7 @@ Domains and SSL   domains, redirects, the certificate or one of your own, and th
 Protection        folders with a password, blocked addresses, the malware scan, the web application firewall
 Email             mailboxes, forwarders, the catch-all, mail health and webmail, where the server hosts email; where it does not, who to ask
 Backups           what is kept, and a restore
-Cron jobs
+Cron jobs         the jobs, when each last ran and how it ended
 Logs
 Settings          PHP, as far as the host allows
 Account           at the foot: password, authenticator app, passkeys, sessions, people who can sign in

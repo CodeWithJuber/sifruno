@@ -229,7 +229,10 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
   site-tools    A site's scheduled jobs, logs and usage at the broker: a job
                 the broker writes runs as the site's user, in its user slice,
                 under the limits.d nproc, within two minutes, and a job with
-                % is refused; the access log tail shows a request just made;
+                % is refused; the job list says how the last run of a job
+                that works, fails or is killed ended, also with the disk
+                limit used up, and a crontab from the release before runs on;
+                the access log tail shows a request just made;
                 disk use grows after the user writes a file and traffic after
                 requests; delete takes the crontab and the traffic counter.
   wordpress-wizard

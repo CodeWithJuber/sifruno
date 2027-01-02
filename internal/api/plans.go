@@ -58,7 +58,7 @@ type PlanEntry struct {
 	ID            string        `json:"id"`
 	Name          string        `json:"name"`
 	Limits        PlanLimits    `json:"limits"`
-	ToolsOff      []string      `json:"tools_off" doc:"The tools the customers of its websites cannot use in the panel: files (the file manager and SFTP keys), git, backups (restoring and downloading), domains (more domains, redirects, protected folders and blocked addresses), dns, email, databases, cron, logs or wordpress (WordPress admin, signed in). Empty when they can use all."`
+	ToolsOff      []string      `json:"tools_off" doc:"The tools the customers of its websites cannot use in the panel: files (the file manager and SFTP keys), git, backups (restoring and downloading), domains (more domains, redirects, protected folders and blocked addresses), dns, email, databases, cron, logs, wordpress (WordPress admin, signed in) or wordpress_updates (checking for WordPress updates and installing them). Empty when they can use all."`
 	MaxMailboxes  int           `json:"max_mailboxes" doc:"How many mailboxes the customers of one of its websites can have before they can add no more. 0: the plan names no number. An admin and an API token are not held to it, and a website that has more keeps them."`
 	MaxDatabases  int           `json:"max_databases" doc:"The same for databases."`
 	MaxDomains    int           `json:"max_domains" doc:"The same for domains beside the website's main one."`

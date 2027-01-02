@@ -66,7 +66,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **WordPress admin in one press.** wp-admin opens in a new tab, signed in, with no WordPress password. With several administrators the panel asks which one. | **WordPress admin**, beside the website's name | Everyone | On. A plan can leave it out |
-| **WordPress updates.** Shows which updates WordPress, its plugins and its themes have, and installs all of them after a backup. | Website, Overview, **WordPress updates** | Admin | On |
+| **WordPress updates.** Shows which updates WordPress, its plugins and its themes have, and installs all of them after a backup. † for a customer's own. [Guide](installation.md#update-wordpress-from-the-panel) | Website, Overview, **WordPress updates** | Everyone | On; installing needs [backups](#backups). A plan can leave it out |
 | **Test copy.** A second website with the same pages, plugins and users, to try a change on. Search engines are asked to stay away and its mail is held. [Guide](installation.md#a-test-copy-of-a-wordpress-website) | Website, Overview, **Test copy** | Admin; reseller, when an admin lets it make websites | On |
 | **Put a test copy live.** † The website is backed up, then filled from its copy: everything, or the files only. If a step fails, it goes back by itself. [Guide](installation.md#put-a-test-copy-live) | The copy's or the website's Overview, **Put this copy live** | Admin; reseller and customer who have both websites and [backups](#backups) in their plan | Needs [backups](#backups) |
 | **Rules that plugins write in `.htaccess`.** Access rules of security and cache plugins are carried to the web server by themselves. [What is carried](../internal/hostaccounts/README.md#access-rules-from-htaccess) | Nowhere to set | | On |
@@ -291,7 +291,7 @@ So that nobody looks for it:
 
 - Back up mailboxes or DNS zones to the storage server.
 - Use S3 as backup storage. It is a server of yours, reached over SSH.
-- Let a customer update WordPress, change the PHP version or reset a lost password by itself.
+- Let a customer change the PHP version or reset a lost password by itself.
 - Take a password for SFTP.
 - Run on another system than AlmaLinux 9 on x86_64.
 

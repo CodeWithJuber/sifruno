@@ -117,10 +117,11 @@ type BackupStoragePassword struct {
 	Password string `json:"password" doc:"The repository password. Keep it in a password manager, away from this server."`
 }
 
-// SiteBackups is a site's Backups section. A failed last_backup or
-// last_restore says what happened in its message, in plain words for the
-// website's customer as well as an admin, and keeps the admin's step and
-// the account service's words in detail (sitebackups.WebsiteResult).
+// SiteBackups is a site's Backups section. A failed last_backup,
+// last_restore or last_update says what happened in its message, in plain
+// words for the website's customer as well as an admin, and keeps the
+// admin's step and the account service's words in detail
+// (sitebackups.WebsiteResult).
 type SiteBackups struct {
 	Configured bool   `json:"configured"`
 	Ready      bool   `json:"ready"`
@@ -467,10 +468,11 @@ func registerSiteBackups(a huma.API, o Options) {
 		}
 		at, zone := o.Backups.Schedule()
 		jobs := o.Backups.Site(account.ID)
-		// The website's customer reads its last backup and restore as well
-		// as an admin: a failure in plain words, the admin's step and the
+		// The website's customer reads its last backup, restore and update as
+		// well as an admin: a failure in plain words, the admin's step and the
 		// internal names in detail, for Technical details.
 		jobs.LastBackup, jobs.LastRestore = sitebackups.WebsiteResult(jobs.LastBackup), sitebackups.WebsiteResult(jobs.LastRestore)
+		jobs.LastUpdate = sitebackups.WebsiteResult(jobs.LastUpdate)
 		// The server's last restore test is shown here only when it was of
 		// this website.
 		if jobs.LastDrill != nil && jobs.LastDrill.AccountID != account.ID {
@@ -660,6 +662,12 @@ func backupSite(ctx context.Context, o Options, id string) (Website, hostaccount
 // backupReadySite is backupSite for a job: the account must be active or
 // suspended and the storage set up.
 func backupReadySite(ctx context.Context, o Options, id string) (Website, hostaccounts.Account, error) {
+	return backupReadySiteOr(ctx, o, id, backupsNoneYet)
+}
+
+// backupReadySiteOr is backupReadySite for a job other than a restore: noneYet
+// is what a customer reads when there is no storage.
+func backupReadySiteOr(ctx context.Context, o Options, id, noneYet string) (Website, hostaccounts.Account, error) {
 	site, account, err := backupSite(ctx, o, id)
 	if err != nil {
 		return Website{}, hostaccounts.Account{}, err
@@ -672,7 +680,7 @@ func backupReadySite(ctx context.Context, o Options, id string) (Website, hostac
 		return Website{}, hostaccounts.Account{}, huma.Error503ServiceUnavailable(backupsNoAnswer, errors.New("account service: "+err.Error()))
 	}
 	if !status.Configured && !mayNameOthers(ctx) {
-		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoneYet)
+		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(noneYet)
 	}
 	if !status.Configured {
 		return Website{}, hostaccounts.Account{}, huma.Error409Conflict(backupsNoStorage)

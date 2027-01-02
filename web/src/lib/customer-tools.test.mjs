@@ -72,7 +72,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
     ["protected-folders", `${base}/protection#protected-folders`], ["blocked-addresses", `${base}/protection#blocked-addresses`], ["malware-scan", `${base}/protection#malware-scan`],
     ["mailboxes", `${base}/email#email-mailboxes`], ["forwarders", `${base}/email#email-forwarders`], ["mail-records", `${base}/email#email-records`],
     ["databases", `${base}/databases`], ["database-users", `${base}/databases#database-users`], ["phpmyadmin", `${base}/databases#database-list`],
-    ["php-settings", `${base}/settings#php-settings`],
+    ["wordpress-updates", `${base}#wordpress-updates`], ["php-settings", `${base}/settings#php-settings`],
     ["usage-history", `${base}#disk-traffic`], ["resource-use", `${base}#cpu-memory`], ["logs", `${base}/logs#access-log`], ["error-log", `${base}/logs#error-log`],
     ["cron", `${base}/cron`],
     ["account", "/account"],
@@ -83,7 +83,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
 test("an admin has the host's own tools too, and not its own login among the website's", () => {
   const mine = toolIds(list(wordpress(1), admin));
   const customers = toolIds(list(wordpress(1)));
-  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["wordpress-updates", "test-copy", "php-version", "terminal", "plan", "limits", "note", "suspend"]);
+  assert.deepEqual(mine.filter((t) => !customers.includes(t)), ["test-copy", "php-version", "terminal", "plan", "limits", "note", "suspend"]);
   assert.deepEqual(customers.filter((t) => !mine.includes(t)), ["account"]);
   // An app in a container is for a PHP website, updates of WordPress for WordPress.
   const php2 = toolIds(list(php(2), admin));
@@ -98,15 +98,15 @@ test("an admin has the host's own tools too, and not its own login among the web
 
 test("the tools stand under their headings, and a heading with none is left out", () => {
   const groups = (site, change) => tools.websiteToolGroups(input(site, change)).map((g) => [g.id, g.tiles.length]);
-  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 7], ["email", 3], ["databases", 3], ["software", 2], ["statistics", 4], ["account", 1]]);
+  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 7], ["email", 3], ["databases", 3], ["software", 3], ["statistics", 4], ["account", 1]]);
   assert.deepEqual(groups(wordpress(1), admin).map(([g]) => g), ["files", "domains", "email", "databases", "software", "statistics", "host"]);
   // Every tool shown is under exactly one heading.
   const tiles = list(wordpress(1), admin);
   assert.equal(tools.websiteToolGroups(input(wordpress(1), admin)).flatMap((g) => g.tiles).length, tiles.length);
 });
 
-test("the same tools for a PHP website and one that does not run; a partly deleted one has no hosting account", () => {
-  const all = toolIds(list(wordpress(1)));
+test("the same tools but WordPress's updates for a PHP website and one that does not run; a partly deleted one has no hosting account", () => {
+  const all = toolIds(list(wordpress(1))).filter((tool) => tool !== "wordpress-updates");
   assert.deepEqual(toolIds(list(php(2))), all);
   for (const state of ["suspended", "recovery_required", "moving"]) assert.deepEqual(toolIds(list(wordpress(3, { state }))), all, state);
   assert.deepEqual(toolIds(list(wordpress(5, { state: "partly_deleted" }))), ["account"]);
@@ -136,7 +136,7 @@ test("no tool leads where a customer's session is refused", () => {
 // The server's own table of the tool each route belongs to.
 const routeTool = (() => {
   const go = (name) => readFileSync(new URL(`../../../internal/${name}`, import.meta.url), "utf8");
-  const named = new Map([...go("plans/plans.go").matchAll(/^\t(Tool[A-Za-z]+)\s*= "([a-z]+)"/gm)].map((m) => [m[1], m[2]]));
+  const named = new Map([...go("plans/plans.go").matchAll(/^\t(Tool[A-Za-z]+)\s*= "([a-z_]+)"/gm)].map((m) => [m[1], m[2]]));
   return new Map([...go("api/plan_tools.go").matchAll(/^\t"([A-Z]+ [^"]+)":\s*(?:""|plans\.(Tool[A-Za-z]+)),$/gm)].map((m) => [m[1], m[2] ? named.get(m[2]) : ""]));
 })();
 
@@ -146,7 +146,7 @@ test("a tool the website's plan leaves out is gone from its customer's Overview,
   assert.ok(routeTool.size > 50);
   // WordPress's own sign-in page stays for a plan without the panel's sign-in to
   // it, and its button is beside the website's name, not among the tools.
-  const gone = { wordpress: [], files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects", "protected-folders", "blocked-addresses", "malware-scan"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
+  const gone = { wordpress: [], wordpress_updates: ["wordpress-updates"], files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects", "protected-folders", "blocked-addresses", "malware-scan"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
   assert.deepEqual(Object.keys(gone).sort(), [...new Set(routeTool.values())].filter(Boolean).sort(), "every tool of the server's table");
   for (const [off, tiles] of Object.entries(gone)) assert.deepEqual(all.filter((tool) => !plan(off).includes(tool)), tiles, off);
   // Everything off: what is left reads only what every plan has. The

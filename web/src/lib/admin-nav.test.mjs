@@ -170,6 +170,11 @@ test("several websites: File manager asks which, the other tools open the first 
   assert.equal(byId.databases.label, "bakery.example.com › Databases");
   assert.match(byId.databases.search, /bakery\.example\.com/);
   assert.equal(byId.account.label, "Password and security");
+  // What only a WordPress website that runs has opens the first one that is.
+  const updates = (...sites) => palette.toolCommands(sites, customerAccess).find((c) => c.id === "tool-wordpress-updates");
+  const php = site("a", "bakery.example.com", { kind: "php", admin_url: "" }), suspended = site("b", "cafe.example.com", { state: "suspended" }), shop = site("c", "shop.example.com");
+  assert.deepEqual([updates(php, suspended, shop).label, updates(php, suspended, shop).to, updates(php, suspended, shop).toHash], ["shop.example.com › WordPress updates", `/websites/sites/${id("c")}`, "wordpress-updates"]);
+  assert.equal(updates(php, suspended), undefined);
 });
 
 test("a tool is left out where it has no place or the login may not open it", () => {

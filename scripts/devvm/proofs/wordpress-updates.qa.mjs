@@ -7,8 +7,10 @@
 // download fails, and a check of a suspended website, show the words the page
 // has for them. In between, the website gets an old WordPress and an old
 // theme and loses its administrator, and one update brings it all up to date.
-// It deletes the website however it ends. The whole run stops itself after 50
-// minutes.
+// Then the website's customer signs in, checks and updates it from its own
+// Overview, reloads the page while the update runs, and meets its limits. It
+// deletes the website and the login however it ends. The whole run stops
+// itself after 90 minutes.
 //   node wordpress-updates.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 import { execFileSync } from "node:child_process";
 import { createHmac, randomBytes } from "node:crypto";
@@ -23,7 +25,8 @@ const wordpressPassword = randomBytes(15).toString("base64url");
 const title = "Sifruno updates proof";
 const plugin = "classic-editor", oldVersion = "1.6.5";
 const oldWordPress = "7.1.5", theme = "twentytwentyfour", oldTheme = "1.1";
-const deadline = Date.now() + 50 * 60 * 1000;
+const customer = `qawpc${Date.now().toString(36).slice(-5)}`;
+const deadline = Date.now() + 90 * 60 * 1000;
 // What is left of the run, at most `ms`: no wait outlasts the run.
 const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
 const checks = [], errors = [];
@@ -52,11 +55,14 @@ let page = await context.newPage();
 // gone, the step that needs it fails, and the end of the run cleans up.
 const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
-const watchdog = setTimeout(() => stop("50 minutes are over"), within(Infinity));
+const watchdog = setTimeout(() => stop("90 minutes are over"), within(Infinity));
 process.stdout.on("error", () => {});
-page.setDefaultTimeout(60_000);
-page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+const watch = (tab) => {
+  tab.setDefaultTimeout(60_000);
+  tab.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+  tab.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+};
+watch(page);
 const by = (id) => page.getByTestId(id);
 
 const call = (method, url, body) => page.evaluate(async ({ method, url, body }) => {
@@ -68,7 +74,7 @@ const call = (method, url, body) => page.evaluate(async ({ method, url, body }) 
   const response = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await response.text();
   let json; try { json = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: response.status, text, json };
+  return { status: response.status, text, json, retryAfter: response.headers.get("Retry-After") };
 }, { method, url, body });
 
 // Waits for a part of a page. The emulated VM can take longer than a page
@@ -133,13 +139,15 @@ const listed = async () => {
 };
 
 // Presses Update all and its confirmation, and waits for what the page says.
-async function updateAll(shot) {
+// during: what the reader does while the update runs.
+async function updateAll(shot, during = async () => {}) {
   await by("wordpress-update-open").click();
   const dialog = oneLine(await by("wordpress-update-dialog").innerText());
   check("the dialog says the website is backed up first", dialog.includes("backs the website up first"), dialog);
   await by("wordpress-update-confirm").click();
   await by("wordpress-updates-progress").filter({ hasText: "Backing up the website" }).waitFor({ timeout: within(60_000) });
   await page.screenshot({ path: join(outDir, `1440-${shot}-running.png`), fullPage: true });
+  await during();
   await by("wordpress-update-result").or(by("wordpress-update-problem")).first().waitFor({ timeout: within(15 * 60_000) });
   if (await by("wordpress-update-problem").count()) console.log(`  the page says: ${oneLine(await by("wordpress-update-problem").innerText())}`);
   need("the page shows the update's result", await by("wordpress-update-result").count() === 1);
@@ -293,6 +301,78 @@ try {
   await answers("the website answers with the new WordPress");
   await shoot("all-updated");
 
+  console.log("## The website's customer checks and updates it");
+  guest("old-plugin", user);
+  const admin = page;
+  const login = await call("POST", "/api/v1/session/customers", { username: customer, websites: [id] });
+  need("the admin makes a login for the website's customer", login.status === 200, `HTTP ${login.status} ${login.status === 200 ? "" : login.text.slice(0, 300)}`);
+  // From here the steps work on the customer's own browser.
+  page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  watch(page);
+  await page.goto(`${origin}/setup#${login.json.setup_link.split("#")[1]}`);
+  const customerSecret = (await by("customer-setup-secret").textContent()).replace(/\s+/g, "");
+  await page.locator("#customer-password").fill(`qa client ${randomBytes(12).toString("hex")}`);
+  await page.locator("#customer-code").fill(totp(customerSecret, Math.floor(Date.now() / 30000)));
+  await by("customer-setup-submit").click();
+  await by("customer-setup-welcome").waitFor({ timeout: within(180_000) });
+  await page.goto(`${origin}/websites/sites/${id}`);
+  await shows("wordpress-updates");
+  check("the customer finds WordPress updates on its website's Overview", (await call("GET", "/api/v1/session")).json.username === customer && await by("wordpress-updates-check").isEnabled());
+  guest("watch-start");
+  await checkForUpdates();
+  const customerChecked = guest("watch-stop").split("\n").filter(Boolean);
+  const theirs = await listed();
+  check(`its check lists ${plugin} ${oldVersion}, and its WP-CLI ran as the website's user`, theirs.some((line) => line.startsWith(`${plugin} ${oldVersion} `)) && asUser(customerChecked, /plugin list --update=available/), `${theirs.join(", ")} / ${customerChecked.join(" | ")}`);
+  await shoot("customer-found");
+  const updates = `/api/v1/websites/sites/${id}/wordpress-updates`;
+  const parts = async (plugins) => ({ expected_revision: (await call("GET", `/api/v1/websites/sites/${id}`)).json.revision, core: false, plugins, themes: [] });
+  const unlisted = await call("POST", updates, await parts(["hello-dolly-not-listed"]));
+  check("it cannot name a plugin that its check did not list", unlisted.status === 422 && unlisted.text.includes("did not list everything"), `HTTP ${unlisted.status} ${unlisted.text.slice(0, 300)}`);
+  const byCustomer = await updateAll("customer", async () => {
+    await page.reload();
+    await shows("wordpress-updates");
+    await by("wordpress-updates-progress").filter({ hasText: "Backing up the website" }).waitFor({ timeout: within(60_000) });
+    check("after a reload the page goes on following the update", true);
+    await page.screenshot({ path: join(outDir, "1440-customer-reloaded.png"), fullPage: true });
+  });
+  check("the customer reads that it finished and the home page answers as before", byCustomer.status === "succeeded" && byCustomer.words.includes("the home page answers as it did before"), byCustomer.words);
+  const theirDisk = values(guest("state", user));
+  check(`${plugin} on the server is ${newVersion}, every file its user's, and nothing is left behind`, theirDisk.plugin_version === newVersion && theirDisk.foreign === "0" && theirDisk.maintenance === "no" && theirDisk.leftovers === "" && theirDisk.wpcli_running === "0" && theirDisk.units === "", JSON.stringify(theirDisk));
+  await answers("the website answers after the customer's update");
+  await page.reload();
+  await shows("wordpress-update-result");
+  check("the result is still there after another reload", await by("wordpress-update-result").getAttribute("data-status") === "succeeded");
+  await shoot("customer-updated");
+
+  console.log("## How often a customer may");
+  const backupsOf = async () => (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json;
+  // One more update of the same plugin, to its end.
+  const again = async () => {
+    const answer = await call("POST", updates, await parts([plugin]));
+    if (answer.status !== 202) return { answer };
+    const begun = Date.now();
+    await sleep(3000);
+    let now = await backupsOf();
+    while (now?.running?.kind === "update" && Date.now() - begun < within(15 * 60_000)) { await sleep(5000); now = await backupsOf(); }
+    return { answer, last: now?.last_update };
+  };
+  let last = (await backupsOf()).last_update;
+  for (const which of ["second", "third"]) {
+    const done = await again();
+    check(`a ${which} update of the day starts and makes its backup`, done.answer.status === 202 && done.last?.snapshot && done.last.snapshot !== last.snapshot, `HTTP ${done.answer.status} ${JSON.stringify(done.last ?? done.answer.text)}`);
+    last = done.last ?? last;
+  }
+  const fourth = await again();
+  check("the fourth is refused, and says why and when it may be tried again",
+    fourth.answer.status === 429 && fourth.answer.text.includes("3 times in 24 hours") && fourth.answer.text.includes("Nothing was started") && Number(fourth.answer.retryAfter) > 3600, `HTTP ${fourth.answer.status} ${fourth.answer.text.slice(0, 400)}`);
+  check("nothing was started for it", (await backupsOf()).last_update.snapshot === last.snapshot && !(await backupsOf()).running);
+  await page.context().close();
+  page = admin;
+  const byAdmin = await again();
+  check("the admin may still update the website", byAdmin.answer.status === 202 && byAdmin.last?.snapshot && byAdmin.last.snapshot !== last.snapshot, `HTTP ${byAdmin.answer.status} ${JSON.stringify(byAdmin.last ?? byAdmin.answer.text)}`);
+  await page.reload();
+  await shows("wordpress-updates");
+
   console.log("## A website suspended after its page was opened");
   const revision = async () => (await call("GET", `/api/v1/websites/sites/${id}`)).json.revision;
   const suspended = await call("POST", `/api/v1/websites/sites/${id}/state`, { state: "suspended", expected_revision: await revision() });
@@ -330,6 +410,7 @@ try {
     await sleep(10_000);
   }
   const listedStill = (await call("GET", "/api/v1/websites/sites")).json?.sites?.some((s) => s.domain === domain);
+  await call("POST", `/api/v1/session/customers/${customer}/delete`, {});
   check(`${domain} is deleted`, listedStill === false, gone ? `HTTP ${gone.status} ${gone.text.slice(0, 200)}` : "the list could not be read");
 } catch (error) {
   check(`${domain} is deleted`, false, `${error.message}; the guest script tries again`);

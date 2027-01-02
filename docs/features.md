@@ -268,8 +268,9 @@ Neither billing module has run inside a real WHMCS or FOSSBilling yet; each was 
 | **Where you are signed in.** See your sessions, and sign one out. | Account | Everyone | On |
 | **Several admins**, up to 16, each with a login of its own. | Security, Admins | Admin | Add one |
 | **An admin who lost the sign-in** gets a new setup link from another admin, or from the server's command line: `panelctl admin reset`. | Security, Admins | Admin | On |
+| **A customer who forgot the password** gets a link by email and chooses a new one, with a code from its authenticator app. † [Guide](installation.md#when-a-customer-forgot-the-password) | The sign-in page, **Forgot your password?** | Customers with an email address | Settings, **Alerts**; needs outgoing email and a panel address |
 
-There is no "forgot password": a customer asks its host for a new setup link.
+Who lost the phone with the authenticator app asks its host for a new setup link.
 
 ## Look and language
 
@@ -297,7 +298,8 @@ So that nobody looks for it:
 
 - Back up mailboxes or DNS zones to the storage server.
 - Use S3 as backup storage. It is a server of yours, reached over SSH.
-- Let a customer change the PHP version or reset a lost password by itself.
+- Let a customer change the PHP version by itself.
+- Let anyone sign in, or replace a lost authenticator app, from an email alone.
 - Take a password for SFTP.
 - Run on another system than AlmaLinux 9 on x86_64.
 

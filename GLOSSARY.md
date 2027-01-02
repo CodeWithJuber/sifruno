@@ -228,6 +228,10 @@ _Avoid_: operator key, setup token
 A link an **Admin** makes for a **Customer login** or for another Admin, a **Reseller** for its customers, and a **Customer** for a **Person**, where the one who opens it chooses a password and an **Authenticator app**. It works once, for 24 hours. A new one ends the old password, code and **Sessions**.
 _Avoid_: invite link, reset link, setup token
 
+**Link for a new password**:
+A link the panel emails to a **Customer login** whose password was forgotten. It works once, for an hour, and changes the password only together with a code from the login's **Authenticator app**. Off until an Admin turns it on.
+_Avoid_: reset link, magic link, recovery link
+
 **Authenticator app**:
 The phone app that shows the six-digit code a person types when signing in.
 _Avoid_: TOTP, 2FA device, OTP

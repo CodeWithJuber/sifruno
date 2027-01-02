@@ -234,6 +234,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-delete-customer": "Deleted a customer login",
   "operator-customer-setup-begin": "Started setting up a customer login",
   "operator-customer-setup-finish": "Finished setting up a customer login",
+  "operator-password-reset-request": "Asked for a link to choose a new password",
+  "operator-password-reset-open": "Opened a link to choose a new password",
+  "operator-password-reset-finish": "Chose a new password from an emailed link",
   "operator-sign-in-link-finish": "Signed a customer in from a sign-in link",
   "operator-view-as": "Started viewing the panel as a customer",
   "operator-view-as-end": "Stopped viewing the panel as a customer",
@@ -310,6 +313,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-cron-emails": "Changed the emails to customers about failed cron jobs",
   "save-cron-emails:on": "Turned on emails to customers about failed cron jobs",
   "save-cron-emails:off": "Turned off emails to customers about failed cron jobs",
+  "save-password-links": "Changed the links for a forgotten password",
+  "save-password-links:on": "Turned on links for a forgotten password",
+  "save-password-links:off": "Turned off links for a forgotten password",
   // AI help
   "save-ai-help": "Changed the AI help settings",
   "save-ai-help:on": "Turned AI help on",
@@ -425,6 +431,7 @@ export function how(e: Pick<ActivityEntry, "operation" | "method" | "route" | "a
     case "operator-login": return e.access_key ? "Signed in with the server's access key" : "Signed in with a password and a code";
     case "operator-passkey-login-finish": return "Signed in with a passkey";
     case "operator-customer-setup-finish": return "Signed in by setting up the login from its link";
+    case "operator-password-reset-finish": return "Signed in by choosing a new password from an emailed link";
     case "operator-sign-in-link-finish": return "Signed in from a sign-in link";
     default: return what(e);
   }

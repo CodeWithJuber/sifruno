@@ -2,7 +2,7 @@ import { lazy } from "react";
 import type { ReactNode } from "react";
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { StatusRoute } from "@/StatusRoute";
-import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, CustomersView, CustomerView, BackupStorageView, CertificatesView, DnsView, MailQueueView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, RequestsView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
+import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, NewPasswordView, CustomersView, CustomerView, BackupStorageView, CertificatesView, DnsView, MailQueueView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, RequestsView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
 
 // Every page has its own URL, so back, reload and shared links work. The Go
 // server already answers unknown extension-less paths with index.html.
@@ -135,6 +135,7 @@ const routeTree = rootRoute.addChildren([
   route("/account", AccountView),
   route("/setup", CustomerSetupView),
   route("/sign-in", CustomerSignInView),
+  route("/new-password", NewPasswordView),
   route("/server", ServicesView),
   route("/server/storage", StorageView),
   route("/server/network", NetworkView),

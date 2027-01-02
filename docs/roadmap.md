@@ -37,6 +37,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | How each cron job's last run went, on its page and on the website's Overview. The customer's Home and the list of websites do not name it | Done: [run](proofs/release-0.9.10-vm/site-tools.txt), at the Panel helper; the two pages with stand-in answers |
 | Run now: a saved cron job started once from its page | Done: [run](proofs/after-0.9.10-vm/site-tools-run-now.txt), and [its page](proofs/release-0.9.11-vm/trash-and-run-now.txt) |
 | An email to the customer when a cron job of its website fails, off until an admin turns it on | Done: [run](proofs/release-0.9.10-vm/outgoing-email.txt) |
+| A customer who forgot the password gets a link by email and chooses a new one with a code from its authenticator app. Off until an admin turns it on | Built, not yet run on the dev VM (`proof.sh outgoing-email`) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |

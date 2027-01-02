@@ -218,3 +218,28 @@ test("turning the cron emails on goes to their own address, and a lost answer is
   await withFetch(async () => { throw new TypeError("network"); }, () => assert.rejects(om.saveCronEmails(false, 5, csrf), (e) => /could not confirm whether/.test(e.message) && /Reload the page/.test(e.next)));
   await withFetch(async (url, init) => { assert.equal(url, "/api/v1/alerts/customers/cron"); assert.equal(init.method, "GET"); return json(cron()); }, async () => assert.equal((await om.getCronEmails()).enabled, false));
 });
+
+const links = (over = {}) => ({ enabled: false, account_set: true, address_set: true, sent: [], revision: 0, ...over });
+const reset = (over = {}) => ({ at: "2027-01-02T00:00:00Z", username: "alice", address: "a@example.test", changed: false, delivered: true, unknown: false, again: false, reason: "Sent.", technical: "", ...over });
+
+test("the emails about forgotten passwords are read strictly and named by username", () => {
+  const whole = links({ enabled: true, sent: [reset({ changed: true }), reset({ delivered: false, again: true, reason: "Not sent." }), reset({ delivered: false, reason: "Not sent." })], revision: 2 });
+  assert.deepEqual(om.parsePasswordEmails({ ...whole, $schema: "x" }), whole);
+  for (const bad of [null, links({ enabled: 1 }), links({ address_set: undefined }), links({ token: "x" }), links({ sent: null }), links({ sent: [reset({ username: "" })] }), links({ sent: [reset({ url: "x" })] }), links({ sent: [reset({ changed: 1 })] })]) {
+    assert.equal(om.parsePasswordEmails(bad), undefined, JSON.stringify(bad)?.slice(0, 120));
+  }
+  const { failed, sent } = om.passwordEmailEntries(whole.sent, () => "today");
+  assert.deepEqual(sent, ["alice, told that the password was changed: to a@example.test, today."]);
+  assert.deepEqual(failed.map((e) => e.headline), Array(2).fill("alice, a link for a new password: to a@example.test, today: not sent."));
+  assert.match(failed[0].next, /tries again by itself for a few minutes/);
+  assert.match(failed[1].next, /does not send it again\. Check the customer's email address/);
+});
+
+test("turning the links on goes to their own address", async () => {
+  await withFetch(async (url, init) => {
+    assert.equal(url, "/api/v1/alerts/customers/password"); assert.equal(init.method, "POST"); assert.equal(init.headers["X-CSRF-Token"], csrf);
+    assert.deepEqual(JSON.parse(init.body), { enabled: true, expected_revision: 0 });
+    return json(links({ enabled: true, revision: 1 }));
+  }, async () => assert.equal((await om.savePasswordEmails(true, 0, csrf)).enabled, true));
+  await withFetch(async () => json({ detail: "x" }, 409), () => assert.rejects(om.savePasswordEmails(false, 5, csrf), (e) => e.stale && e.message === "The links for a new password were not changed"));
+});

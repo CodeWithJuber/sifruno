@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { AddToApp } from "@/components/qr-code";
 import { ShowSecret } from "@/components/show-secret";
-import { AuthError, beginPasskeyLogin, beginSetup, finishPasskeyLogin, finishSetup, onThisServer, passkeyLoginStatus, signInAdmin, signInWithKey } from "@/lib/auth-api";
+import { AuthError, beginPasskeyLogin, beginSetup, finishPasskeyLogin, finishSetup, onThisServer, passkeyLoginStatus, passwordResetStatus, requestPasswordReset, signInAdmin, signInWithKey } from "@/lib/auth-api";
 import type { AuthSession, PasskeyStatus, SetupSecret } from "@/lib/auth-api";
 import { credentialJSON, passkeyBrowserProblem, passkeySupport, requestOptions, signalUnknown } from "@/lib/passkey";
 import type { PasskeySupport } from "@/lib/passkey";
@@ -311,9 +311,56 @@ function PasskeyNote({ status, support }: { status?: PasskeyStatus; support?: Pa
   </div>;
 }
 
+// Asks for the link by email. The answer is the same for every username, so
+// the words say who gets one and never whether this login did.
+function ForgotPassword({ typed, onBack }: { typed: string; onBack: () => void }) {
+  const [username, setUsername] = useState(typed);
+  const [sent, setSent] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const { busy, error, run } = useSubmit();
+  const checks = useChecks({ username: "forgot-username" }, () => username.trim() ? "" : t("Enter your username."));
+  useEffect(() => { if (sent) title.current?.focus(); }, [sent]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !checks.passes()) return;
+    void run(async () => { await requestPasswordReset(username.trim()); setSent(true); });
+  };
+  const back = <Button type="button" variant="link" className="mt-3 px-0" onClick={onBack} data-testid="forgot-back">{t("Back to sign in")}</Button>;
+  if (sent) return <section className={panel} aria-labelledby="forgot-title" data-testid="forgot-sent">
+    <h2 id="forgot-title" ref={title} tabIndex={-1} className="mb-4 outline-none">{t("Look in your email")}</h2>
+    <div className="flex flex-col gap-3 text-sm">
+      <div>{t("If your host keeps an email address for this login, a link to choose a new password is on its way to it. The link works once, for an hour.")}</div>
+      <div className="text-muted-foreground">{t("Nothing after a few minutes? Look in the spam folder, then ask your host for a new setup link.")}</div>
+    </div>
+    {back}
+  </section>;
+  return <section className={panel} aria-labelledby="forgot-title" data-testid="forgot-password">
+    <Heading id="forgot-title" title={t("Forgot your password?")}>{t("The panel emails you a link to choose a new one. You also need a code from your authenticator app.")}</Heading>
+    <form onSubmit={submit} noValidate>
+      <FieldGroup>
+        <Field data-invalid={checks.errors.username ? true : undefined}><FieldLabel htmlFor="forgot-username">{t("Username")}</FieldLabel>
+          <Input {...checks.bind("username")} name="username" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" enterKeyHint="send" value={username} onChange={(e) => { setUsername(e.target.value); checks.edited("username"); }}
+            autoFocus data-testid="forgot-username" />
+          <FieldProblem id="forgot-username" message={checks.errors.username} /></Field>
+        <Problem error={error} what={t("No link was asked for")} next={t("Try again in a minute, or ask your host for a new setup link.")} />
+        <Button type="submit" disabled={busy} data-testid="forgot-submit"><Busy busy={busy} label={t("Sending…")}>{t("Email me a link")}</Busy></Button>
+      </FieldGroup>
+    </form>
+    {back}
+  </section>;
+}
+
 function SignIn({ onSession }: { onSession: Props["onSession"] }) {
   useLanguage();
   const [useKey, setUseKey] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  // Shown only where an admin turned it on; without an answer it is left out.
+  const [links, setLinks] = useState(false);
+  useEffect(() => {
+    let live = true;
+    passwordResetStatus().then((status) => { if (live) setLinks(status.available); }, () => undefined);
+    return () => { live = false; };
+  }, []);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -341,6 +388,7 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
     <KeyForm submit={t("Sign in")} onSession={(s) => onSession(s, false)} intro={<Heading id="sign-in-title" title={t("Sign in with the access key")} />} />
     <Button variant="link" className="mt-3 px-0" onClick={() => setUseKey(false)}>{t("Back to username and password")}</Button>
   </section>;
+  if (forgot) return <ForgotPassword typed={username.trim()} onBack={() => setForgot(false)} />;
   return <section className={panel} aria-labelledby="sign-in-title" data-testid="admin-sign-in">
     <Heading id="sign-in-title" title={t("Sign in")} />
     <form onSubmit={submit} noValidate>
@@ -373,6 +421,7 @@ function SignIn({ onSession }: { onSession: Props["onSession"] }) {
         <Button type="submit" disabled={busy || passkey.busy}><Busy busy={busy} label={t("Signing in…")}>{t("Sign in")}</Busy></Button>
       </FieldGroup>
     </form>
+    {links && <Button type="button" variant="link" className="mt-3 px-0" onClick={() => { setPassword(""); setCode(""); setForgot(true); }} data-testid="forgot-open">{t("Forgot your password?")}</Button>}
     {passkey.usable && <div className="mt-4 flex flex-col gap-3">
       <div className="flex items-center gap-3 text-xs text-muted-foreground" aria-hidden="true"><span className="h-px flex-1 bg-border" />{t("or")}<span className="h-px flex-1 bg-border" /></div>
       <Button type="button" variant="outline" disabled={busy || passkey.busy} onClick={passkey.signIn} data-testid="passkey-sign-in">

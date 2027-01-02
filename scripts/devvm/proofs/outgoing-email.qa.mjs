@@ -3,7 +3,8 @@
 // there. A wrong password is refused and said so, for the test and for an
 // alert; the right one sends both, and then a customer's setup link, which
 // must arrive as the page shows it and open. That customer asks for more disk
-// space and is emailed when the admin answers. A failed cron job and a disk that
+// space and is emailed when the admin answers, and then chooses a new
+// password from an emailed link. A failed cron job and a disk that
 // fills are emailed to the customer. The page at 1440, 1280 and 390 px, dark
 // and right-to-left. The admin's password and authenticator key exist only in
 // this process; the mail password is read from a file and never printed.
@@ -65,6 +66,11 @@ page.on("response", (r) => {
 let adminSecret = "";
 let usedStep = 0;
 let setupSecret = "";
+// The customer whose login the emailed setup link sets up.
+const firstPassword = `qa customer ${randomBytes(12).toString("hex")}`;
+const nextPassword = `qa customer ${randomBytes(12).toString("hex")}`;
+let customerName = "";
+let customerStep = 0;
 async function setUp() {
   await page.goto(`${origin}/settings`);
   await page.getByTestId("setup-key").waitFor();
@@ -259,7 +265,9 @@ async function answeredRequest(token) {
     const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, body: JSON.stringify(body) } : {});
     return { status: r.status, body: await r.json().catch(() => ({})) };
   }, { path, body });
-  const ready = await ask("/api/v1/session/customer-setup/finish", { token, password: `qa customer ${randomBytes(12).toString("hex")}`, totp_code: totp(setupSecret, stepNow()) });
+  customerStep = stepNow();
+  const ready = await ask("/api/v1/session/customer-setup/finish", { token, password: firstPassword, totp_code: totp(setupSecret, customerStep) });
+  customerName = ready.body.username;
   const site = (await ask("/api/v1/websites/sites")).body.sites?.[0]?.account_id;
   const own = `/api/v1/websites/sites/${site}`;
   const sent = await ask(`${own}/request-send`, { kind: "disk", text: "customer words for the panel only" });
@@ -280,6 +288,82 @@ async function answeredRequest(token) {
   check("the customer reads the answer in the panel, and nothing of the email", read.body.items?.[0]?.note === "admin words for the panel only" && !JSON.stringify(read.body).includes("told"), JSON.stringify(read.body));
   await customer.close();
 }
+// The customer's next code: each one is taken once.
+async function customerCode() {
+  while (stepNow() <= customerStep) await sleep(1000);
+  customerStep = stepNow();
+  return totp(setupSecret, customerStep);
+}
+// The customer forgot the password. Nothing is offered until the admin turns
+// it on; then the emailed link, with a code from the customer's own app,
+// takes a new password and signs in. The link alone changes nothing.
+async function forgottenPassword() {
+  const customer = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const own = await customer.newPage();
+  own.on("pageerror", (e) => errors.push(e.message));
+  const settled = async () => { await own.goto("about:blank"); await own.goto(origin); await own.getByTestId("admin-sign-in").waitFor(); await sleep(1500); };
+  const picture = async (name) => {
+    await sleep(400);
+    check(`${name}: nothing runs off the screen`, await own.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1);
+    await own.screenshot({ path: join(outDir, `${name}.png`), fullPage: true });
+  };
+  await settled();
+  check("before an admin turns it on, the sign-in page offers no link for a new password", await own.getByTestId("forgot-open").count() === 0);
+  await alertsPage();
+  const state = page.getByTestId("password-emails-state");
+  check("links for a forgotten password are off at first", await state.innerText() === "Off", await state.innerText());
+  await page.getByTestId("change-password-emails").click();
+  await shot("1440-password-emails", 1440);
+  await page.getByTestId("password-emails-on").click();
+  await page.getByTestId("password-emails-off").waitFor();
+  const asked = async (name) => {
+    await settled();
+    await own.getByTestId("forgot-open").click();
+    await own.getByTestId("forgot-username").fill(name);
+    await own.getByTestId("forgot-submit").click();
+    await own.getByTestId("forgot-sent").waitFor();
+    return own.getByTestId("forgot-sent").innerText();
+  };
+  const [nobody, customerWords] = [await asked("nobody-here"), await asked(customerName)];
+  check("a username nobody has and the customer's get the same words", nobody === customerWords && nobody.length > 0, `${nobody} | ${customerWords}`);
+  await picture("390-forgot-sent");
+  const link = execFileSync("bash", ["-c", `${readLink} password`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const secret = new URL(link).hash.slice(1);
+  check("the link arrives, at the panel's own address", new URL(link).hostname === "panel.proof.test" && /^[A-Za-z0-9_-]{43}$/.test(secret));
+  const open = async () => { await own.goto("about:blank"); await own.goto(`${origin}/new-password#${secret}`); await own.getByTestId("new-password").waitFor(); };
+  await open();
+  await own.getByTestId("new-password-field").waitFor();
+  check("it opens a page for this login, and its secret leaves the address bar", (await own.getByTestId("new-password").innerText()).includes(customerName) && !own.url().includes("#"), own.url().split("#")[0]);
+  await picture("390-new-password");
+  await own.getByTestId("new-password-field").fill(nextPassword);
+  await own.getByTestId("new-password-code").fill("000000");
+  await own.getByTestId("new-password-submit").click();
+  const wrongCode = own.locator("#new-password-code-error");
+  await wrongCode.waitFor();
+  check("without the right code from the app nothing is saved", await own.getByTestId("new-password-field").isVisible(), await wrongCode.innerText());
+  await own.getByTestId("new-password-code").fill(await customerCode());
+  await own.getByTestId("new-password-submit").click();
+  await own.getByTestId("new-password").waitFor({ state: "detached" });
+  const session = await customer.request.get(`${origin}/api/v1/session`);
+  check("with it the customer is signed in", (await session.json()).username === customerName, `${session.status()}`);
+  await customer.clearCookies();
+  await open();
+  await own.getByTestId("new-password-problem").waitFor();
+  check("the link does not work a second time", /This link does not work/.test(await own.getByTestId("new-password-problem").innerText()));
+  const signIn = async (phrase) => {
+    const code = await customerCode();
+    return own.evaluate(async (body) => (await fetch("/api/v1/session/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).status, { username: customerName, password: phrase, totp_code: code });
+  };
+  const [before, after] = [await signIn(firstPassword), await signIn(nextPassword)];
+  check("the old password is refused, and the new one signs in with the same app", before === 401 && after === 200, `${before} ${after}`);
+  await customer.close();
+  await alertsPage();
+  await state.waitFor();
+  const lines = await page.getByTestId("password-emails-sent").locator("li").allTextContents();
+  check("the admin sees both emails: the link, and that the password was changed", lines.length === 2 && lines[0].startsWith(`${customerName}, told that the password was changed: to ${recipient}, `) && lines[1].startsWith(`${customerName}, a link for a new password: to ${recipient}, `), lines.join(" | "));
+  check("and never the link's secret", !(await page.content()).includes(secret) && !(await Promise.all(answers)).join().includes(secret));
+  await shot("390-password-emails", 390);
+}
 // The website is almost full at the standard limit of 80%. With a limit of 95%
 // it is no alert any more, and its customer hears nothing of the change.
 async function alertLimits(domain, state) {
@@ -290,6 +374,9 @@ async function alertLimits(domain, state) {
     await page.getByTestId("alert-limit-website_disk").fill(String(percent));
     await page.getByTestId("alert-limits-save").click();
   };
+  // The customer's email goes out while the round of checks is still running;
+  // what it found is on the page once all of them are done.
+  for (let i = 0; i < 24 && await near.count() === 0; i++) { await sleep(5000); await alertsPage(); }
   check("at 80% the almost full website is an alert", await near.count() === 1, `${await near.count()}`);
   await save(40);
   check("a limit below 50 is refused beside its field", /from 50 to 99/.test(await page.getByTestId("alert-limit-website_disk-error").innerText()));
@@ -472,6 +559,7 @@ try {
   await shot("1280-dark-rtl", 1280, { dark: true, rtl: true });
   await shot("390-rtl", 390, { rtl: true });
   await answeredRequest(await emailedLink());
+  await forgottenPassword();
   await cronEmails();
   await diskEmails();
   const all = (await Promise.all(answers)).join("\n") + (await page.content());

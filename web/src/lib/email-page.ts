@@ -18,8 +18,8 @@
 //   --panel-host, the panel's port) only while firewalld runs and
 //   --no-firewall was not given;
 // - the panel's own email is its alerts, through an account the admin gives
-//   it: only internal/outmail uses net/smtp, and internal/alerts is its
-//   only user besides the test message;
+//   it: only internal/outmail uses net/smtp, and the packages that write
+//   through it are listed in email-page.test.mjs;
 // - pointing a website here: an A record per domain
 //   (components/dns-help.tsx), and at Cutover www too
 //   (internal/wizard/migrate.go). Websites are served over IPv4 only (the

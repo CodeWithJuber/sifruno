@@ -15,7 +15,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 1. **A website can sit on several customer logins, or on none.** The panel shows whose it is and the Admin changes it, but no single Customer owns it, so nothing says who pays when two logins have it.
 2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
 3. **A Reseller's customer cannot ask its host from inside the panel.** It reads who the host is and how to reach them; the other Customers have **Ask your host**.
-4. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
+4. **Who loses the phone cannot get back in alone.** A Customer with an email address chooses a new password from an emailed link where the Admin turned that on, but it needs the authenticator app; without it, the host makes a new setup link.
 5. **SFTP takes keys only**, no password.
 
 ## Fixed since

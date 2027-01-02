@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LanguageSetting } from "@/components/language-setting";
 import type { FormEvent, ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CircleAlert, CircleCheck, LoaderCircle, UserRound } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -16,7 +16,7 @@ import { SettingRow, SettingRows } from "@/components/setting-row";
 import { ProblemAlert } from "@/components/problem-alert";
 import type { Problem } from "@/components/problem-alert";
 import { ShowSecret } from "@/components/show-secret";
-import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishSignInLink, listPasskeys, removePasskey } from "@/lib/auth-api";
+import { AuthError, currentSession, beginAuthenticatorChange, beginCustomerSetup, beginPasskey, changeOwnPassword, finishAuthenticatorChange, finishCustomerSetup, finishPasskey, finishPasswordReset, finishSignInLink, listPasskeys, openPasswordReset, removePasskey } from "@/lib/auth-api";
 import type { AuthSession, CustomerSetupSecret, Passkey, PasskeyList, SetupSecret } from "@/lib/auth-api";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { creationOptions, credentialJSON, passkeyBrowserProblem, passkeySupport, signalAccepted, signalUnknown } from "@/lib/passkey";
@@ -25,14 +25,16 @@ import { linkSecret } from "@/lib/customers-api";
 import { listWebsites } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
 import { ownSessionsMode } from "@/lib/own-sessions";
-import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, lostLine, lostTitle, loginOffWords, missingLinkNext, nextTimeTitle, passkeyLine, setupRefusal, signInAddress, signInLinkRefusal, signInLinkStep, signedInAs, toAccount, toWebsites, welcomeHeading, welcomeWho, keepWelcome, keptWelcome, forgetWelcome } from "@/lib/setup-welcome";
+import { alreadySetUp, bookmarkLine, copyOutcome, eachTimeNeeds, eachTimeTitle, lostLine, lostTitle, loginOffWords, missingLinkNext, newPasswordRefusal, nextTimeTitle, passkeyLine, setupRefusal, signInAddress, signInLinkRefusal, signInLinkStep, signedInAs, toAccount, toWebsites, welcomeHeading, welcomeWho, keepWelcome, keptWelcome, forgetWelcome } from "@/lib/setup-welcome";
 import { useShell } from "@/shell/context";
 import { useHostName, useRead } from "@/websites/state";
 import { OwnSessions, SessionsLine } from "@/account/own-sessions";
 import { PeopleSection } from "@/account/people";
 import { BrandSettings } from "@/shell/Brand";
 import { customerOf, peopleRoute } from "@/lib/customer-people";
+import { useLanguage } from "@/hooks/use-language";
 import { useRetry } from "@/hooks/use-retry";
+import { t } from "@/lib/i18n";
 
 // A customer's setup, which its link opens and which ends on a welcome, and
 // Account, the signed-in person's own sign-in for admins and customers
@@ -155,11 +157,25 @@ function SetupWelcome({ username }: { username: string }) {
 let welcomeInMemory: string | undefined;
 const tabStorage = (): Storage | undefined => { try { return window.sessionStorage; } catch { return undefined; } };
 
+// The secret in the address's # is taken out of it as soon as it is read, but
+// the shell mounts these pages again when it learns who is signed in, or that
+// a session ended. So it stays in memory for this tab until the link is used.
+const openLinks = new Map<string, string>();
+function useLinkSecret(): [string | undefined, () => void] {
+  const [page] = useState(() => window.location.pathname);
+  const [secret] = useState(() => {
+    const read = linkSecret(window.location.hash);
+    if (read) openLinks.set(page, read);
+    return read ?? openLinks.get(page);
+  });
+  return [secret, useCallback(() => { openLinks.delete(page); }, [page])];
+}
+
 export function CustomerSetup() {
   const shell = useShell();
   const navigate = useNavigate();
   const hostName = useHostName();
-  const [token] = useState(() => linkSecret(window.location.hash));
+  const [token, linkDone] = useLinkSecret();
   // Signing the new login in moves this page into the signed-in shell,
   // which mounts it again without the link; a reload or Back comes here
   // again. A new link starts a new setup, without the last one's welcome.
@@ -229,7 +245,7 @@ export function CustomerSetup() {
     setBusy(true); setFieldError(undefined); setStopped(undefined); setExpired("");
     try {
       const session = await finishCustomerSetup(token, password, code);
-      setPassword(""); setCode("");
+      linkDone(); setPassword(""); setCode("");
       // An admin whose sign-in was reset goes to the panel: the welcome is
       // written for a customer's login.
       if (session.role === "admin") {
@@ -285,6 +301,100 @@ export function CustomerSetup() {
   </section>;
 }
 
+// Whether the link has nothing more to give: the page then offers sign-in.
+const linkEnded = (error: unknown) => error instanceof AuthError && (error.code === "reset_link_invalid" || error.code === "password_reset_off" || error.code === "password_changed");
+
+// The new password is saved: the page that the shell mounts as it signs the
+// login in goes to the websites, and does not ask for the link again.
+let passwordChosen = false;
+
+// Where the emailed link for a forgotten password lands. Opening it changes
+// nothing: the password is saved with a code from the login's own
+// authenticator app, and that signs this browser in.
+export function NewPassword() {
+  useLanguage();
+  const shell = useShell();
+  const navigate = useNavigate();
+  const hostName = useHostName();
+  const [token, linkDone] = useLinkSecret();
+  const [username, setUsername] = useState("");
+  const [stopped, setStopped] = useState<{ error: unknown }>();
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [fieldError, setFieldError] = useState<{ field: "password" | "code"; text: string }>();
+  const [busy, setBusy] = useState(false);
+  const { attempt, retry, settle } = useRetry();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The secret has been read: take it out of the address bar and history.
+  useEffect(() => {
+    if (window.location.hash) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }, []);
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    openPasswordReset(token).then(
+      (link) => { if (live) { setUsername(link.username); setStopped(undefined); heading.current?.focus(); settle(); } },
+      (error: unknown) => { if (live) { setStopped({ error }); settle(); } },
+    );
+    return () => { live = false; };
+  }, [token, attempt, settle]);
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy || !token) return;
+    const weak = tooShort(password);
+    if (weak) { setFieldError({ field: "password", text: weak }); document.getElementById("new-password")?.focus(); return; }
+    if (!/^[0-9]{6}$/.test(code)) { setFieldError({ field: "code", text: codeError }); document.getElementById("new-password-code")?.focus(); return; }
+    setBusy(true); setFieldError(undefined); setStopped(undefined);
+    try {
+      const session = await finishPasswordReset(token, password, code);
+      linkDone(); passwordChosen = true; setPassword(""); setCode("");
+      shell.setSession(session);
+      void navigate({ to: "/", replace: true });
+    } catch (error) {
+      if (error instanceof AuthError && error.code === "invalid_password") { setFieldError({ field: "password", text: error.message }); document.getElementById("new-password")?.focus(); }
+      else if (error instanceof AuthError && error.code === "invalid_code") { setCode(""); setFieldError({ field: "code", text: error.message }); document.getElementById("new-password-code")?.focus(); }
+      else {
+        // The link has ended: the form has nothing left to send.
+        if (linkEnded(error)) { linkDone(); setUsername(""); }
+        setStopped({ error });
+      }
+    } finally { setBusy(false); }
+  };
+
+  if (!token && passwordChosen && shell.viewer.session) return <Navigate to="/" replace />;
+  const ended = !token || linkEnded(stopped?.error);
+  const problem = !token ? newPasswordRefusal(0, "", "The address has no code after the # sign. It may have been cut short when it was copied.", hostName)
+    : stopped && (stopped.error instanceof AuthError ? newPasswordRefusal(stopped.error.status, stopped.error.code, stopped.error.message, hostName)
+      : newPasswordRefusal(0, "", "Something unexpected went wrong in the panel.", hostName));
+  return <section className={card} aria-labelledby="new-password-heading" data-testid="new-password">
+    <h2 id="new-password-heading" ref={heading} tabIndex={-1} className="outline-none">{t("Choose a new password")}</h2>
+    {username && shell.viewer.session && <Alert variant="warning" data-testid="new-password-replaces-session">
+      <UserRound aria-hidden="true" />
+      <AlertTitle>{t("Someone is signed in to this browser")}</AlertTitle>
+      <AlertDescription>{t("Saving signs this browser in as {username} instead.", { username })}</AlertDescription>
+    </Alert>}
+    {problem && <ProblemAlert problem={problem} {...(!username && !ended ? { onRetry: retry } : {})} testId="new-password-problem">
+      {ended && <Link to="/" className={buttonVariants({ variant: "outline", size: "sm" })} data-testid="new-password-go">{t("Go to sign-in")}</Link>}
+    </ProblemAlert>}
+    {!username && !problem && <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">{t("Checking the link…")}</span><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>}
+    {username && <form method="post" noValidate onSubmit={(event) => void submit(event)} aria-labelledby="new-password-heading">
+      <FieldGroup className="gap-5">
+        <div className="text-sm text-muted-foreground">{t("For the login {username}. Every other device signed in with it is signed out.", { username })}</div>
+        {/* Password managers save the password with this username. */}
+        <input type="text" name="username" autoComplete="username" value={username} readOnly hidden />
+        <PasswordField id="new-password" label={t("New password")} autoComplete="new-password" hint={t("At least 12 characters.")} value={password} onChange={setPassword}
+          error={fieldError?.field === "password" ? fieldError.text : undefined} testId="new-password-field" />
+        <CodeField id="new-password-code" label={t("6-digit code")} hint={t("From your authenticator app, as when you sign in.")} value={code} onChange={setCode} error={fieldError?.field === "code" ? fieldError.text : undefined} testId="new-password-code" />
+        <Button type="submit" className="w-fit" disabled={busy} data-testid="new-password-submit">
+          {busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" />}{busy ? t("Saving…") : t("Save and sign in")}
+        </Button>
+      </FieldGroup>
+    </form>}
+  </section>;
+}
+
 // The link works once, so a second run of the effect (React's development
 // double mount) must share the first request, not spend a new one.
 const signingIn = new Map<string, ReturnType<typeof finishSignInLink>>();
@@ -297,7 +407,7 @@ export function CustomerSignIn() {
   const shell = useShell();
   const navigate = useNavigate();
   const hostName = useHostName();
-  const [token] = useState(() => linkSecret(window.location.hash));
+  const [token, linkDone] = useLinkSecret();
   const [stopped, setStopped] = useState<Problem>();
   const [current, setCurrent] = useState<AuthSession>();
   const [go, setGo] = useState(false);
@@ -332,6 +442,7 @@ export function CustomerSignIn() {
       // the shell switches to the signed-in view.
       const sites = await listWebsites().catch(() => []);
       const only = sites.length === 1 ? sites[0] : undefined;
+      linkDone();
       void navigate(only ? { to: "/websites/sites/$accountId", params: { accountId: only.account_id } } : { to: "/websites" });
       shell.setSession(session);
     }, (error: unknown) => {
@@ -356,7 +467,7 @@ export function CustomerSignIn() {
           </Alert>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setGo(true)} data-testid="sign-in-link-continue">Continue</Button>
-            <Button variant="outline" onClick={() => void navigate({ to: "/" })} data-testid="sign-in-link-stay"><span>Stay signed in as <bdi translate="no">{signedInAs(current)}</bdi></span></Button>
+            <Button variant="outline" onClick={() => { linkDone(); void navigate({ to: "/" }); }} data-testid="sign-in-link-stay"><span>Stay signed in as <bdi translate="no">{signedInAs(current)}</bdi></span></Button>
           </div>
         </>
         : <div className="flex flex-col gap-3" aria-busy="true"><span className="sr-only">Signing you in…</span><Skeleton className="h-10 w-full" /></div>}

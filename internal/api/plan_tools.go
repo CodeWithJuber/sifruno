@@ -122,6 +122,7 @@ var planTools = map[string]string{
 
 	"GET /api/v1/websites/sites/{account_id}/cron":        plans.ToolCron,
 	"POST /api/v1/websites/sites/{account_id}/cron":       plans.ToolCron,
+	"POST /api/v1/websites/sites/{account_id}/cron/run":   plans.ToolCron,
 	"GET /api/v1/websites/sites/{account_id}/logs/{kind}": plans.ToolLogs,
 
 	// An export holds the website's files and databases, as a restore does.

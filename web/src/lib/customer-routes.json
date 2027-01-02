@@ -276,6 +276,7 @@
   "POST /api/v1/websites/sites/{account_id}/container/stop": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/copy": "resellerOwn",
   "POST /api/v1/websites/sites/{account_id}/cron": "ownWebsite",
+  "POST /api/v1/websites/sites/{account_id}/cron/run": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/customer-login": "adminOnly",
   "POST /api/v1/websites/sites/{account_id}/databases": "ownWebsite",
   "POST /api/v1/websites/sites/{account_id}/databases/phpmyadmin": "ownWebsite",

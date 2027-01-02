@@ -36,6 +36,8 @@
 
 - When the websites cannot be read on **Customers**, an admin no longer reads
   "Your websites could not be loaded", which is meant for a customer.
+- **Put this copy live** no longer shows its button before both websites are read.
+  Pressed that early, it did nothing and said nothing.
 
 ## [0.9.9] - 2027-01-02
 

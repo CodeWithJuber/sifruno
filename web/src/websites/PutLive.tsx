@@ -294,7 +294,8 @@ function PutLiveForm({ site, copy, state, field, busy, setBusy, onClose }: { sit
     if (started) onClose();
   };
   const when = copied ? dateLabel(copied.created_at) : "";
-  const lost = copied && lostWith(what, live.domain, when);
+  // The form comes once both are read: a press before that would do nothing.
+  const lost = copied && target && lostWith(what, live.domain, when);
   const failed = change.failed("start");
 
   return <form className="contents" method="post" noValidate onSubmit={(event) => void submit(event)} data-testid="put-live-form">

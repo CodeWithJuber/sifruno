@@ -103,11 +103,20 @@ test("the email about an answer: when it can go, and while the page looks again"
   assert.match(cr.noEmailWhy({ mail_set: true }, forAdmin(open, { email: "" })), /no email address, or its sign-in is off/);
   // The form already says that nobody reads the answer.
   assert.equal(cr.noEmailWhy({ mail_set: false }, forAdmin(open, { customer_reads: false, email: "" })), "");
-  const at = Date.parse(done.answered_at), list = (more) => ({ open: 0, mail_set: true, items: [forAdmin(done, { told_why: undefined, ...more })] });
-  assert.equal(cr.awaitsEmail(list(), at + 1000), true);
-  assert.equal(cr.awaitsEmail(list(), at + cr.tellSoon), false, "not without end");
-  assert.equal(cr.awaitsEmail(list({ told: "sent" }), at + 1000), false);
-  assert.equal(cr.awaitsEmail(list({ told_why: "No connection." }), at + 1000), false, "the next try is minutes away");
+  const list = (more) => ({ open: 0, mail_set: true, items: [forAdmin(done, { told_why: undefined, ...more })] });
+  // The time is the page's own, whatever the server's clock says.
+  const seen = new Map();
+  assert.equal(cr.awaitsEmail(list(), seen, 5000), true);
+  assert.equal(cr.awaitsEmail(list(), seen, 5000 + cr.tellSoon - 1), true);
+  assert.equal(cr.awaitsEmail(list(), seen, 5000 + cr.tellSoon), false, "not without end");
+  assert.equal(cr.awaitsEmail(list({ told: "sent" }), new Map(), 5000), false);
+  assert.equal(cr.awaitsEmail(list({ told_why: "No connection." }), new Map(), 5000), false, "the next try is minutes away");
+  // Said to a screen reader once, when it changes.
+  assert.equal(cr.emailNews(undefined, list({ told: "sent" })), "");
+  assert.equal(cr.emailNews(list(), list()), "");
+  assert.equal(cr.emailNews(list(), list({ told: "sent" })), cr.toldWords.sent);
+  assert.equal(cr.emailNews(list(), list({ told_why: "No connection." })), `${cr.toldWords.waiting} No connection.`);
+  assert.equal(cr.emailNews(list({ told: "sent" }), list({ told: "sent" })), "");
 });
 
 test("where the admin changes what is asked for is there", () => {

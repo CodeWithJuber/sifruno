@@ -64,10 +64,22 @@ export function noEmailWhy(list: Pick<CustomerRequests, "mail_set">, request: Pi
   if (!list.mail_set) return "No email is sent: no account for outgoing email is saved on Settings, under Alerts.";
   return request.email ? "" : "No email is sent: the login has no email address, or its sign-in is off.";
 }
-// An email goes out a moment after the answer, so the page looks again while
-// one waits that was asked for just now.
+// An email goes out a moment after the answer, so the page looks again for two
+// minutes after it first saw one wait without a reason. seen is the page's own,
+// by request: the server's clock can be another than the browser's.
 export const tellSoon = 2 * 60 * 1000;
-export const awaitsEmail = (list: CustomerRequests, now: number): boolean => list.items.some((r) => r.told === "waiting" && !r.told_why && now - Date.parse(r.answered_at ?? "") < tellSoon);
+export function awaitsEmail(list: CustomerRequests, seen: Map<string, number>, now: number): boolean {
+  const waiting = list.items.filter((r) => r.told === "waiting" && !r.told_why);
+  for (const r of waiting) if (!seen.has(r.id)) seen.set(r.id, now);
+  return waiting.some((r) => now - seen.get(r.id)! < tellSoon);
+}
+// What to say when the page learns how an email went that it saw wait.
+export function emailNews(before: CustomerRequests | undefined, list: CustomerRequests): string {
+  return list.items.flatMap((r) => {
+    const was = before?.items.find((b) => b.id === r.id);
+    return was?.told !== "waiting" || was.told_why || !r.told || (r.told === "waiting" && !r.told_why) ? [] : [[toldWords[r.told], r.told_why].filter(Boolean).join(" ")];
+  }).join(" ");
+}
 
 // What is wrong with a customer's text, "" when it can be sent. Only
 // something else needs words.

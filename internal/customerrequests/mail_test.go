@@ -2,6 +2,8 @@ package customerrequests
 
 import (
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -323,3 +325,48 @@ func TestTellingStopsWithTheAccountAndThePanel(t *testing.T) {
 type messageFunc func(outmail.Message) outmail.Result
 
 func (f messageFunc) Send(_ context.Context, m outmail.Message) outmail.Result { return f(m) }
+
+// An outcome that cannot be written, such as on a full disk, is written later:
+// the email neither goes twice nor stays on its way without end. An answer from
+// long ago, as in an old copy of the panel's files, is not emailed any more.
+func TestAnEmailsOutcomeIsNotLost(t *testing.T) {
+	s, at, sent := openStore(t), now, 0
+	r := mustSend(t, s, ask(alice, siteA, KindDisk, ""), at)
+	if _, err := s.Answer(r.ID, StateDone, "", "admin", true, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	// The same answer without the email is another answer.
+	if _, err := s.Answer(r.ID, StateDone, "", "admin", false, 1, at); !errors.Is(err, ErrStale) {
+		t.Fatalf("the same answer without the email: %v", err)
+	}
+	var whole []byte
+	n := &Notifier{Store: s, Reader: func(string, Customer) (Reader, bool) { return Reader{Address: "alice@example.com"}, true }, Panel: func() string { return "" }, Log: func(string) {}, Now: func() time.Time { return at },
+		Mailer: messageFunc(func(outmail.Message) outmail.Result {
+			sent++
+			// A damaged file is neither read nor written.
+			whole, _ = os.ReadFile(s.Path())
+			if err := os.WriteFile(s.Path(), []byte("{"), 0o600); err != nil {
+				t.Error(err)
+			}
+			return outmail.Result{Delivered: true, Kind: outmail.Sent}
+		})}
+	n.tellCustomers(context.Background())
+	n.tellCustomers(context.Background())
+	if err := os.WriteFile(s.Path(), whole, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n.tellCustomers(context.Background())
+	if all, err := s.All(at); err != nil || sent != 1 || all[0].Told != ToldSent {
+		t.Fatalf("%d emails, %+v, %v", sent, all, err)
+	}
+
+	old := mustSend(t, s, ask(alice, siteA, KindEmail, ""), at)
+	if _, err := s.Answer(old.ID, StateDone, "", "admin", true, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	at = at.Add(3 * Day)
+	n.tellCustomers(context.Background())
+	if all, err := s.All(at); err != nil || sent != 1 || all[0].Told != ToldFailed || all[0].ToldWhy != whyOld {
+		t.Fatalf("%d emails, %+v, %v", sent, all, err)
+	}
+}

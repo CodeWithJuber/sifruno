@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { Textarea } from "@/components/ui/textarea";
-import { answeredRequests, answerProblem, answerRequest, awaitsEmail, CustomerRequestError, getCustomerRequests, kindWords, noEmailWhy, noteLimit, openRequests, requestsRoute, stateWords, toldWords, whatFailed, whereToChange, withAnswer } from "@/lib/customer-requests";
+import { answeredRequests, answerProblem, answerRequest, awaitsEmail, CustomerRequestError, emailNews, getCustomerRequests, kindWords, noEmailWhy, noteLimit, openRequests, requestsRoute, stateWords, toldWords, whatFailed, whereToChange, withAnswer } from "@/lib/customer-requests";
 import type { CustomerRequest, CustomerRequests, RequestAnswer } from "@/lib/customer-requests";
 import { formatNumber } from "@/lib/format";
 import { noteCount } from "@/lib/website-note";
@@ -37,8 +37,9 @@ export function RequestsPage() {
   const waiting = data?.open;
   // The menu counts what this page counts.
   useEffect(() => { if (waiting !== undefined) setOpenRequests(waiting); }, [waiting, setOpenRequests]);
+  const seen = useRef(new Map<string, number>());
   useEffect(() => {
-    if (!data || !awaitsEmail(data, Date.now())) return;
+    if (!data || !awaitsEmail(data, seen.current, performance.now())) return;
     const timer = setTimeout(() => void retry(), 3000);
     return () => clearTimeout(timer);
   }, [data, retry]);
@@ -68,6 +69,12 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
   const keep = (id: string, note: string) => setNotes((all) => ({ ...all, [id]: note }));
   const [more, setMore] = useState(page);
   const heading = useRef<HTMLHeadingElement>(null);
+  const before = useRef<CustomerRequests>(undefined);
+  useEffect(() => {
+    const news = emailNews(before.current, list);
+    before.current = list;
+    if (news) announcer.say("email", news);
+  }, [list, announcer]);
   const waiting = openRequests(list), answered = answeredRequests(list);
   const failure = change.failed("done") ?? change.failed("declined");
   // Somebody else answered it, or the customer withdrew it.
@@ -78,7 +85,7 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
     const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, email, viewer.session?.csrf_token ?? "").catch((error: unknown) => {
       if (error instanceof CustomerRequestError) setStale(error.stale);
       throw error;
-    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}${now.told ? " An email tells it that there is an answer." : ""}`; });
+    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}${now.told ? " The panel now emails it that there is an answer." : ""}`; });
     if (ok) { setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }
   };
   const again = async () => { await reread(); clear(); setAnswering(""); heading.current?.focus({ preventScroll: true }); };

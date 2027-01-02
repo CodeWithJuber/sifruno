@@ -37,6 +37,10 @@
   website's list of backups did not open. The Panel helper now takes such a lock
   away the first time it uses the storage after its start. A lock that a running
   program holds stays.
+- **The weekly clean-up and restore test run again after they were cut off.** They
+  were noted as done when they began, so a restart in the middle left them out
+  until the week after. The next night now runs them, three times in one week at
+  most.
 - **A deleted website no longer holds up the backups of the others.** When
   putting a test copy live had stopped halfway and the website was then deleted,
   every start of the Panel helper in the next eight hours kept all backups,

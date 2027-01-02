@@ -122,14 +122,26 @@ func (b *fakeBroker) RestoreAccount(_ context.Context, id string, in hostaccount
 	b.mu.Unlock()
 	return hostaccounts.RestoreResult{}, nil
 }
-func (b *fakeBroker) DrillAccount(_ context.Context, id string, _ hostaccounts.DrillInput, _ string) (hostaccounts.DrillResult, error) {
+func (b *fakeBroker) DrillAccount(ctx context.Context, id string, _ hostaccounts.DrillInput, _ string) (hostaccounts.DrillResult, error) {
 	b.record("drill " + id[:1])
+	if b.during != nil {
+		b.during("drill")
+	}
+	if ctx.Err() != nil {
+		return hostaccounts.DrillResult{}, ctx.Err()
+	}
 	d := b.drill
 	d.AccountID = id
 	return d, nil
 }
-func (b *fakeBroker) PruneBackups(context.Context, hostaccounts.PruneInput, string) (hostaccounts.PruneResult, error) {
+func (b *fakeBroker) PruneBackups(ctx context.Context, _ hostaccounts.PruneInput, _ string) (hostaccounts.PruneResult, error) {
 	b.record("prune")
+	if b.during != nil {
+		b.during("prune")
+	}
+	if ctx.Err() != nil {
+		return hostaccounts.PruneResult{}, ctx.Err()
+	}
 	return hostaccounts.PruneResult{Removed: 3}, nil
 }
 func (b *fakeBroker) BackupServer(ctx context.Context, _ hostaccounts.ServerCopyInput, actor string) (hostaccounts.ServerCopy, error) {
@@ -283,6 +295,120 @@ func TestANightResumesAfterARestart(t *testing.T) {
 	again.RunDue(context.Background(), now.Add(time.Hour))
 	if len(b.calls) != 0 || again.st.LastNightly != "2026-11-23" {
 		t.Fatalf("the night ran again %q", b.calls)
+	}
+}
+
+// weekly answers only the week's own work of the calls so far.
+func (b *fakeBroker) weekly() []string {
+	return slices.DeleteFunc(slices.Clone(b.calls), func(c string) bool { return strings.HasPrefix(c, "backup ") })
+}
+
+// The week's clean-up and restore drill count as done once they have ended. One
+// that the panel's stop cut off runs again the next night, and nobody reads of a
+// failure that was none.
+func TestWeeklyWorkThatWasCutOffRunsAgain(t *testing.T) {
+	for _, c := range []struct {
+		during        string
+		first, second []string
+	}{
+		{"prune", []string{"prune"}, []string{"prune", "drill a"}},
+		// The next site has its turn then.
+		{"drill", []string{"prune", "drill a"}, []string{"drill b"}},
+	} {
+		// The panel is stopped in order, or the server goes off: then the state
+		// is what was on the disk at that moment.
+		for _, crash := range []bool{false, true} {
+			b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true), site("b", "beta", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+			m, now := testManager(t, b)
+			*now = now.Add(time.Hour)
+			ctx, stop := context.WithCancel(context.Background())
+			path := m.path
+			b.during = func(what string) {
+				if what != c.during {
+					return
+				}
+				if crash {
+					disk, err := os.ReadFile(m.path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					path = filepath.Join(t.TempDir(), "state.json")
+					if err := os.WriteFile(path, disk, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				stop()
+			}
+			m.RunDue(ctx, *now)
+			if !slices.Equal(b.weekly(), c.first) {
+				t.Fatalf("%s, crash %v: %q", c.during, crash, b.weekly())
+			}
+			again, err := Open(path, b, fakeRegistry{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			again.loc, again.now = time.UTC, m.now
+			if s := again.Server(); c.during == "prune" && s.LastPrune != nil || s.LastDrill != nil {
+				t.Errorf("%s, crash %v: a failure is recorded: %+v %+v", c.during, crash, s.LastPrune, s.LastDrill)
+			}
+			b.calls, b.during = nil, nil
+			*now = now.Add(24 * time.Hour)
+			again.RunDue(context.Background(), *now)
+			if !slices.Equal(b.weekly(), c.second) || !again.Server().LastPrune.Passed || !again.Server().LastDrill.Passed {
+				t.Errorf("%s, crash %v, the next night: %q", c.during, crash, b.weekly())
+			}
+			b.calls = nil
+			*now = now.Add(24 * time.Hour)
+			if again.RunDue(context.Background(), *now); len(b.weekly()) != 0 {
+				t.Errorf("%s, crash %v, twice in one week: %q", c.during, crash, b.weekly())
+			}
+		}
+	}
+}
+
+// Work that stops the server each time is not begun every night: three times a
+// week, and again the week after.
+func TestWeeklyWorkThatNeverEndsIsBegunThreeTimesAWeek(t *testing.T) {
+	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true)}}
+	m, now := testManager(t, b) // a Monday
+	*now = now.Add(time.Hour)
+	starts := 0
+	for night := range 8 {
+		ctx, stop := context.WithCancel(context.Background())
+		b.during = func(what string) {
+			if what == "prune" {
+				starts++
+				stop()
+			}
+		}
+		m.RunDue(ctx, *now)
+		stop()
+		if want := []int{1, 2, 3, 3, 3, 3, 3, 4}[night]; starts != want {
+			t.Fatalf("night %d: begun %d times, want %d", night+1, starts, want)
+		}
+		*now = now.Add(24 * time.Hour)
+	}
+}
+
+// A website a person is working on leaves the week's drill to the next night.
+func TestWeeklyDrillOfABusySiteWaits(t *testing.T) {
+	b := &fakeBroker{configured: true, accounts: []hostaccounts.Account{site("a", "alpha", true)}, drill: hostaccounts.DrillResult{Passed: true}}
+	m, now := testManager(t, b)
+	*now = now.Add(time.Hour)
+	b.during = func(what string) {
+		if what == "prune" {
+			if _, err := m.begin(strings.Repeat("a", 32), "restore", "admin"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	m.RunDue(context.Background(), *now)
+	m.end(strings.Repeat("a", 32), nil)
+	b.calls, b.during = nil, nil
+	*now = now.Add(24 * time.Hour)
+	m.RunDue(context.Background(), *now)
+	if !slices.Equal(b.weekly(), []string{"drill a"}) {
+		t.Fatalf("the next night: %q", b.weekly())
 	}
 }
 

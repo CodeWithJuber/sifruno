@@ -363,6 +363,62 @@ linux("a failed panel unit ends the health wait immediately", t => {
   assert.ok(!existsSync(root + "/off-sifruno-broker.service"));
 });
 
+// The helper's process is another one each time somebody asks, until the given
+// number of answers. The release named steady stays up.
+const restarting = (root, write, until, steady = "") => {
+  const file = `${root}/systemctl`;
+  write("/systemctl", read(file).replace("  show) echo inactive ;;", `  show)
+    if [[ "$*" != *MainPID*broker* ]]; then echo inactive; exit; fi
+    if [[ $(< "${root}${options}") == "${steady}" ]]; then echo 7; exit; fi
+    echo x >> "${root}/asked"; n=$(wc -l < "${root}/asked")
+    (( n > ${until} )) && n=${until}
+    echo "$n" ;;`), 0o755);
+};
+
+linux("a helper that answers and then ends is not a release that works", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  restarting(root, write, 100000);
+  const output = rollback(names(), false);
+  assert.match(output, /Rollback failed/);
+  assert.doesNotMatch(output, /Both services are active/);
+});
+
+linux("a helper that ends once and then stays up is one", t => {
+  const { root, install, keep, rollback, names, write } = fixture(t);
+  install("v1.0.0");
+  keep();
+  restarting(root, write, 3);
+  assert.match(rollback(names()), /Both services are active/);
+  assert.equal(read(root + "/calls").match(/^sleep 2$/gm).length, 1);
+});
+
+for (const [what, until, works] of [["keeps ending", 100000, false], ["ends once", 3, true]]) {
+  linux(`an update whose new helper ${what} after its first answer ${works ? "is kept" : "goes back"}`, t => {
+    const { root, install, update, write } = fixture(t);
+    install("v1.0.0");
+    restarting(root, write, until, "v1.0.0");
+    const { status, text } = update(`sleep() { "${root}/sleep" "$@"; }
+journalctl() { echo "the helper's last words"; }
+both_stay_up
+echo "it works"
+update_works`);
+    if (works) {
+      assert.equal(status, 0, text);
+      assert.match(text, /it works/);
+      assert.equal(read(root + options), "v2.0.0");
+    } else {
+      assert.notEqual(status, 0, text);
+      assert.match(text, /The account broker does not stay up/);
+      assert.match(text, /the helper's last words/);
+      assert.match(text, /Going back to/);
+      assert.match(text, /this server is back on/);
+      assert.equal(read(root + options), "v1.0.0");
+    }
+  });
+}
+
 linux("a slow panel can recover during the health wait", t => {
   const { root, install, keep, rollback, names, tool } = fixture(t);
   install("v1.0.0");

@@ -2161,14 +2161,15 @@ RESET
     build "$stage/hostbroker" ./cmd/hostbroker
     build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
     build "$stage/dbdrive" ./scripts/devvm/dbdrive
+    build "$stage/sifruno" ./cmd/sifruno
     # Stop a broker an earlier proof left running before its binary is
     # replaced. Its state stays on disk.
-    "$HERE/vm.sh" ssh 'systemctl stop sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
-    for file in hostbroker brokerdrive dbdrive; do
+    "$HERE/vm.sh" ssh 'systemctl stop sifruno-backups-panel sifruno-broker-proof 2>/dev/null; install -d -m 0755 /opt/sifruno-proof'
+    for file in hostbroker brokerdrive dbdrive sifruno; do
       "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
     done
     "$HERE/vm.sh" put "$HERE/proofs/backups.guest.sh" /opt/sifruno-proof/backups.guest.sh
-    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/dbdrive /opt/sifruno-proof/backups.guest.sh; restorecon -R /opt/sifruno-proof'
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/dbdrive /opt/sifruno-proof/sifruno /opt/sifruno-proof/backups.guest.sh; restorecon -R /opt/sifruno-proof'
     mkdir -p "$OUT"
     transcript="$OUT/backups-$(date -u +%Y%m%dT%H%M%SZ).txt"
     status=0

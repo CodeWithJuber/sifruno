@@ -698,7 +698,8 @@ func TestMailCopyOneNameTwice(t *testing.T) {
 	}
 }
 
-// Stop does not wait for a mail server that does not answer. What arrives
+// Stop does not wait for a mail server that does not answer: the copy ends
+// while StopMailCopy still waits for it, on a busy machine too. What arrives
 // after that is found by the next copy, and taught the spam filter nothing.
 func TestMailCopyStopEndsIt(t *testing.T) {
 	p := copyFixture(t)
@@ -713,7 +714,7 @@ func TestMailCopyStopEndsIt(t *testing.T) {
 		return len(batch), ""
 	}
 	got := p.copied(t)
-	if took := time.Since(asked); got.Problem != CopyAsked || got.Copied == 7 || took > mailCopyGrace+2*time.Second {
+	if took := time.Since(asked); got.Problem != CopyAsked || got.Copied == 7 || took < mailCopyGrace || took > mailCopyStopTimeout {
 		t.Error(brief(&got), took)
 	}
 	close(silent)

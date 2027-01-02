@@ -150,6 +150,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "delete-site-database-user": "Deleted a database user",
   "set-site-database-user-password": "Changed a database user's password",
   "open-site-phpmyadmin": "Opened phpMyAdmin",
+  "start-site-database-download": "Started a download of a database",
   "open-website-wordpress": "Opened WordPress admin, signed in",
   "open-website-wordpress:choice": "Asked who can open WordPress admin",
   "create-website-sign-in-link": "Made a sign-in link for a website's customer",

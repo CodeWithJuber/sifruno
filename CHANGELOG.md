@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Download a database.** The menu beside each database on a website's Databases
+  page has "Download database", which saves it as one compressed SQL file with its
+  views, triggers, procedures and events. The file goes straight to the browser,
+  and no copy stays on the server. Activity notes each download.
 - **A customer who forgot the password can choose a new one.** The sign-in page
   has "Forgot your password?", which emails a link to the address you keep for
   that customer. The link works once, for an hour, and the new password is saved
@@ -14,6 +18,11 @@
 
 ### Fixed
 
+- **An update whose new version starts and then stops goes back by itself.** The
+  update took the first answer of the Panel helper and the panel for success.
+  A helper that ended a moment later left the server without one. Now both have
+  to stay up for 10 seconds, or the version from before comes back.
+  `sifruno-rollback` checks the same before it says that it worked.
 - **A restart of the panel no longer delays an alert.** An alert that was on its
   way by email or to the webhook when the panel stopped was noted as the mail
   server's or the receiver's fault, and the email waited at least 5 minutes. The
@@ -28,6 +37,10 @@
   website's list of backups did not open. The Panel helper now takes such a lock
   away the first time it uses the storage after its start. A lock that a running
   program holds stays.
+- **The weekly clean-up and restore test run again after they were cut off.** They
+  were noted as done when they began, so a restart in the middle left them out
+  until the week after. The next night now runs them, three times in one week at
+  most.
 - **A deleted website no longer holds up the backups of the others.** When
   putting a test copy live had stopped halfway and the website was then deleted,
   every start of the Panel helper in the next eight hours kept all backups,

@@ -218,6 +218,31 @@ type FilesService interface {
 	DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error)
 }
 
+// TrashItem and TrashList are what is in a website's trash
+// (sitefiles/trash.go).
+type (
+	TrashItem = sitefiles.TrashItem
+	TrashList = sitefiles.TrashAnswer
+)
+
+// TrashService is the file manager's trash. It is implemented by the client;
+// the broker serves it from the store. A Panel helper older than it answers
+// ErrNotFound, as for any route it does not know.
+type TrashService interface {
+	// TrashFile moves a file, a link (never its target) or a folder into the
+	// website's trash, where it counts against the disk quota until it is
+	// removed. A move that fails leaves it where it was.
+	TrashFile(ctx context.Context, id, path, actor string) (FileEntry, error)
+	ListTrash(ctx context.Context, id, actor string) (TrashList, error)
+	// RestoreTrash puts an item back where it was, making missing parent
+	// folders, never over a name that is there.
+	RestoreTrash(ctx context.Context, id, item, actor string) (TrashItem, error)
+	// PurgeTrash removes an item for good, and EmptyTrash everything in the
+	// trash. Each answers how much it did not remove.
+	PurgeTrash(ctx context.Context, id, item, actor string) (int, error)
+	EmptyTrash(ctx context.Context, id, actor string) (int, error)
+}
+
 // GitPreviewService is what previews of pull requests need of the website
 // whose repository they come from (sitefiles/git_preview.go). Both run as
 // that website's user and change none of its files. It is implemented by the
@@ -236,7 +261,8 @@ type GitPreviewService interface {
 func fileWrites(op string) bool {
 	switch op {
 	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress, sitefiles.OpCopy,
-		sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect, sitefiles.OpGitPulls, sitefiles.OpGitPack:
+		sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect, sitefiles.OpGitPulls, sitefiles.OpGitPack,
+		sitefiles.OpTrash, sitefiles.OpTrashRestore, sitefiles.OpTrashPurge, sitefiles.OpTrashEmpty:
 		return true
 	}
 	return false

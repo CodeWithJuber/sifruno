@@ -124,7 +124,8 @@ var errFileStream = errors.New("file helper stream stopped")
 // tell from a refusal that came first. A compress puts one new file in
 // place and no folder, so it asks for none. A deploy from Git makes folders
 // with their files at once: it asks when it put files in place, or stopped
-// while it did.
+// while it did. A put back from the trash moves a folder in with its files,
+// so it asks too, as an extract does.
 func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Request, body io.Reader, sink func(sitefiles.Answer) (io.Writer, error)) (sitefiles.Answer, error) {
 	if ctx == nil {
 		return sitefiles.Answer{}, ErrInvalid
@@ -140,7 +141,23 @@ func (s *store) runFile(ctx context.Context, id, actor string, req sitefiles.Req
 		return sitefiles.Answer{}, err
 	}
 	defer release()
+	// The trash's old items go while the file manager works on a website
+	// that may be changed: a suspended one stays as it is.
+	req.Sweep = s.sweeps(r, req.Op)
 	return s.askHelper(ctx, r, req, body, sink)
+}
+
+// sweeps reports whether a run of op also removes the old items of the
+// trash (sitefiles.Request.Sweep).
+func (s *store) sweeps(r record, op string) bool {
+	switch op {
+	case sitefiles.OpList, sitefiles.OpDelete, sitefiles.OpTrash, sitefiles.OpTrashList:
+	default:
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return r.Account.State == "active" && !s.installing[r.Account.ID]
 }
 
 // helperDeadlineKey carries a time every file helper run under the context
@@ -175,7 +192,7 @@ func (s *store) askHelper(ctx context.Context, r record, req sitefiles.Request, 
 	}
 	// Set before the helper starts; cleared by a refusal read whole. Every
 	// return below has waited for the helper, so the wake comes after it.
-	wake := (req.Op == sitefiles.OpExtract || req.Op == sitefiles.OpCopy || req.Op == sitefiles.OpGitDeploy) && r.Web.enabled() && s.htaccessWake != nil
+	wake := (req.Op == sitefiles.OpExtract || req.Op == sitefiles.OpCopy || req.Op == sitefiles.OpGitDeploy || req.Op == sitefiles.OpTrashRestore) && r.Web.enabled() && s.htaccessWake != nil
 	defer func() {
 		if wake {
 			s.htaccessWake()

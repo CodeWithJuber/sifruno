@@ -17,7 +17,10 @@ import (
 // broker's answers again: names, types, sizes, and for a read or download
 // that exactly the promised bytes arrive.
 
-var _ FilesService = (*client)(nil)
+var (
+	_ FilesService = (*client)(nil)
+	_ TrashService = (*client)(nil)
+)
 
 func (c *client) ListFiles(ctx context.Context, id, path, actor string) (FileList, error) {
 	var out FileList
@@ -51,6 +54,45 @@ func (c *client) RenameFile(ctx context.Context, id, from, to, actor string) (Fi
 
 func (c *client) DeleteFile(ctx context.Context, id, path, actor string) (FileEntry, error) {
 	return c.fileEntryCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpDelete, Path: path})
+}
+
+func (c *client) TrashFile(ctx context.Context, id, path, actor string) (FileEntry, error) {
+	return c.fileEntryCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpTrash, Path: path})
+}
+
+func (c *client) ListTrash(ctx context.Context, id, actor string) (TrashList, error) {
+	return c.trashCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpTrashList})
+}
+
+func (c *client) RestoreTrash(ctx context.Context, id, item, actor string) (TrashItem, error) {
+	a, err := c.trashCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpTrashRestore, Item: item})
+	if err != nil {
+		return TrashItem{}, err
+	}
+	return a.Items[0], nil
+}
+
+func (c *client) PurgeTrash(ctx context.Context, id, item, actor string) (int, error) {
+	a, err := c.trashCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpTrashPurge, Item: item})
+	return a.Left, err
+}
+
+func (c *client) EmptyTrash(ctx context.Context, id, actor string) (int, error) {
+	a, err := c.trashCall(ctx, id, actor, sitefiles.Request{Op: sitefiles.OpTrashEmpty})
+	return a.Left, err
+}
+
+func (c *client) trashCall(ctx context.Context, id, actor string, req sitefiles.Request) (TrashList, error) {
+	var raw json.RawMessage
+	if err := c.fileCall(ctx, id, actor, req, &raw, sitefiles.MaxAnswerLine); err != nil {
+		return TrashList{}, err
+	}
+	// The answer is checked as the helper's is, strictly.
+	a, err := sitefiles.ParseAnswer(req, append(append([]byte(`{"trash":`), bytes.TrimSpace(raw)...), '}'))
+	if err != nil {
+		return TrashList{}, ErrUnavailable
+	}
+	return *a.Trash, nil
 }
 
 func (c *client) SetFileMode(ctx context.Context, id, path, mode, actor string) (FileEntry, error) {
@@ -181,6 +223,8 @@ func fileInputFor(req sitefiles.Request) map[string]any {
 		switch k {
 		case "path":
 			in[k] = req.Path
+		case "item":
+			in[k] = req.Item
 		case "to":
 			in[k] = req.To
 		case "mode":

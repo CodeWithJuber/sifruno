@@ -463,10 +463,15 @@ func (s *Store) scan(name string, each func(Entry, bool)) error {
 }
 
 // Query asks for one page: entries older than Before (all when 0), only
-// failed ones when Failed, at most Limit (PageMax when 0 or more).
+// failed ones when Failed, only those Match says yes to when it is set, at
+// most Limit (PageMax when 0 or more). However few entries a Match finds, one
+// List reads the two files once: at most 2*PerFile lines, so that is the most
+// it is asked. It is asked while the files are held, so it must be quick and
+// must not call the store.
 type Query struct {
 	Before uint64
 	Failed bool
+	Match  func(Entry) bool
 	Limit  int
 }
 
@@ -488,7 +493,7 @@ func (s *Store) List(q Query) (Page, error) {
 	defer s.files.RUnlock()
 	for _, name := range []string{previousFile, currentFile} {
 		if err := s.scan(name, func(e Entry, ok bool) {
-			if ok && (q.Before == 0 || e.Seq < q.Before) && (!q.Failed || e.Failed()) {
+			if ok && (q.Before == 0 || e.Seq < q.Before) && (!q.Failed || e.Failed()) && (q.Match == nil || q.Match(e)) {
 				all = append(all, e)
 			}
 		}); err != nil {

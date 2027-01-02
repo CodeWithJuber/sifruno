@@ -208,7 +208,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Alerts.** A full disk, a failed backup, a certificate about to end, or a stopped web, database, DNS or mail server. | Home; by email or webhook from Settings, **Alerts** | Admin | On Home it is on. Email and webhook: fill them in |
-| **Your own limits for alerts.** † From which percent a disk, a website's disk space or its traffic needs attention. | Settings, **Alerts**, **Change limits** | Admin | On, at 85%, 80% and 80% |
+| **Your own limits for alerts.** From which percent a disk, a website's disk space or its traffic needs attention. | Settings, **Alerts**, **Change limits** | Admin | On, at 85%, 80% and 80% |
 | **Outgoing email** through an SMTP account of yours, for alerts, setup links and the emails below. | Settings, **Alerts** | Admin | Fill it in |
 | **Emails to customers about disk space**, at 80% and when the website is full. | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
 | **Emails to customers about failed cron jobs.** One email for a website naming the jobs that began to fail, with schedule, time and exit code, never command or output; at most one a day. [Guide](installation.md#how-a-websites-cron-jobs-went) | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
@@ -268,7 +268,7 @@ Neither billing module has run inside a real WHMCS or FOSSBilling yet; each was 
 | **Where you are signed in.** See your sessions, and sign one out. | Account | Everyone | On |
 | **Several admins**, up to 16, each with a login of its own. | Security, Admins | Admin | Add one |
 | **An admin who lost the sign-in** gets a new setup link from another admin, or from the server's command line: `panelctl admin reset`. | Security, Admins | Admin | On |
-| **A customer who forgot the password** gets a link by email and chooses a new one, with a code from its authenticator app. † [Guide](installation.md#when-a-customer-forgot-the-password) | The sign-in page, **Forgot your password?** | Customers with an email address | Settings, **Alerts**; needs outgoing email and a panel address |
+| **A customer who forgot the password** gets a link by email and chooses a new one, with a code from its authenticator app. [Guide](installation.md#when-a-customer-forgot-the-password) | The sign-in page, **Forgot your password?** | Customers with an email address | Settings, **Alerts**; needs outgoing email and a panel address |
 
 Who lost the phone with the authenticator app asks its host for a new setup link.
 

@@ -9,7 +9,7 @@ import type { Website } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { mergeSites } from "@/lib/customer-websites";
 
-import { panel, problemFrom, loginCount } from "@/customers/common";
+import { problemFrom, loginCount, sitesUnread, websitesUnread } from "@/customers/common";
 import type { Change, Notice, Profile, Outcome } from "@/customers/common";
 import type { PageId } from "@/shell/pages";
 
@@ -54,10 +54,10 @@ export function useCustomers(mine: boolean, resource: PageId = "customers") {
     setSitesLoading(true);
     listWebsites({ signal: controller.signal }).then(
       (next) => { if (live) { setSites(next); setSitesRead(true); setSitesProblem(undefined); setSitesLoading(false); } },
-      (error: unknown) => { if (live) { setSitesProblem(problemFrom(error, "The websites could not be loaded.")); setSitesLoading(false); } },
+      (error: unknown) => { if (live) { setSitesProblem(sitesUnread(problemFrom(error, websitesUnread), mine)); setSitesLoading(false); } },
     );
     return () => { live = false; controller.abort(); };
-  }, [revision, sitesAttempt]);
+  }, [mine, revision, sitesAttempt]);
   useEffect(() => {
     setPageResource(resource, { data: list, loading, error: problem?.what, loadedAt });
   }, [resource, list, loading, problem, loadedAt, setPageResource]);

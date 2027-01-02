@@ -21,6 +21,11 @@ export function problemFrom(error: unknown, what: string): Problem {
   return { what, why: "Something unexpected went wrong in the panel.", next: "Reload the page and try again.", technical: "unknown error", status: 0 };
 }
 
+// The websites list says "Your websites" when it cannot be read, which is
+// right for a reseller (mine). An admin reads about everyone's here.
+export const websitesUnread = "The websites could not be loaded.";
+export const sitesUnread = (problem: Problem, mine: boolean): Problem => mine ? problem : { ...problem, what: websitesUnread };
+
 // ---- Behaviour --------------------------------------------------------------
 
 // A change the admin confirms in the dialog. "off" signs the customer out,

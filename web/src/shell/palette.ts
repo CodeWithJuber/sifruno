@@ -22,7 +22,7 @@ export interface PaletteCommand {
   // Where it goes in the panel, an address outside it (a website itself,
   // WordPress's admin: opened in a new tab), or a verb the shell runs.
   to?: string;
-  // The search part of to's address (Customers filtered: { q: "alice" }).
+  // The search part of to's address (Customers filtered: { q: "under alice" }).
   toSearch?: Record<string, string>;
   // A part of the page to land on (/settings#alerts).
   toHash?: string;
@@ -163,7 +163,7 @@ export function filterCustomers<T extends PaletteCustomer>(logins: readonly T[],
 // and email the admin keeps for it, and by the domains (and aliases) of the
 // websites it can open, as Customers' own search does, once something is
 // typed: every typed word is in one of those. At most customerLimit, by
-// username. Choosing one opens Customers filtered on that login; with
+// username. Choosing one opens that customer's page; with
 // viewAs, "View as" that login follows it ("view as alice" finds that).
 export function customerCommands(customers: readonly PaletteCustomer[], websites: readonly PaletteWebsite[], query: string, viewAs = false): PaletteCommand[] {
   let words = query.trim().toLowerCase().split(/\s+/).filter((word) => word && !customerWords.has(word));
@@ -183,8 +183,7 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
       // The list filters again on these words (paletteMatch), so they hold
       // everything the login was found by.
       search: [login.username, login.name ?? "", login.email ?? "", ...peopleTexts(login), ...namesOf(login), resellerText(login), "customer login"].filter(Boolean).join(" "),
-      to: "/customers",
-      toSearch: { q: login.username },
+      to: `/customers/logins/${login.username}`,
     }, ...(viewAs ? [{
       id: `view-as-${login.username}`,
       label: `View as ${login.username}`,

@@ -34,6 +34,17 @@ test("only an admin has a customer's page, under Customers", () => {
   assert.ok(!pages.visiblePages("admin").some((p) => p.id === "customer"), "not a search result of its own");
 });
 
+// common.ts without its imports: what the model says of a websites list that
+// cannot be read.
+const common = await import(moduleURL(`const createContext = () => ({});\n${read("customers/common.ts").replace(/^import .*$/gm, "")}`));
+
+test("an admin reads that the websites could not be loaded, a reseller its own", () => {
+  const problem = { what: "Your websites could not be loaded.", why: "The panel could not reach its server.", next: "Try again.", technical: "GET /x", status: 0 };
+  assert.deepEqual(common.sitesUnread(problem, false), { ...problem, what: "The websites could not be loaded." });
+  assert.deepEqual(common.sitesUnread(problem, true), problem);
+  assert.match(read("customers/model.ts"), /setSitesProblem\(sitesUnread\(/);
+});
+
 test("the page offers every action of the row's menu, through the same dialogs", () => {
   const menu = read("customers/LoginMenu.tsx");
   const signature = /export function LoginMenu\(\{ ([^}]+) \}/.exec(menu)[1].split(", ");

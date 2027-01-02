@@ -129,7 +129,7 @@ function Websites({ login, model }: { login: CustomerLogin; model: CustomersMode
   const info = loginWebsites(login.websites, model.siteOf);
   const given = login.websites.length;
   return <Part id="websites" title="Websites" testId="customer-websites">
-    {sitesProblem && <ProblemAlert problem={{ ...sitesProblem, what: "The websites could not be loaded.", next: sitesRead ? `${sitesProblem.next} The websites below are from the last successful read.` : sitesProblem.next }} onRetry={model.reloadSites} retrying={sitesLoading} testId="customer-sites-problem" />}
+    {sitesProblem && <ProblemAlert problem={{ ...sitesProblem, next: sitesRead ? `${sitesProblem.next} The websites below are from the last successful read.` : sitesProblem.next }} onRetry={model.reloadSites} retrying={sitesLoading} testId="customer-sites-problem" />}
     {given === 0
       ? <div className="text-sm text-muted-foreground">This login has no website. Change websites, in the menu at the top, gives it one.</div>
       : !sitesRead

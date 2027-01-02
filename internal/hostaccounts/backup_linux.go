@@ -22,7 +22,9 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -76,6 +78,10 @@ type resticEngine struct {
 	// panel is the panel's state folder and options the installer's options
 	// file, both for a server copy.
 	panel, options string
+	// swept is the target whose stale locks were taken away since this
+	// broker started.
+	sweep sync.Mutex
+	swept string
 }
 
 func newResticEngine(stateDir string) *resticEngine {
@@ -454,7 +460,29 @@ func (e *resticEngine) Password() (string, error) {
 // restic runs restic as root against the target. The password reaches it
 // as a root-only file named in its environment, never as an argument.
 func (e *resticEngine) restic(ctx context.Context, t BackupTarget, hosts string, limit time.Duration, stdout io.Writer, args ...string) ([]byte, int, error) {
+	if hosts == knownHosts && len(args) > 0 {
+		e.sweepLocks(ctx, t, args[0] == "unlock")
+	}
 	return e.resticWith(ctx, t, hosts, passwordFile, limit, stdout, args...)
+}
+
+// sweepLocks takes away the locks of runs that are gone, once for a target
+// since this broker started: a server that stops in the middle of the weekly
+// clean-up or restore test leaves one that no backup and no list gets past,
+// and a list ends before restic has waited for it. Not every lock can go here:
+// restic keeps one for half an hour while another process has its run's number.
+func (e *resticEngine) sweepLocks(ctx context.Context, t BackupTarget, unlocking bool) {
+	e.sweep.Lock()
+	defer e.sweep.Unlock()
+	storage := t.User + "@" + t.Host + ":" + strconv.Itoa(t.Port) + t.Path
+	if e.swept == storage {
+		return
+	}
+	e.swept = storage
+	if unlocking {
+		return // the caller's own run does it
+	}
+	_, _, _ = e.resticWith(ctx, t, knownHosts, passwordFile, storedTimeout, nil, "unlock")
 }
 
 // resticWith is restic with the target's host keys and the password in
@@ -471,12 +499,13 @@ func (e *resticEngine) resticWith(ctx context.Context, t BackupTarget, hosts, pa
 		return e.run(ctx, backupCommand{path: resticPath, args: append(slices.Clone(global), args...), env: resticEnv(e.dir, password), dir: e.dir, stdout: stdout, limit: limit})
 	}
 	out, code, err := run(args...)
-	if t.AppendOnly && err == nil && code == resticLocked && len(args) > 0 && args[0] != "unlock" {
-		// Another run's lock stood for the whole wait. The weekly clean-up
-		// takes stale ones away on SFTP storage; it does not run here, so a
-		// restore test cut off by a restart would stop every backup. unlock
-		// takes only locks whose run is gone. restic writes nothing to its
-		// output before it has its own lock, so it can start again.
+	if err == nil && code == resticLocked && len(args) > 0 && args[0] != "unlock" {
+		// Another run's lock stood for the whole wait. If that run is gone,
+		// nothing else would take its lock away before the weekly clean-up,
+		// and nothing at all on append-only storage: no backup would be made
+		// until then. unlock takes only locks whose run is gone. restic
+		// writes nothing to its output before it has its own lock, so it can
+		// start again.
 		if _, unlocked, unlockErr := run("unlock"); unlockErr == nil && unlocked == 0 {
 			return run(args...)
 		}

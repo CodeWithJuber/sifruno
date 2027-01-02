@@ -385,32 +385,60 @@ func TestOpenTargetTakesOnlyALockedStorage(t *testing.T) {
 	}
 }
 
-// On an append-only target a lock nobody holds is taken away and the run
-// starts again; on SFTP storage that stays the weekly clean-up's part.
-func TestStaleLockDoesNotStopAnAppendOnlyTarget(t *testing.T) {
+// A lock whose run is gone stops no backup and no list, on any storage. It goes
+// before the first run since the broker started, and, when restic could not
+// tell then that its run is gone, once the wait for it is over.
+func TestStaleLockStopsNoBackup(t *testing.T) {
 	for _, appendOnly := range []bool{true, false} {
-		e, _, _ := testEngine(t)
-		target := engineTarget(t)
-		target.AppendOnly = appendOnly
-		held := true
-		var ran []string
-		e.run = func(_ context.Context, c backupCommand) ([]byte, int, error) {
-			what := c.args[slices.Index(c.args, "--retry-lock")+2]
-			ran = append(ran, what)
-			if what == "unlock" {
-				held = false
-			} else if held {
-				return []byte("repository is already locked"), resticLocked, nil
+		for _, test := range []struct {
+			name  string
+			after int // the unlock that takes the lock away
+			want  []string
+		}{
+			{"at the first run", 1, []string{"unlock", "backup", "snapshots"}},
+			{"after the wait", 2, []string{"unlock", "backup", "unlock", "backup", "snapshots"}},
+		} {
+			e, _, _ := testEngine(t)
+			target := engineTarget(t)
+			target.AppendOnly = appendOnly
+			unlocks := 0
+			var ran []string
+			e.run = func(_ context.Context, c backupCommand) ([]byte, int, error) {
+				what := c.args[slices.Index(c.args, "--retry-lock")+2]
+				ran = append(ran, what)
+				if what == "unlock" {
+					unlocks++
+				} else if unlocks < test.after {
+					return []byte("repository is already locked"), resticLocked, nil
+				}
+				return nil, 0, nil
 			}
+			for _, what := range []string{"backup", "snapshots"} {
+				if _, code, err := e.restic(context.Background(), target, knownHosts, time.Minute, nil, what); err != nil || code != 0 {
+					t.Fatalf("%s, append-only %v: %s: exit %d %v", test.name, appendOnly, what, code, err)
+				}
+			}
+			if !slices.Equal(ran, test.want) {
+				t.Fatalf("%s, append-only %v: ran %v", test.name, appendOnly, ran)
+			}
+		}
+	}
+}
+
+// A lock that somebody still holds stays, and the run says so.
+func TestALiveLockIsLeftAlone(t *testing.T) {
+	e, _, _ := testEngine(t)
+	var ran []string
+	e.run = func(_ context.Context, c backupCommand) ([]byte, int, error) {
+		what := c.args[slices.Index(c.args, "--retry-lock")+2]
+		ran = append(ran, what)
+		if what == "unlock" {
 			return nil, 0, nil
 		}
-		_, code, err := e.restic(context.Background(), target, knownHosts, time.Minute, nil, "backup")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if appendOnly && (code != 0 || !slices.Equal(ran, []string{"backup", "unlock", "backup"})) || !appendOnly && (code != resticLocked || len(ran) != 1) {
-			t.Fatalf("append-only %v: exit %d after %v", appendOnly, code, ran)
-		}
+		return []byte("repository is already locked"), resticLocked, nil
+	}
+	if _, code, err := e.restic(context.Background(), engineTarget(t), knownHosts, time.Minute, nil, "backup"); err != nil || code != resticLocked || !slices.Equal(ran, []string{"unlock", "backup", "unlock", "backup"}) {
+		t.Fatalf("exit %d %v after %v", code, err, ran)
 	}
 }
 

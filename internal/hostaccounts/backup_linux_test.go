@@ -873,7 +873,7 @@ func TestRestoreRefusesAnotherAccountsSnapshot(t *testing.T) {
 		t.Fatalf("another account's snapshot: %v", err)
 	}
 	for _, c := range tools.ran {
-		if c.path != resticPath || c.args[8] != "snapshots" {
+		if c.path != resticPath || !slices.Contains([]string{"unlock", "snapshots"}, c.args[8]) {
 			t.Fatalf("ran %s %q after the snapshot check failed", c.path, c.args)
 		}
 	}
@@ -970,7 +970,7 @@ func TestRestoreAndDrillRefuseWhatTheDiskCannotHold(t *testing.T) {
 		t.Fatalf("a refused restore staged %v", entries)
 	}
 	for _, c := range tools.ran {
-		if c.path != resticPath || c.args[8] != "snapshots" && c.args[8] != "stats" {
+		if c.path != resticPath || !slices.Contains([]string{"unlock", "snapshots", "stats"}, c.args[8]) {
 			t.Fatalf("ran %s %q after the size check refused", c.path, c.args)
 		}
 	}

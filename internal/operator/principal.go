@@ -106,6 +106,23 @@ func WithSignedIn(ctx context.Context, told func(Principal)) context.Context {
 	return context.WithValue(ctx, signedInKey{}, told)
 }
 
+type customerNamedKey struct{}
+
+// WithCustomerNamed has told called when a request made a customer's login or
+// started to view the panel as one, with that customer's username: the two
+// changes of this package whose address does not name it. It is for the record of changes.
+// told may be called with a lock held, so it must be quick and must not call
+// the manager, and is not called when the request is refused.
+func WithCustomerNamed(ctx context.Context, told func(username string)) context.Context {
+	return context.WithValue(ctx, customerNamedKey{}, told)
+}
+
+func tellCustomerNamed(ctx context.Context, username string) {
+	if told, _ := ctx.Value(customerNamedKey{}).(func(string)); told != nil {
+		told(username)
+	}
+}
+
 // StillReaches reports whether the login behind an admitted request can still
 // sign in, and a customer's still has the website. It is for what outlives the
 // request: asked after that is made, it leaves no moment in which a login that

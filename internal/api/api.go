@@ -513,6 +513,8 @@ func build(o Options) (http.Handler, *routeMux) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
+			watched := r.Context()
+			r = r.WithContext(operator.WithCustomerNamed(watched, func(username string) { noteActivityID(watched, "username", username) }))
 		}
 		// The status page is for everyone while it is on, signed in or not
 		// (status_page_public.go).

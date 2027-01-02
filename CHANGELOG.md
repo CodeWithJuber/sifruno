@@ -21,6 +21,10 @@
 - **Activity for one customer.** **All activity** on that page opens **Activity**
   with that customer's changes and sign-ins alone. In the API,
   `GET /api/v1/activity` takes `customer=USERNAME`.
+  It starts with the making of its login, and of the websites it has when they
+  were made with **New website**, and has each time an admin started to view the
+  panel as it. What an earlier release recorded of the login and the viewing does
+  not name the customer, and so is not in it.
 - **An old web server shows on the Security page.** "How safe is this server" now
   also looks at the version of OpenLiteSpeed. One with known security holes needs
   work, and the check names the command that updates it. Sifruno leaves a web

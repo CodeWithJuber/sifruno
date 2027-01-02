@@ -790,6 +790,18 @@ try {
       await admin.screenshot({ path: join(outDir, `${width}-admin-customer-page.png`), fullPage: true });
     }
 
+    // Its whole record, back to its first entries.
+    const whole = [];
+    for (let cursor = "", pages = 0; pages < 50; pages++) {
+      const next = JSON.parse((await call(admin, "GET", `/api/v1/activity?customer=${customer}&limit=200${cursor}`)).text);
+      whole.push(...(next.items ?? []));
+      if (!next.next_cursor) break;
+      cursor = `&cursor=${next.next_cursor}`;
+    }
+    check("the customer's record has the making of its login", whole.some((e) => e.operation === "operator-create-customer" && e.ids.username === customer && e.status === 200), whole.slice(-3).map((e) => e.operation).join(" "));
+    check("and an admin starting to view the panel as it", whole.some((e) => e.operation === "operator-view-as" && e.ids.username === customer));
+    check("and of its website", whole.some((e) => e.operation.startsWith("create-") && e.operation.endsWith("-website") && e.ids.domain === siteA.domain), whole.slice(-3).map((e) => e.operation).join(" "));
+
     // What an admin does on the other website is not this customer's.
     const settingsOf = async (id) => JSON.parse((await call(admin, "GET", `/api/v1/websites/sites/${id}`)).text).revision;
     const paused = await call(admin, "POST", `/api/v1/websites/sites/${siteB.account_id}/state`, { state: "suspended", expected_revision: await settingsOf(siteB.account_id) });

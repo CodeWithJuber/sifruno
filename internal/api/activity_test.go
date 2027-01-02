@@ -131,7 +131,7 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 			t.Fatalf("a setup from a link was recorded: %+v", e)
 		}
 	}
-	wantEntry(t, created, "local-operator", false, "operator-create-customer", nil, 200)
+	wantEntry(t, created, "local-operator", false, "operator-create-customer", map[string]string{"username": "bakery"}, 200)
 
 	// The customer changes its own website.
 	detail := decodeDetail(t, websiteRequest(a.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
@@ -161,7 +161,7 @@ func TestActivityRecordsWhoChangedWhat(t *testing.T) {
 	if w := websiteRequest(a.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "bakery"}, cookie, csrf); w.Code != 200 {
 		t.Fatalf("view as: %d", w.Code)
 	}
-	wantEntry(t, a.newest(t), "local-operator", false, "operator-view-as", nil, 200)
+	wantEntry(t, a.newest(t), "local-operator", false, "operator-view-as", map[string]string{"username": "bakery"}, 200)
 	detail = decodeDetail(t, websiteRequest(a.handler, "GET", "/api/v1/websites/sites/"+site.AccountID, nil, cookie, ""))
 	w = websiteRequest(a.handler, "POST", sitePath(site, "always-https"), map[string]any{"always_https": true, "expected_revision": detail.Revision}, cookie, csrf)
 	wantEntry(t, a.newest(t), "admin:local-operator as customer:bakery", false, "set-website-always-https", named, w.Code)

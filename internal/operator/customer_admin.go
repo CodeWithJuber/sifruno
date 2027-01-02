@@ -293,6 +293,7 @@ func (m *Manager) createCustomer(w http.ResponseWriter, r *http.Request, who cus
 	if !m.commitCustomersLocked(w, who.id, who.session, next) {
 		return
 	}
+	tellCustomerNamed(r.Context(), record.Username)
 	writeJSON(w, CustomerSetupLink{CustomerLogin: next.public(record, m.now()), SetupLink: m.setupLinkURL(token)})
 }
 

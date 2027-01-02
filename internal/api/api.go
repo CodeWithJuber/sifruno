@@ -23,6 +23,7 @@ import (
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
 	"sifruno/internal/customernotice"
+	"sifruno/internal/customerrequests"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/gitpreviews"
 	"sifruno/internal/hostaccounts"
@@ -142,6 +143,9 @@ type Options struct {
 	// CustomerNotice keeps the admin's notice to every customer
 	// (customer_notice.go). Nil answers 503 on its routes.
 	CustomerNotice *customernotice.Store
+	// Requests keeps what customers ask their host for and the answers
+	// (customer_requests.go). Nil answers 503 on its routes.
+	Requests *customerrequests.Store
 	// StatusPage is the page that tells anyone whether the services work,
 	// once an admin turned it on (status_page.go). Nil: there is none, and
 	// the routes that set it answer 503.

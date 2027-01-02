@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | locked-backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | copy-live | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews [OLD-HOSTBROKER] | terminal | mcp | container | folder-guard | translations | white-label | status-page | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | update-failed | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | locked-backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | copy-live | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews [OLD-HOSTBROKER] | terminal | mcp | container | folder-guard | translations | white-label | status-page | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webhooks | webmail | web-user | temporary-https | update-rollback | update-failed | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -741,6 +741,15 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 it takes about a quarter of an hour. No real service is
                 called. Needs Node, Playwright's Chromium (or
                 SIFRUNO_PROOF_CHROME) and the web packages.
+  webhooks      Settings, Tell other programs: a receiver in the VM checks the
+                signature of every message by itself. A test, a website made,
+                suspended, resumed and deleted, a customer added, turned off,
+                on and removed; a message that is refused waits on the disk
+                through a restart of the panel and arrives later under the
+                same id; a replaced secret signs beside the old one; turned
+                off, nothing comes. A customer and an API token are refused.
+                Backups and plans are not part of it. Needs Node, Playwright's
+                Chromium (or SIFRUNO_PROOF_CHROME) and the web packages.
   webmail       Run email first: it installs Stalwart. The installer's webmail
                 step runs twice, the broker serves Roundcube at the mail
                 server's name, and a browser on this host reads and writes
@@ -1655,6 +1664,71 @@ GUEST
       (cd "$REPO" && node scripts/devvm/proofs/aihelp-auto.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" "$second" \
         "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
       "$stage/guest" check || touch "$stage/failed"
+      # Here and not only in the trap, so that the transcript says what was
+      # left behind and the proof fails for it.
+      # The panel's folder goes with it, so a failed run shows its log first.
+      [ ! -e "$stage/failed" ] || "$HERE/vm.sh" ssh "tail -n 40 $guest/panel.log" || true
+      "$stage/guest" finish "$guest" || touch "$stage/failed"
+    } 2>&1 | tee "$transcript"
+    echo "Transcript: $transcript (screenshots in $run/)"
+    [ ! -e "$stage/failed" ]
+    ;;
+  webhooks)
+    stage="$(mktemp -d)"
+    tunnel_web=""
+    tunnel_tls=""
+    stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+    guest="/var/lib/sifpanel/customers-$stamp"
+    work="/opt/sifruno-proof/webhooks-$stamp"
+    trap 'if [ -n "$tunnel_web" ]; then kill "$tunnel_web" 2>/dev/null; fi; if [ -n "$tunnel_tls" ]; then kill "$tunnel_tls" 2>/dev/null; fi; "$HERE/vm.sh" ssh "/opt/sifruno-proof/webhooks.guest.sh finish $work $guest" || true; rm -rf -- "$stage"' EXIT
+    free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+    port="$(free_port)"
+    tls_port="$(free_port)"
+    build "$stage/sifruno" ./cmd/sifruno
+    build "$stage/hostbroker" ./cmd/hostbroker
+    build "$stage/brokerdrive" ./scripts/devvm/brokerdrive
+    (cd "$REPO" && npm run --silent panel:build >/dev/null)
+    # Seed the state here so the browser can read its operator key from a file.
+    timeout 5 "$stage/sifruno" --listen 127.0.0.1:0 --sites-listen "" --state "$stage/state" --ui "$REPO/web/dist" >/dev/null 2>&1 || true
+    test -s "$stage/state/operator/access.key"
+    tar -czf "$stage/dist.tgz" -C "$REPO/web" dist
+    tar -czf "$stage/state.tgz" -C "$stage" state
+    "$HERE/vm.sh" ssh "systemctl stop sifruno-broker-proof 2>/dev/null; pkill -x sifruno; install -d -m 0755 /opt/sifruno-proof; install -d -o sifpanel -g sifpanel -m 0700 $guest" || true
+    for file in hostbroker brokerdrive; do
+      "$HERE/vm.sh" put "$stage/$file" "/opt/sifruno-proof/$file"
+    done
+    for file in sifruno dist.tgz state.tgz; do
+      "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
+    done
+    for file in customer-login.guest.sh webhooks.guest.sh; do
+      "$HERE/vm.sh" put "$HERE/proofs/$file" "/opt/sifruno-proof/$file"
+    done
+    "$HERE/vm.sh" ssh 'chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/customer-login.guest.sh /opt/sifruno-proof/webhooks.guest.sh; restorecon -R /opt/sifruno-proof'
+    cat > "$stage/guest" <<GUEST
+#!/usr/bin/env bash
+# COMMAND ARGS...: webhooks.guest.sh COMMAND in the VM, with this run's folder.
+command="/opt/sifruno-proof/webhooks.guest.sh \$1 $work"
+shift
+[ \$# -eq 0 ] || command+="\$(printf ' %q' "\$@")"
+exec "$HERE/vm.sh" ssh "\$command"
+GUEST
+    chmod 0755 "$stage/guest"
+    mkdir -p "$OUT"
+    run="$OUT/webhooks-$stamp"
+    transcript="$run.txt"
+    # Of this run alone: finish deletes the website with this name.
+    domain="wh$(date +%s | tail -c 6).proof.test"
+    "$HERE/vm.sh" forward "$port" &
+    tunnel_web=$!
+    "$HERE/vm.sh" forward "$tls_port" &
+    tunnel_tls=$!
+    {
+      "$stage/guest" prepare "$guest" "$domain" || touch "$stage/failed"
+      # SSL_CERT_FILE: only this panel trusts the receiver's certificate.
+      "$HERE/vm.sh" ssh "SSL_CERT_FILE=$guest/ca.pem /opt/sifruno-proof/customer-login.guest.sh start $guest $port $tls_port" || touch "$stage/failed"
+      for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
+      (cd "$REPO" && node scripts/devvm/proofs/webhooks.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
+        "${SIFRUNO_PROOF_CHROME:-}" "https://panel.sifruno.test:$tls_port" "$stage/guest") || touch "$stage/failed"
       # Here and not only in the trap, so that the transcript says what was
       # left behind and the proof fails for it.
       # The panel's folder goes with it, so a failed run shows its log first.

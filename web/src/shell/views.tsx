@@ -21,6 +21,7 @@ import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
 import { StatusPageSettings } from "@/shell/StatusPageSettings";
+import { TellPrograms } from "@/shell/TellPrograms";
 import { BrandSettings } from "@/shell/Brand";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
@@ -207,7 +208,7 @@ function Spending({ report }: { report: BudgetReport }) {
   </>;
 }
 
-// Settings: Your business, Brand customers see, Notice to customers, Status page, Alerts, AI help, What customers may change,
+// Settings: Your business, Brand customers see, Notice to customers, Status page, Alerts, Tell other programs, AI help, What customers may change,
 // Terminals, Panel address, AI spending and Other settings, with the list of
 // them beside (SettingsNav). Each section has the id its address names
 // (/settings#alerts) and a heading that can take focus.
@@ -225,6 +226,7 @@ export function SettingsView() {
       <CustomerNoticeSettings />
       <StatusPageSettings />
       <AlertsSettings />
+      <TellPrograms />
       <AIHelpSettings />
       {sections.some((section) => section.id === "ai-assistants") && <section id="ai-assistants" aria-labelledby="ai-assistants-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="ai-assistants">
         <SectionHeader id="ai-assistants-heading" title="AI assistants" tabIndex={-1}>Ask an assistant you already use, such as Claude or Cursor, about this server&apos;s websites. It connects over MCP.</SectionHeader>

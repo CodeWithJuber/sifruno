@@ -170,6 +170,9 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		"phpmyadmin/logins.json":                        "temporary database users",
 		"resource-use/0123456789abcdef0123456789abcdef": "CPU and memory history",
 		"usage-days/0123456789abcdef0123456789abcdef":   "disk use and traffic by day",
+		"webhooks/webhooks.json":                        `{"version":1}`,
+		"webhooks/queue.json":                           "events that wait",
+		"webhooks/queue.damaged.json":                   "events that waited",
 		"packages.json.tmp":                             "half a file",
 		"packages.json.lock":                            "",
 		"wizard/.jobs.json.tmp-12":                      "half a file",
@@ -237,13 +240,13 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := unpack(t, keep, dir)
-	for _, want := range []string{"packages.json", "plans/plans.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "customer-requests/requests.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
+	for _, want := range []string{"packages.json", "plans/plans.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "customer-requests/requests.json", "webhooks/webhooks.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not in the copy", want)
 		}
 	}
 	for _, name := range names {
-		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, "usage-days") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
+		if strings.Contains(name, "sessions.json") || strings.Contains(name, "phpmyadmin") || strings.Contains(name, "resource-use") || strings.Contains(name, "usage-days") || strings.Contains(name, "webhooks/queue") || strings.Contains(name, ".tmp") || strings.HasSuffix(name, ".lock") || strings.Contains(name, hostaccounts.PanelCopyName) || name == "link" {
 			t.Errorf("%s is in the copy", name)
 		}
 	}

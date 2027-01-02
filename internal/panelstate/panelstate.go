@@ -49,6 +49,10 @@ var left = map[string]bool{
 	// large together, and of accounts a new server does not have.
 	"resource-use": true,
 	"usage-days":   true,
+	// Events that wait to be sent are this server's: another one that gets
+	// the copy would tell of them again, days later.
+	"webhooks/queue.json":         true,
+	"webhooks/queue.damaged.json": true,
 	// Written from a transaction instead (sites.Store.Hold).
 	"sites/sites.db": true,
 }

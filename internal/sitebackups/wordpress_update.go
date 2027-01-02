@@ -171,7 +171,9 @@ func homeDetail(status int, err error) string {
 // 24 hours, each of which fills the storage for a week; more get a
 // TooManyUpdatesError. Only an update whose backup was made counts, whatever
 // came of it. 0, for an admin's, is no limit, and is not counted.
-func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, actor string, aDay int) (BackupJob, error) {
+//
+// The update does not stop with ctx.
+func (m *Manager) UpdateWordPress(ctx context.Context, a hostaccounts.Account, parts WordPressParts, actor string, aDay int) (BackupJob, error) {
 	if _, ok := m.broker.(hostaccounts.UpdateWordPressService); !ok {
 		return BackupJob{}, ErrNoWordPressUpdate
 	}
@@ -187,7 +189,7 @@ func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, 
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		m.update(context.Background(), a, parts, actor, aDay > 0, started)
+		m.update(context.WithoutCancel(ctx), a, parts, actor, aDay > 0, started)
 	}()
 	return started, nil
 }
@@ -233,6 +235,7 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 				s.CustomerUpdates = append(lastDay(s.CustomerUpdates, m.now()), backup.FinishedAt)
 			}
 		})
+		m.tell(ctx, a, backup)
 	}
 	if backup.Status != "succeeded" {
 		result.Status, result.Unchanged = "failed", true

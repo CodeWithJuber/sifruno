@@ -16,6 +16,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
+	"sifruno/internal/webhooks"
 )
 
 type AccountCreateBody hostaccounts.CreateInput
@@ -166,9 +167,17 @@ func registerAccounts(a huma.API, o Options) {
 		if in.Body.State == "active" && o.Certificates != nil {
 			before, known, beforeErr = accountAt(ctx, service, in.ID, in.Body.ExpectedRevision)
 		}
+		var was hostaccounts.Account
+		if o.Webhooks.Wanted(webhooks.WebsiteSuspended, webhooks.WebsiteResumed) {
+			was = accountNow(ctx, service, in.ID)
+		}
 		v, err := service.SetState(ctx, in.ID, hostaccounts.StateInput(in.Body), siteActor(ctx))
 		if err != nil {
+			noteStateTook(ctx, o, service, was, in.Body.State)
 			return nil, accountError(err)
+		}
+		if was.State == v.State {
+			noteUnchanged(ctx)
 		}
 		switch {
 		case known:
@@ -188,9 +197,16 @@ func registerAccounts(a huma.API, o Options) {
 		if len(in.ID) > 64 || strings.ContainsAny(in.ID, "/\\?#%") {
 			return nil, accountError(hostaccounts.ErrInvalid)
 		}
+		var was hostaccounts.Account
+		if o.Webhooks.Wanted(webhooks.WebsitePlanChanged) {
+			was = accountNow(ctx, service, in.ID)
+		}
 		v, err := service.SetPlan(ctx, in.ID, hostaccounts.PlanInput(in.Body), siteActor(ctx))
 		if err != nil {
 			return nil, accountError(err)
+		}
+		if notePlan(ctx, planName(v.Plan)); was.Plan == v.Plan {
+			noteUnchanged(ctx)
 		}
 		noteActivityID(ctx, "domain", v.Domain)
 		return &accountOutput{Body: v}, nil
@@ -259,6 +275,7 @@ func registerAccounts(a huma.API, o Options) {
 		if err != nil {
 			return nil, accountError(err)
 		}
+		noteActivityID(ctx, "domain", v.Domain)
 		forgetWebsite(o, in.ID)
 		forgetSuspension(o, in.ID)
 		return &accountOutput{Body: v}, nil

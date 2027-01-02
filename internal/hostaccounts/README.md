@@ -2128,7 +2128,7 @@ copy above the other way round: the same steps, run by the same two users, over
 a website that has content. `CheckWordPressLive` (`.../wordpress-live/check`, the
 same input without `backup` and `reason`) looks whether it can and changes
 nothing. `UndoWordPressLive` (`.../wordpress-live/undo`, `expected_revision`,
-`backup`, `reason`, `only_if_closed`) puts the website back. `WordPressLiveState`
+`backup`, `reason`, `seen`) puts the website back. `WordPressLiveState`
 (`.../wordpress-live/progress`, `backup`, `keep`) says how far it came with that
 backup: nothing changed, `filling`, `live`, `kept` or `undone`; whether visitors
 get 503, which it reads from the website's `wp-config.php`; whether its files and
@@ -2138,15 +2138,28 @@ open since it was closed (`seen_open`). A website that is open with a
 `wp-config.php` and of which nothing is the copy's is `undone` from that question
 on. With `keep` the website stays as it is, a copy that is live or an open one that
 stopped halfway: what would put it back is deleted, and nothing undoes it from then
-on.
+on. One that stopped halfway and is closed at that moment is not kept, also not by
+the 30 days below: it would stay closed.
 
 Two rules hold for all of this:
 
 - Nothing that no person asked for touches a website that has been open since it
   was closed. Whoever sees it open first, this question, an undo, an ordinary
   restore or the `.htaccess` watcher, writes `SeenOpen` in the record, and only an
-  undo that a person asked for takes it away. An undo of the panel's own comes with
-  `only_if_closed` and is refused then (step `open`).
+  undo that a person asked for takes it away. An undo says in `seen` how the
+  website was when it was decided on, and the broker holds that against the website
+  as it is when it acts, and again just before it replaces something
+  (`mayUndo`). Without `seen`, the panel's later tries and those after a restart,
+  only a closed website goes back that was not open since. With `closed` a person
+  saw it closed, and it goes back if it still is. With `open` a person saw it open.
+  With `fail` the copy has just gone live and its home page does not answer: that
+  is for the first undo of it, within ten minutes of its going live. Anything else
+  is refused (step `open`).
+- The first undo of a live copy, done or refused, makes its record that of an open
+  website that stopped halfway, before anything else. So one that fails is not
+  tried again without a person, whatever the panel asks and also after a restart of
+  the broker, and what puts it back stays for 30 days. `result` stays in the answer
+  while the website has the whole copy.
 - Nothing closes an open website, and nothing of it is deleted, before what brings
   it back is there: its kept `wp-config.php`, the dump, and its files, unpacked
   from the backup.

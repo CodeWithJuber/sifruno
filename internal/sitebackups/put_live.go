@@ -709,6 +709,10 @@ func (m *Manager) undoLive(ctx context.Context, id, snapshot string, how int) (u
 	}
 	wait, busyWait := m.liveWait(liveUndoFor), m.liveWait(liveBusyFor)
 	same, last := 0, ""
+	seen := hostaccounts.UndoUnseen
+	if how == backAsked {
+		seen = hostaccounts.UndoSawOpen
+	}
 	for {
 		known := error(nil)
 		if how == backUnseen {
@@ -720,7 +724,7 @@ func (m *Manager) undoLive(ctx context.Context, id, snapshot string, how int) (u
 		if err = known; err == nil {
 			var account hostaccounts.Account
 			if account, err = m.account(ctx, id); err == nil {
-				undone, err = broker.UndoWordPressLive(ctx, id, hostaccounts.WordPressLiveUndoInput{ExpectedRevision: account.Revision, Backup: snapshot, OnlyIfClosed: how != backAsked, Reason: "Website put back after its test copy could not be put live"}, "panel")
+				undone, err = broker.UndoWordPressLive(ctx, id, hostaccounts.WordPressLiveUndoInput{ExpectedRevision: account.Revision, Backup: snapshot, Seen: seen, Reason: "Website put back after its test copy could not be put live"}, "panel")
 				if err == nil {
 					return undone, state, nil
 				}

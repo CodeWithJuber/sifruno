@@ -58,14 +58,28 @@ type WordPressLiveResult struct {
 }
 
 // WordPressLiveUndoInput takes back what PutWordPressLive did with Backup,
-// finished or not. OnlyIfClosed is for whoever asks without a person: a website
-// that stopped halfway and has been open since it was closed is left alone.
+// finished or not. Seen is how the website was when that was decided, one of the
+// UndoSaw values. People may use one that is open, so what may be replaced on it
+// depends on that, and the broker looks at the website itself as it acts.
 type WordPressLiveUndoInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 	Backup           string `json:"backup"`
-	OnlyIfClosed     bool   `json:"only_if_closed"`
+	Seen             string `json:"seen"`
 	Reason           string `json:"reason"`
 }
+
+const (
+	// UndoUnseen: nobody looked, as with every try the panel makes later. Only a
+	// website that is closed, and was not open since, is put back.
+	UndoUnseen = ""
+	// UndoSawFail: the copy has just gone live and its home page does not answer.
+	// That is for the first undo of it, and soon after it went live.
+	UndoSawFail = "fail"
+	// UndoSawClosed: a person saw it closed, and has it put back if it still is.
+	UndoSawClosed = "closed"
+	// UndoSawOpen: a person saw it open, and knows that what came to it is lost.
+	UndoSawOpen = "open"
+)
 
 // WordPressLiveUndoResult: the website is open again, as it was when it was
 // closed. Restored is false when PutWordPressLive had changed nothing with that
@@ -95,7 +109,8 @@ type WordPressLiveStateInput struct {
 // or some of them; Files and Database say which. A website that is open with
 // nothing replaced has no wp-config.php. Busy: something has the website
 // at this moment, such as an undo that is not finished. Result is that of a
-// PutWordPressLive that ended well, and Undone that of an UndoWordPressLive.
+// PutWordPressLive that ended well, for as long as the website has the whole copy,
+// and Undone that of an UndoWordPressLive.
 type WordPressLiveState struct {
 	State    string                   `json:"state"`
 	Closed   bool                     `json:"closed"`
@@ -238,6 +253,18 @@ func (r wordPressLiveRecord) lost() *WordPressLiveUndoResult {
 		out.DatabaseFrom = &r.Opened
 	}
 	return out
+}
+
+// mayUndo: what an undo that comes with seen may do to the website, closed or not.
+// done: no undo of the copy that is live was asked for before.
+func (r wordPressLiveRecord) mayUndo(seen string, closed, done bool) bool {
+	switch {
+	case seen == UndoSawOpen:
+		return true
+	case closed && (seen == UndoSawClosed || r.SeenOpen.IsZero()):
+		return true
+	}
+	return seen == UndoSawFail && done && time.Since(r.Opened) < liveLockKept
 }
 
 // keep are the folders that stay when its files are put back.
@@ -499,5 +526,6 @@ func validWordPressLiveState(in WordPressLiveStateInput) bool {
 }
 
 func validWordPressLiveUndo(in WordPressLiveUndoInput) bool {
-	return in.ExpectedRevision != 0 && snapshotIDPattern.MatchString(in.Backup) && validText(in.Reason, 500)
+	return in.ExpectedRevision != 0 && snapshotIDPattern.MatchString(in.Backup) && validText(in.Reason, 500) &&
+		slices.Contains([]string{UndoUnseen, UndoSawFail, UndoSawClosed, UndoSawOpen}, in.Seen)
 }

@@ -34,7 +34,7 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 	b.tells = nil
 	m.LiveDue(context.Background(), due)
 	m.Wait()
-	if len(b.undoIn) != 1 || !b.undoIn[0].OnlyIfClosed {
+	if len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoUnseen {
 		t.Fatalf("by itself: %+v", b.undoIn)
 	}
 	b, m, live, _ = leftClosed(t)
@@ -42,7 +42,7 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Wait()
-	if len(b.undoIn) != 1 || b.undoIn[0].OnlyIfClosed {
+	if len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoSawOpen {
 		t.Errorf("asked: %+v", b.undoIn)
 	}
 	// It opened while the job put it back: that ends the job at once.
@@ -50,7 +50,7 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 	b = &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, undoErrs: slices.Repeat([]error{opened}, 9), open: true}
 	home, _ := homes(200)
 	m, live, from := liveManager(t, b, home)
-	if r := started(t, m, live, from); len(b.undoIn) != 1 || !b.undoIn[0].OnlyIfClosed || r.Website != LivePut || !r.PutBack {
+	if r := started(t, m, live, from); len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoUnseen || r.Website != LivePut || !r.PutBack {
 		t.Errorf("%d tries, %+v", len(b.undoIn), r)
 	}
 }

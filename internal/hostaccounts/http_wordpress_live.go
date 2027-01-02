@@ -44,7 +44,7 @@ func serveWordPressLive(w http.ResponseWriter, r *http.Request, s *store) {
 			Actor string                 `json:"actor"`
 		}
 		limit = 2 * backupTimeout
-		err = decodeBody(w, r, &in, []string{"expected_revision", "backup", "only_if_closed", "reason"})
+		err = decodeBody(w, r, &in, []string{"expected_revision", "backup", "seen", "reason"})
 		run = func(ctx context.Context, id string) (any, error) {
 			return s.undoWordPressLive(ctx, id, in.Input, in.Actor)
 		}

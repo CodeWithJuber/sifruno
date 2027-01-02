@@ -555,6 +555,9 @@ func pruneList(out []byte) ([]string, bool) {
 			ID string `json:"id"`
 		} `json:"remove"`
 	}
+	if strings.TrimSpace(string(out)) == "" {
+		return nil, true // restic says nothing when there is no backup at all
+	}
 	start := strings.Index(string(out), "[")
 	if start < 0 || json.NewDecoder(strings.NewReader(string(out[start:]))).Decode(&groups) != nil {
 		return nil, false

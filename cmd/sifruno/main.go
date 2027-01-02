@@ -361,6 +361,7 @@ func run() error {
 		dbSvc = &dbhost.LocalService{
 			Run:      dbhost.CLIRunner{Socket: *dbSocket, DefaultsFile: *dbDefaults},
 			Registry: dbReg,
+			Dumper:   dbhost.CLIDumper{Socket: *dbSocket},
 		}
 		whmServer.SetDBService(dbSvc)
 		if *backupRoot != "" {
@@ -921,6 +922,17 @@ func run() error {
 		go func() { defer close(obtainDone); panelIssued.Obtain(ctx, panelCertificates, os.Stderr) }()
 		go func() { defer close(panelRenewDone); panelCertificates.Run(ctx) }()
 		defer func() { stop(); <-obtainDone; <-panelRenewDone }()
+	}
+	if dbSvc != nil {
+		// A panel stopped in the middle of a database's download left its
+		// temporary user behind. Each download looks again.
+		go func() {
+			c, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if err := dbSvc.SweepDumpUsers(c); err != nil {
+				fmt.Fprintln(os.Stderr, "database downloads: temporary users:", err)
+			}
+		}()
 	}
 	if pma != nil {
 		// The sweeper drops expired temporary users now and every minute;

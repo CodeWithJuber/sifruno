@@ -296,6 +296,30 @@ test("Open phpMyAdmin posts an empty object with the session token and takes onl
   assert.equal(requests, 0);
 });
 
+test("a download asks for the address of one database and takes only the panel's own", async () => {
+  const address = `${base}/alpha_wp/download`;
+  const answer = { url: `${address}?code=${"C".repeat(32)}`, expires_at: "2027-01-02T10:01:00Z", left_out: ["old_view"] };
+  const { calls, mock } = server(() => json(answer, 201));
+  await withFetch(mock, async () => {
+    assert.deepEqual(await api.startDatabaseDownload(accountId, "alpha_wp"), { url: answer.url, leftOut: ["old_view"] });
+  });
+  assert.deepEqual(calls.map((call) => [call.method, call.url, call.body]), [["POST", address, {}]]);
+  assert.equal(calls[0].headers["X-CSRF-Token"], session.csrf_token);
+  for (const url of [`https://evil.example${answer.url}`, `//evil.example/?code=${"C".repeat(32)}`, `${base}/beta_wp/download?code=${"C".repeat(32)}`, `${address}?code=short`, `${answer.url}&x=1`, address, 5]) {
+    assert.equal(api.parseDatabaseDownload({ ...answer, url }, address), undefined, String(url));
+  }
+  assert.equal(api.parseDatabaseDownload({ ...answer, left_out: [1] }, address), undefined);
+  for (const name of ["../x", "", "a b", "a".repeat(65)]) {
+    await assert.rejects(api.startDatabaseDownload(accountId, name), (error) => error.status === 404 && /nothing was sent/.test(error.technical));
+  }
+  await withFetch(server(() => problem(429, "A database of this website is being downloaded already.")).mock, async () => {
+    await assert.rejects(api.startDatabaseDownload(accountId, "alpha_wp"), (error) => error.message === "The download did not start." && /being downloaded already/.test(error.why) && /Wait a few minutes/.test(error.next));
+  });
+  await withFetch(server(() => json({ url: "/" }, 201)).mock, async () => {
+    await assert.rejects(api.startDatabaseDownload(accountId, "alpha_wp"), (error) => /Reload the page/.test(error.next) && !/Refresh the list/.test(error.next));
+  });
+});
+
 test("only a missing phpMyAdmin calls for panel setup, without forwarding installer advice to customers", async () => {
   const missing = "phpMyAdmin is not set up on this server, so it cannot open.";
   const legacy = "phpMyAdmin is not set up on this server. Run Sifruno's installer (install.sh) again to add it.";

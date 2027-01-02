@@ -134,13 +134,14 @@ func phpMyAdminHost(ctx context.Context, o Options) string {
 	return ""
 }
 
-// tokenRefusedSiteDatabase is the one click: it hands out a database login,
-// which is for a person signed in to the panel, never for an API token.
+// tokenRefusedSiteDatabase is the one click, which hands out a database
+// login, and the download of a whole database: both are for a person signed
+// in to the panel, never for an API token.
 func tokenRefusedSiteDatabase(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
 	if !ok {
 		return false
 	}
 	parts := strings.Split(rest, "/")
-	return len(parts) >= 3 && parts[1] == "databases" && parts[2] == "phpmyadmin"
+	return len(parts) >= 3 && parts[1] == "databases" && (parts[2] == "phpmyadmin" || len(parts) == 4 && parts[3] == "download")
 }

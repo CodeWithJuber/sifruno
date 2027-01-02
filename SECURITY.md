@@ -80,6 +80,20 @@ Sifruno for paying customers' sites yet.
   visitor's address in an error log line that the cleaning should know. That
   text in a log can mislead the assistant's model is a known limit, which the
   guide and the page say.
+- Previews of pull requests: a preview for a pull request from a fork; code of
+  a pull request that reads the website's files, database or keys, or runs as
+  any user but the preview's own; a preview that opens without its password; and
+  anyone but an admin turning them on.
+- What people without a sign-in reach: the status page at `/status` and the
+  brand on the sign-in page. In scope: a name of a website, customer, program
+  or address on the status page; an answer while it is off; and a logo or
+  support link that does more than show a picture or open a page.
+- The firewall, sign-in blocking and the web application firewall: a way for a
+  customer or visitor to turn them off, to have another address blocked, to see
+  another website's matched requests, or to keep an admin out of SSH. An attack
+  that the web application firewall's rules do not know is not one.
+- The malware scan and its quarantine: a file moved, put back or read outside
+  the website it belongs to, or a scan that runs a file it looks at.
 - The terminal on a website's page: a shell for anyone but an admin's own
   sign-in, as any user but that website's, or with more rights than the
   website has; another sign-in that reads or types in it; one that goes on
@@ -101,7 +115,7 @@ Sifruno for paying customers' sites yet.
 
 - Vulnerabilities in software Sifruno installs (OpenLiteSpeed, LSPHP,
   MariaDB, PowerDNS, Stalwart, Roundcube, restic, phpMyAdmin, WordPress,
-  WP-CLI, AlmaLinux packages), unless the way
+  WP-CLI, ClamAV, fail2ban, the OWASP Core Rule Set, AlmaLinux packages), unless the way
   Sifruno configures or calls it causes them. Report those upstream.
 - Anything that already needs root on the server or a signed-in panel admin,
   unless it lets one customer reach another.

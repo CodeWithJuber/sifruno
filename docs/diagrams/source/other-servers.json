@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Managing websites on another Sifruno server",
+    "locale": "en",
+    "output": "other-servers.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Decides, or runs as root" },
+        "cloud": { "label": "The answer" },
+        "database": { "label": "What is kept here" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 72, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "Servers page", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "panel", "type": "backend", "label": "This panel", "sublabel": "fixed requests only", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "look", "type": "database", "label": "Look only token", "sublabel": "for reading", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "man", "type": "database", "label": "Websites token", "sublabel": "for changes", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "there", "type": "security", "label": "Its panel", "sublabel": "checks the token", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "list", "type": "security", "label": "Its panel", "sublabel": "checks each request", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "read", "type": "cloud", "label": "One reading", "sublabel": "health and websites", "row": 4, "col": 0, "size": [152, 60] },
+    { "id": "helper", "type": "security", "label": "Its Panel helper", "sublabel": "runs as root", "row": 4, "col": 1, "size": [152, 60] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "This server", "wraps": ["panel", "look", "man"] },
+    { "kind": "region", "label": "Other server", "wraps": ["there", "list", "read", "helper"] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "admin", "to": "panel", "label": "signs in", "variant": "emphasis" },
+    { "id": "e2", "from": "panel", "to": "look", "label": "while open" },
+    { "id": "e3", "from": "look", "to": "there", "label": "reads" },
+    { "id": "e4", "from": "there", "to": "read", "label": "answers" },
+    { "id": "e5", "from": "panel", "to": "man", "label": "on a click", "variant": "emphasis" },
+    { "id": "e6", "from": "man", "to": "list", "label": "sent once", "variant": "emphasis" },
+    { "id": "e7", "from": "list", "to": "helper", "label": "asks", "variant": "emphasis" }
+  ]
+}

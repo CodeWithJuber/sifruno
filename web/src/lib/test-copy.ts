@@ -55,4 +55,4 @@ export const copyHas = "A second WordPress website with the same pages, pictures
 export const heldOnCopy = "Search engines are asked to stay away. Mail the website sends is held on the copy, and WordPress's own timed jobs, such as scheduled posts, do not run.";
 export const stillGoesOut = "An order or a payment made on the copy can be real, and a plugin with a service of its own, such as a newsletter, can still send. Turn such plugins off on the copy first.";
 export const notCopied = "Cron jobs, email, Deploy from Git and other databases are not copied.";
-export const notPutLive = "Putting a test copy live in place of the website is not in this version. When you like a change, make it on the website too.";
+export const goesLive = "When you like a change, put the copy live: the website is backed up, then filled from the copy.";

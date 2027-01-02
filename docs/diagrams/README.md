@@ -20,6 +20,27 @@ node "$ARCHIFY/archify/bin/export-svg.mjs" "$work/$name.html" "$work/$name.svg" 
 node docs/diagrams/flatten.mjs "$work/$name.svg" "docs/diagrams/$name.svg" "What the picture says, in a sentence"
 ```
 
+Look at the result in light and dark and at 390 px wide: no label may touch
+another or run out of its box, and each arrow goes where the code goes. Two
+columns keep the text readable on a phone; of the pictures here, the six newest
+are made that way.
+
+| Picture | What it shows | Used in |
+| --- | --- | --- |
+| `architecture` | The parts of Sifruno | the project's README, [architecture](../architecture.md) |
+| `change-request` | The way of a change from the browser to root | architecture |
+| `security-layers` | What stands between the internet and a website | architecture, [features](../features.md) |
+| `people` | Who reaches what, tokens too | architecture |
+| `other-servers` | Two panels and two tokens | architecture, installation |
+| `ai-assistant` | An AI assistant over MCP | architecture, installation |
+| `new-website` | The steps of New website | architecture |
+| `move-website` | Moving a website here | [migration design](../migration-design.md) |
+| `backup-restore` | Backups, and what comes back from them | [installation](../installation.md) |
+| `add-only-backups` | Storage this server cannot delete from | architecture, installation, [the broker](../../internal/hostaccounts/README.md) |
+| `git-deploy` | Deploy from Git | the broker |
+| `git-previews` | A pull request's preview, from start to end | installation, the broker |
+| `email-path` | The way of a message, and the mail queue | installation, the broker |
+
 A picture shows what the code does today. When a change moves an arrow, the
 picture changes in the same pull request.
 

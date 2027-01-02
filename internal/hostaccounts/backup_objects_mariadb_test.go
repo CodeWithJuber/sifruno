@@ -456,7 +456,7 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 	if got, err := e.Snapshots(ctx, target, r); err != nil || len(got) != 0 {
 		t.Fatalf("the account has backups of its own already: %+v %v", got, err)
 	}
-	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 0 {
+	if got, err := e.Prune(ctx, target, nil); err != nil || got.Removed != 0 {
 		t.Fatalf("prune: %+v %v", got, err)
 	}
 }

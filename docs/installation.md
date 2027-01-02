@@ -164,11 +164,13 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
 
    `--public-ip ADDR` is the public IPv4 address that DNS records should point at. Without it the installer takes the address of the server's default route when that one is public. Behind NAT it is not, so give it yourself: until the panel knows the address, a moved website cannot be marked ready for its DNS change and no DNS zone can be hosted here.
 
-   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
+   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)), and `--dns-second` prepares a [second name server](#second-name-server) on another machine. `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
 
    `--containers` also installs Podman, so that an admin can run an app in a container on a website (see [Apps in containers](#apps-in-containers)).
 
    `--waf` also installs a web application firewall: OpenLiteSpeed's ModSecurity module and the OWASP Core Rule Set. It stays off until an admin turns it on (see [The web application firewall](#the-web-application-firewall)).
+
+   `--protect-signins` also installs and starts a firewall, and blocks addresses that keep failing to sign in (see [Sign-in blocking](#sign-in-blocking)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -295,6 +297,8 @@ Every zone, new, changed, signed or turned off, reaches the second server by its
 
 With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.4.0 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
 
+![A message from a mail app, webmail or a website goes to the mail server with a mailbox's password, waits in the mail queue and leaves for the other server. A message from outside passes the spam filter to a mailbox, or through a forwarder into the same queue. An admin lists the queue, tries again or removes, and sees the envelope only.](diagrams/email-path.svg)
+
 **Before you start:**
 
 - Give the mail host an A record with this server's public IPv4 address.
@@ -410,20 +414,6 @@ truncate -s 0 /etc/sifruno/mail/setup &&
 To go back to a pair with a date in its names, put those names in the second and the third line first. Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, or the power goes in the middle, put the cause right and run all of it again from the first line. As long as `/var/lib/stalwart` is missing or empty, the installer refuses to run with `--email`, so that it does not set up an empty mail server beside your mail. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.
 
 The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
-
-**Going back to the older mail server.** Going back to an older Sifruno release (`sifruno-rollback`) leaves the mail server as it is: the older release works with the newer Stalwart, but its installer refuses to run with `--email` ("The mail server here is Stalwart 1.4.0, newer than this release's 1.3.2"). To go back with the mail server too, first go back with `sifruno-rollback`, then as root:
-
-```bash
-systemctl stop stalwart
-mv /var/lib/stalwart /var/lib/stalwart.newer
-cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart
-install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart
-restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart
-truncate -s 0 /etc/sifruno/mail/setup
-systemctl start stalwart
-```
-
-The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 
 ### Webmail
 
@@ -562,6 +552,8 @@ While a website is suspended nothing is read, sent or changed. It goes on when t
 
 An AI assistant that you already use, such as Claude or Cursor, can ask this panel about the server's websites, over the Model Context Protocol (MCP). It only reads: nothing it asks here changes a website or the server. It is off until an admin turns it on. This is not AI help, where the panel itself asks a model you chose.
 
+![An AI assistant sends its API token to the panel. The gate lets it in or refuses; a tool from a fixed list makes one reading through the panel's own API with the same token. Log lines are cleaned of secrets, and the answer goes back marked as data. What the assistant passes on to its AI service has left the server.](diagrams/ai-assistant.svg)
+
 1. Turn it on under **Settings > AI assistants**. The page then shows the address, which is the panel's own with `/mcp` at the end.
 2. Make an API token for the assistant under **Security > API tokens**, one for each assistant. Its access decides what the assistant can read:
 
@@ -631,6 +623,8 @@ An older release has no terminal. It ignores the folder `terminals` in the panel
 
 A panel can show your other Sifruno servers beside its own. With the **Look only** token of the steps below it only looks, and changes nothing there. If you want more, a second token lets it also [suspend, resume and make websites there](#manage-websites-on-another-server). You sign in to each panel as before, and customers and resellers see none of it.
 
+![An admin's Servers page uses two tokens. With the Look only token this panel reads one answer from the other server while the page is open. With the Websites token it sends one fixed request when the admin clicks; the other panel checks it and its own Panel helper does the work.](diagrams/other-servers.svg)
+
 1. On the **other** server, open **Security › API tokens**, choose **New API token**, pick **Look only** and copy the token. A token works for at most a year, so it has to be replaced then. Revoke it there at any time.
 2. On **this** server, open **Settings › Other settings › Servers**, choose **Add a server**, enter the other panel's address (`https://panel.example.net:8443`) and paste the token. Once one is saved, **Servers** is in the menu.
 
@@ -665,7 +659,7 @@ This server keeps the second tokens in `servers/manage.json`, beside the list an
 
 ### More domains on a website
 
-On a website's **Domains** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
+On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
 
 For one website the panel asks at most once an hour, because Let's Encrypt limits how often a server may ask. A domain you add within an hour of the last request gets its certificate when that hour is over. Until then `https://` on that domain gives the browser's certificate warning; no server can show a page of its own there without a certificate for the name. To avoid the wait, add all domains at once. If the panel restarts during that hour, the certificate comes with a later check, within 12 hours. `journalctl -u sifruno | grep acme:` says what the panel asked for and when it asks again.
 
@@ -730,11 +724,40 @@ On a WordPress website's **Overview**, **Make a test copy** makes a second websi
 - A copy has three hours at most. Changing its addresses runs the website's must-use plugins and `wp-config.php`, so each step of that has 15 minutes, and reading one table of its database has 10 minutes, a table the website keeps locked included. A copy that goes past one of these stops, says which, and takes away what it had made. After a copy of a website fails, the next copy of that website can start after 5 minutes.
 - Deleting a copy is deleting a website. Delete the website and its copy stays, and the other way round.
 
-Putting a copy live in place of the website is not in this version. When you like a change, make it on the website too.
+#### Put a test copy live
+
+When you like a change, press **Put this copy live** on the copy's **Overview**, or beside the copy on the website's. The website is filled from the copy; the copy stays as it is. Everybody who has both websites and may restore them has it, customers too; an API token does not.
+
+Choose what goes live, then type the live website's domain:
+
+| | Comes from the copy | Stays on the live website | Is lost on the live website |
+| --- | --- | --- | --- |
+| **Everything** | Files and database: pages, posts, settings, users, plugins, themes, uploads | What the list below names | Every order, comment, post, user, upload and setting that came or changed since the copy was made |
+| **Files only** | WordPress itself, plugins, themes and the other files | The database and the uploads | Plugins, themes and files changed since the copy was made |
+
+- **Backup storage must be set up**, because the backup made just before is the way back. A website whose backup fails is not touched.
+- The live website keeps its domains, certificates, `wp-config.php` with the database's name and password and the keys, protected folders, blocked addresses, PHP version, mail and DNS, and whether search engines are welcome. Folders that are protected on the copy are protected too.
+- Visitors read that the website is being updated (503) while it is filled, and only then. A large website takes longer. The website stays open while the job waits for another backup or restore on the server to end; after an hour of waiting it stops, with nothing changed. Once the website is closed, other backups and restores on the server wait for their turn, at night too, and the database server cannot be restarted from the panel, until the copy is live or the website is back.
+- The home page is asked for before and after, on https when the website sends its visitors there. A copy whose home page fails does not stay live when the website's answered before.
+- The copy's addresses become the website's in the whole database. The plugin that holds the copy's mail, its search engine setting and its switched-off timed jobs stay behind. So does what you added to the copy's `wp-config.php`.
+- With **Everything**, a job that a plugin had waiting on the copy, such as an order email, can run on the live website. With **Files only**, a page or a setting you changed on the copy does not go live, because it is in the database; the copy's WordPress must not be older than the live one's database.
+- **If a step fails**, or the panel or the Panel helper restarts meanwhile, the website is put back by itself, and the page says what happened. When nothing was replaced yet, it only opens again. Else its files come from that backup and its database from a second copy, made after the website was closed, so no order that came between the backup and the closing is lost. Files you add or change on the website after its backup began are not in that backup: the page then says from when on they are lost. A copy that was live already when the panel restarted stays live.
+- If putting it back fails too, for example because the backup storage cannot be reached for more than an hour, the page says so and says whether visitors can open the website. The panel looks at the website every minute, also after a restart, and tries to put a closed one back again by itself for a week, every 4 hours at least. It does not do that while the website is suspended. When the cause is put right, press **Put the website back** to have it done at once; a week of tries follows that press too.
+- **A copy whose home page fails** is put back once, at once. If that does not work, if its backup takes more than ten minutes to get ready, or if the panel restarts meanwhile, and the copy is open, it stays live as it is: people may use it by then. The page says so, and you press **Put the website back** or **Keep it as it is**.
+- **Once the website has been open**, because you or a restore opened it, or because its `wp-config.php` is not there any more, the panel does not touch it by itself, also when it is closed again. A press of **Put the website back** for a closed website stops too when somebody opens it before it is back. The page says what is still the copy's, and what came since it opened is lost when you press **Put the website back**. Press **Keep it as it is** instead when it is good as it is: what could put it back is then deleted from the server.
+- **Put the website back** closes an open website only when its own files are unpacked from the backup. If that backup is not in the storage any more, nothing is changed, and the page says so and what you can restore instead. The panel's own clean-up of old backups does not delete the one a website still goes back to.
+- It has to write a few lines into the website's `public_html/wp-config.php` to close it. If that file is a link, or is not saved as plain text (UTF-8), the page names it, and nothing is changed.
+- Only if that does not help, restore the backup the page names, with **Files and database**, on the website's **Backups** page. That opens the website again, but orders that came after that backup are not in it. With **Files** alone the website opens too, its database is still the copy's or a part of it, and the page says so; **Put the website back** then brings its own back. Until the website is whole, the second copy of its database is kept on the server, as `mariadb-dump` made it, in a folder of root's under `/var/lib/sifruno-broker/backup/live/`: for as long as the website is closed, or for 30 days once it was open. Copy it before you restore the database when those orders matter.
+- While a website is closed like this, no backup is made of it, by hand or at night, and the page says why: such a backup would close the website again when it is restored.
+- **To go back** afterwards, press **Open that backup** and restore it. What came to the website after that backup is then lost, and files that only the copy had stay until you delete them.
+- Refused, with the reason: a suspended or partly deleted website, one with another job running (one of the file manager too), a network of websites (multisite), two WordPress with a different table prefix, and too little disk space for both and for going back. The live website's disk limit has to hold the copy's files beside everything else in its home that stays, such as its mail. With **Files only** also an uploads folder that is a link to another place, or has one in it: put the files themselves there first.
+- **Known limits.** Only visitors of the website's WordPress are kept out while it is filled. What writes past it can lose what it writes in that time, or write it into the copy's tables: a cron job or a terminal or SFTP session that starts after the website was closed, and another program in `public_html` or a second WordPress that uses the same database. Pause those first. What runs as the website's user when it is closed, and when it opens again, is ended: a page that has not finished after five seconds, a cron job, an open terminal or SFTP session. Another program's files in `public_html` are part of the website: the copy's take their place.
 
 ### Previews of pull requests
 
 For a website that takes its files from Git, an admin can turn on **Previews of pull requests** on its **Files** page, under **Deploy from Git**, **Details**. Each open pull request (merge request on GitLab) from a branch of the same repository then gets a copy of the website's files at an address of its own. The customers of the website see the previews and their password on the same page; only an admin turns them on or off, because each takes room on the server beyond the website's plan.
+
+![The website's own user reads the pull requests of its repository. For a new one the panel has a hosting account made, sets a password, then adds the files, and asks for a certificate. New commits update the files. When the pull request is closed, the account and its files are taken away.](diagrams/git-previews.svg)
 
 - **A fork's pull request never gets one.** Anyone can open such a pull request, and its code is a stranger's. The panel asks the repository for its branches and its pull requests (`git ls-remote`), and takes only a pull request whose newest commit is the newest commit of a branch in the repository itself. What it deploys is that branch. This needs no token and no access to the Git host's API. It works with GitHub, GitLab and Gitea; Bitbucket does not list its pull requests this way, so nothing appears for it.
 - **The address** is like `pr7-3fa2c1.203-0-113-10.sslip.io`. [sslip.io](https://sslip.io) is a public service that answers each such name with the IPv4 address in it, so you make no DNS record. The panel takes the address from `--dns-ip`, and the page says so when that is missing or not an address other computers can reach. With an address inside a private network, such as an office's `192.168.1.20`, a preview opens only inside that network and gets no certificate, so its password is not protected on the way; the page says that too. Otherwise each preview gets a free certificate when websites here do. Let's Encrypt counts certificates per domain, and everyone who uses sslip.io shares that count, so it can refuse one: the preview then answers on `http://`, says so, and the panel asks again every hour.
@@ -967,6 +990,8 @@ A website's code can also come from a Git repository ([Deploy from Git](../inter
 
 With an ordinary SFTP storage, whoever gets root on this server can delete every backup too: the key for it is here. Under **Server > Backups**, **Set up backup storage** (or **Change**), choose **Storage this server can only add to** instead. Then the storage server starts [rclone](https://rclone.org/commands/rclone_serve_restic/) for this server's key and nothing else, and rclone takes new backups but refuses to delete or change one. SSH stays the only way in, and nothing new is installed on this server.
 
+![The Panel helper sends encrypted backups with an SSH key that starts only rclone on the storage server. rclone adds new files and refuses to delete or change one. A nightly check tries that and says Locked, or Not locked when it was not refused. Old backups are removed on the storage server itself.](diagrams/add-only-backups.svg)
+
 **On the storage server**, as root. The page shows these lines with your user, folder and key filled in:
 
 1. Install rclone and restic from the system's packages: `dnf install epel-release && dnf install rclone restic`, or `apt install rclone restic`. rclone has to be at `/usr/bin/rclone`. Versions 1.60.1, 1.74.4 and 1.76.1 were tried; take 1.75 or newer where you can, because it fixes a path flaw in older versions ([CVE-2026-71309](https://github.com/rclone/rclone/security/advisories/GHSA-45pq-889g-fcgh); its advisory saw no way out of a folder on a local disk).
@@ -1130,11 +1155,11 @@ To have the panel back, install Sifruno again with the options the command print
 
 A release without this command: follow **step 1 only** of [Roll back](#roll-back), then remove the programs and the panel's pages with `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Look into `/var/lib/sifruno-mailfile` first, as above.
 
-The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 12 below put each of them back.
+The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 14 below put each of them back.
 
 ### Roll back
 
-The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this.
+The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this. Steps 13 and 14 each start in the panel, so do that part while the panel still runs.
 
 1. Stop and remove Sifruno's units:
 
@@ -1232,6 +1257,21 @@ The installer prints these steps with the real backup names at the end of every 
     rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
     semanage port -d -p tcp 18053
     ```
+
+13. With `--containers`: on each website that has an app, press **Back to PHP** first, which removes the app and its image. If nothing else uses Podman, take it off:
+
+    ```bash
+    dnf remove podman
+    ```
+
+14. With `--waf`: turn the web application firewall off on the panel's Security page first, so that no website's config reads its rules. Then remove its rules, its log and, if nothing else uses it, the module:
+
+    ```bash
+    rm -rf /etc/sifruno/waf /var/log/sifruno-waf /etc/logrotate.d/sifruno-waf
+    dnf remove ols-modsecurity
+    ```
+
+    If Sifruno stays and only the firewall goes, run the installer again without `--waf` before you remove them. The same holds for `--containers`.
 
 Packages, the `sifpanel` and `sifpma` users (with `--email` also `stalwart` and `sifwebmail`), websites and databases stay. Remove them by hand if you want them gone.
 

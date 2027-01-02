@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "What stands between the internet and a website",
+    "locale": "en",
+    "output": "security-layers.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person" },
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Runs as root" },
+        "cloud": { "label": "A service here" },
+        "database": { "label": "What is kept" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 56, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "out", "type": "external", "label": "Anyone", "sublabel": "on the internet", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "fw", "type": "cloud", "label": "Firewall", "sublabel": "only open ports", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "waf", "type": "cloud", "label": "Web firewall", "sublabel": "in the web server", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "site", "type": "database", "label": "Website", "sublabel": "its own Linux user", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "scan", "type": "backend", "label": "Malware scan", "sublabel": "as that user", "row": 4, "col": 0, "size": [152, 60] },
+    { "id": "quar", "type": "database", "label": "Quarantine", "sublabel": "30 days, root only", "row": 5, "col": 0, "size": [152, 60] },
+    { "id": "ban", "type": "cloud", "label": "Sign-in blocking", "sublabel": "5 wrong sign-ins", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "helper", "type": "security", "label": "Panel helper", "sublabel": "fixed list, as root", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "panel", "type": "backend", "label": "The panel", "sublabel": "checks who asks", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "turns each one on", "row": 4, "col": 1, "size": [152, 60] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "out", "to": "fw", "label": "arrives", "variant": "emphasis" },
+    { "id": "e2", "from": "fw", "to": "waf", "label": "web request", "variant": "emphasis" },
+    { "id": "e3", "from": "waf", "to": "site", "label": "allowed", "variant": "emphasis" },
+    { "id": "e4", "from": "site", "to": "scan", "label": "files read" },
+    { "id": "e5", "from": "ban", "to": "fw", "label": "shuts out", "variant": "security" },
+    { "id": "e6", "from": "scan", "to": "quar", "label": "by hand", "variant": "security" },
+    { "id": "e7", "from": "admin", "to": "panel", "label": "decides", "variant": "emphasis" },
+    { "id": "e8", "from": "panel", "to": "helper", "label": "asks", "variant": "emphasis" },
+    { "id": "e9", "from": "helper", "to": "ban", "label": "sets" },
+    { "id": "e10", "from": "helper", "to": "waf", "label": "sets" },
+    { "id": "e11", "from": "helper", "to": "scan", "label": "starts" }
+  ]
+}

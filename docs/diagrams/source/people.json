@@ -15,7 +15,7 @@
       }
     }
   },
-  "layout": { "mode": "grid", "cols": 4, "gapX": 88, "gapY": 84, "cellW": 140, "cellH": 60 },
+  "layout": { "mode": "grid", "cols": 4, "gapX": 88, "gapY": 60, "cellW": 140, "cellH": 60 },
   "components": [
     { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "up to 16, all equal", "row": 0, "col": 0, "size": [140, 60] },
     { "id": "reseller", "type": "frontend", "label": "Reseller", "sublabel": "has its own customers", "row": 0, "col": 1, "size": [140, 60] },
@@ -24,7 +24,12 @@
     { "id": "server", "type": "cloud", "label": "Whole server", "sublabel": "and every website", "row": 1, "col": 0, "size": [140, 60] },
     { "id": "sites", "type": "cloud", "label": "Given websites", "sublabel": "no others", "row": 1, "col": 2, "size": [140, 60] },
     { "id": "billing", "type": "external", "label": "Billing system", "sublabel": "WHMCS, FOSSBilling", "row": 2, "col": 0, "size": [140, 60] },
-    { "id": "token", "type": "security", "label": "Token's scope", "sublabel": "only the billing calls", "row": 2, "col": 1, "size": [140, 60] },
+    { "id": "other", "type": "external", "label": "Other Sifruno", "sublabel": "its Servers page", "row": 3, "col": 0, "size": [140, 60] },
+    { "id": "assistant", "type": "external", "label": "AI assistant", "sublabel": "at /mcp, if turned on", "row": 4, "col": 0, "size": [140, 60] },
+    { "id": "anyone", "type": "frontend", "label": "Anyone", "sublabel": "not signed in", "row": 3, "col": 3, "size": [140, 60] },
+    { "id": "status", "type": "cloud", "label": "Status page", "sublabel": "if turned on", "row": 4, "col": 3, "size": [140, 60] },
+    { "id": "readings", "type": "cloud", "label": "Readings", "sublabel": "no changes", "row": 4, "col": 2, "size": [140, 60] },
+    { "id": "token", "type": "security", "label": "Token's scope", "sublabel": "only its own calls", "row": 3, "col": 1, "size": [140, 60] },
     { "id": "life", "type": "cloud", "label": "A website's life", "sublabel": "make, suspend, delete", "row": 2, "col": 2, "size": [140, 60] }
   ],
   "connections": [
@@ -37,6 +42,10 @@
     { "id": "u3", "from": "customer", "to": "sites", "label": "works on" },
     { "id": "u4", "from": "person", "to": "sites", "label": "works on" },
     { "id": "b1", "from": "billing", "to": "token", "label": "API token" },
+    { "id": "b3", "from": "other", "to": "token", "label": "API token" },
+    { "id": "b4", "from": "assistant", "to": "token", "label": "API token" },
+    { "id": "b5", "from": "token", "to": "readings", "label": "looks" },
+    { "id": "o1", "from": "anyone", "to": "status", "label": "reads" },
     { "id": "b2", "from": "token", "to": "life", "label": "runs" }
   ]
 }

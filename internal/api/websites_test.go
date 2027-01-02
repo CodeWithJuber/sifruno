@@ -43,6 +43,9 @@ type sitesBroker struct {
 	changes     []string
 	changeErr   error
 	busyDeletes int
+	// hold, when set before the first request, keeps Create waiting until it
+	// is closed.
+	hold chan struct{}
 }
 
 // changed applies one change to an account at its revision, as the broker
@@ -76,6 +79,9 @@ func (b *sitesBroker) List(context.Context) ([]hostaccounts.Account, error) {
 	return slices.Clone(b.accounts), nil
 }
 func (b *sitesBroker) Create(_ context.Context, in hostaccounts.CreateInput, _ string) (hostaccounts.Account, error) {
+	if b.hold != nil {
+		<-b.hold
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.next++

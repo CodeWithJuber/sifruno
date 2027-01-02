@@ -36,6 +36,9 @@
 
 - When the websites cannot be read on **Customers**, an admin no longer reads
   "Your websites could not be loaded", which is meant for a customer.
+- **Update all** for WordPress says that the update is starting until the server
+  has taken it. It said "Backing up the website" from the press on, although
+  reloading the page at once meant that no update ran.
 
 ## [0.9.9] - 2027-01-02
 

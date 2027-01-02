@@ -1,0 +1,164 @@
+# 2027-01-02 dev VM run: proof.sh wordpress-updates, with a customer who updates its own website: 89 passed, 0 failed
+# The panel and the Panel helper of a joined build (93734e4c), with "Starting the update" on the page until the server has taken it.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+# openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64
+LSCache stores folder: root 711 /var/lib/sifruno-lscache
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:42505 as sifpanel
+## The admin signs in
+PASS  the admin is signed in
+## Backup storage, which an update needs
+  the server's own copy is running; trying again when it has finished
+PASS  the admin sets up backup storage
+## The wizard makes a WordPress website
+PASS  the wizard starts
+PASS  wpup19498.proof.test is made
+PASS  the website answers
+## An old classic-editor, put in as the website's own user
+Installing Classic Editor (1.6.5)
+Downloading installation package from https://downloads.wordpress.org/plugin/classic-editor.1.6.5.zip...
+Unpacking the package...
+Installing the plugin...
+Removing the old version of the plugin...
+Plugin updated successfully.
+Activating 'classic-editor'...
+Plugin 'classic-editor' activated.
+Success: Installed 1 of 1 plugins.
+PASS  classic-editor 1.6.5 is installed
+PASS  every file of the website is its user's before the update
+## Check for updates
+  listed: classic-editor 1.6.5 1.7.0
+PASS  the page lists classic-editor 1.6.5 and a newer version
+PASS  the check's WP-CLI ran as the website's user, never as root or another
+PASS  the check changed nothing
+PASS  updates-found fits at 390 px
+PASS  updates-found fits at 1440 px
+## Update all
+PASS  the dialog says the website is backed up first
+PASS  the page shows the update's result
+  the page says: WordPress update finished Jan 2, 2027, 4:35 AM 1 plugin was updated, and the home page answers as it did before. Started by an admin. Technical details
+PASS  the page says it finished and the home page answers as before
+PASS  it names what was updated, and WordPress itself only if that was listed
+PASS  the website's header says it is backed up now
+PASS  the update's WP-CLI ran as the website's user, never as root or another
+PASS  updated fits at 390 px
+PASS  updated fits at 1440 px
+PASS  a backup was made just before, and is listed first
+PASS  classic-editor on the server is now 1.7.0
+PASS  every file of the website is still its user's
+PASS  nothing is left behind: no maintenance file, unpacked download, WP-CLI or unit
+PASS  the website still answers
+PASS  a new check finds nothing left to update
+## An update that cannot be downloaded
+Installing Classic Editor (1.6.5)
+Downloading installation package from https://downloads.wordpress.org/plugin/classic-editor.1.6.5.zip...
+Using cached file '/home/wpup19498/.wp-cli/cache/plugin/classic-editor-1.6.5.zip'...
+Unpacking the package...
+Installing the plugin...
+Removing the old version of the plugin...
+Plugin updated successfully.
+Activating 'classic-editor'...
+Plugin 'classic-editor' activated.
+Success: Installed 1 of 1 plugins.
+PASS  only classic-editor is due again
+PASS  downloads.wordpress.org answered before the block and does not now
+PASS  the dialog says the website is backed up first
+PASS  the page shows the update's result
+  the page says: WordPress update failed Jan 2, 2027, 4:37 AM The update stopped while updating the plugins. Anything listed before it was updated. If the website does not work, restore the backup taken just before the update. Started by an admin. Technical details
+PASS  the page says the update failed while updating the plugins, and to restore if the website does not work
+PASS  it says where that backup is
+PASS  WordPress's own words are under Technical details
+PASS  failed fits at 390 px
+PASS  failed fits at 1440 px
+PASS  classic-editor is still 1.6.5, whole and its user's
+PASS  the failure leaves no maintenance file, WP-CLI or unit
+PASS  the website answers after the failed update
+## An old WordPress, theme and plugin, on a website without an administrator
+Success: Added the constant 'AUTOMATIC_UPDATER_DISABLED' to the 'wp-config.php' file with the raw value 'true'.
+Updating to version 7.1.5 (en_US)...
+Downloading update from https://wordpress.org/wordpress-7.1.5.zip...
+Unpacking the update...
+Cleaning up files...
+No old files were removed.
+Cleaning up files...
+173 files cleaned up.
+Success: WordPress updated successfully.
+Success: Updated 'db_version' option.
+Installing Twenty Twenty-Four (1.1)
+Downloading installation package from https://downloads.wordpress.org/theme/twentytwentyfour.1.1.zip...
+Unpacking the package...
+Installing the theme...
+Removing the old version of the theme...
+Theme updated successfully.
+Success: Installed 1 of 1 themes.
+Success: Added proofadmin (1) to http://wpup19498.proof.test as subscriber.
+  on the server: {"wordpress":"7.1.5","files_db":"61833","db":"61833","theme":"1.1","administrators":"0","checksums":"ok"}
+PASS  WordPress 7.1.5 with its database, and twentytwentyfour 1.1, are installed
+PASS  the website has no administrator
+PASS  the website answers with the old WordPress
+  listed: WordPress 7.1.5 7.2, classic-editor 1.6.5 1.7.0, twentytwentyfour 1.1 1.6
+PASS  the page lists WordPress, the theme and the plugin with newer versions
+PASS  all-found fits at 390 px
+PASS  all-found fits at 1440 px
+PASS  the dialog says the website is backed up first
+PASS  the page shows the update's result
+  the page says: WordPress update finished Jan 2, 2027, 4:41 AM WordPress was updated to 7.2, with 1 plugin and 1 theme, and the home page answers as it did before. Started by an admin. Technical details
+PASS  the page says WordPress was updated to 7.2, with a plugin and a theme
+PASS  the WP-CLI that updated WordPress ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the database ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the plugin ran as the website's user, and none as root or another
+PASS  the WP-CLI that updated the theme ran as the website's user, and none as root or another
+  on the server: {"wordpress":"7.2","files_db":"64486","db":"64486","theme":"1.6","administrators":"0","checksums":"ok"}
+PASS  WordPress on the server is now 7.2, each of its files as wordpress.org has it
+PASS  its database was upgraded with it
+PASS  twentytwentyfour is now 1.6, although its folder is a Git checkout
+PASS  classic-editor is now 1.7.0
+PASS  the website still has no administrator
+PASS  every file is still its user's, and nothing is left behind
+PASS  the website answers with the new WordPress
+PASS  all-updated fits at 390 px
+PASS  all-updated fits at 1440 px
+## The website's customer checks and updates it
+Installing Classic Editor (1.6.5)
+Downloading installation package from https://downloads.wordpress.org/plugin/classic-editor.1.6.5.zip...
+Using cached file '/home/wpup19498/.wp-cli/cache/plugin/classic-editor-1.6.5.zip'...
+Unpacking the package...
+Installing the plugin...
+Removing the old version of the plugin...
+Plugin updated successfully.
+Activating 'classic-editor'...
+Plugin 'classic-editor' activated.
+Success: Installed 1 of 1 plugins.
+PASS  the admin makes a login for the website's customer
+PASS  the customer finds WordPress updates on its website's Overview
+PASS  its check lists classic-editor 1.6.5, and its WP-CLI ran as the website's user
+PASS  customer-found fits at 390 px
+PASS  customer-found fits at 1440 px
+PASS  it cannot name a plugin that its check did not list
+PASS  the dialog says the website is backed up first
+PASS  after a reload the page goes on following the update
+PASS  the page shows the update's result
+  the page says: WordPress update finished Jan 2, 2027, 4:44 AM 1 plugin was updated, and the home page answers as it did before. Started by qawpcxcfci. Technical details
+PASS  the customer reads that it finished and the home page answers as before
+PASS  classic-editor on the server is 1.7.0, every file its user's, and nothing is left behind
+PASS  the website answers after the customer's update
+PASS  the result is still there after another reload
+PASS  customer-updated fits at 390 px
+PASS  customer-updated fits at 1440 px
+## How often a customer may
+PASS  a second update of the day starts and makes its backup
+PASS  a third update of the day starts and makes its backup
+PASS  the fourth is refused, and says why and when it may be tried again
+PASS  nothing was started for it
+PASS  the admin may still update the website
+## A website suspended after its page was opened
+PASS  the website is suspended
+  the page says: The website was not checked for WordPress updates. This website is suspended or not set up yet, so it cannot be checked for updates. Whoever runs this server can resume it. Technical details
+PASS  Check for updates says the website is suspended and who can resume it
+PASS  suspended fits at 390 px
+PASS  suspended fits at 1440 px
+PASS  the website is resumed
+PASS  no page errors
+## The website is deleted
+PASS  wpup19498.proof.test is deleted
+87 passed, 0 failed

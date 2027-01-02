@@ -786,6 +786,7 @@
   "The website's plan does not include restoring backups. Ask {host} to restore the one taken just before the update.": "इस वेबसाइट के प्लान में Backup वापस लाना शामिल नहीं है। अपडेट से ठीक पहले लिया गया Backup {host} वापस ला सकता है, उससे कहें।",
   "Open the website to check it, then check for updates again. If it does not work, ask {host} to restore the backup taken just before the update.": "वेबसाइट खोलकर देखें, फिर अपडेट दोबारा जाँचें। वेबसाइट न चले तो अपडेट से ठीक पहले लिया गया Backup {host} वापस ला सकता है, उससे कहें।",
   "The update keeps running on the server. Wait a few minutes, reload the page, then check for updates again to see what is left.": "अपडेट सर्वर पर चलता रहेगा। कुछ मिनट रुकें, पेज दोबारा खोलें, फिर अपडेट जाँचें कि क्या बाकी है।",
+  "Starting the update. Keep this page open until the backup starts.": "अपडेट शुरू हो रहा है। बैकअप शुरू होने तक यह पेज खुला रखें।",
   "Backing up the website, then updating WordPress. This can take several minutes.": "वेबसाइट का Backup, फिर WordPress का अपडेट हो रहा है। इसमें कई मिनट लग सकते हैं।",
   "The website was not checked for WordPress updates.": "वेबसाइट के WordPress अपडेट नहीं जाँचे गए।",
   "Check for updates": "अपडेट जाँचें",

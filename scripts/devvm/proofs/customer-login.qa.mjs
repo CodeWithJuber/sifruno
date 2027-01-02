@@ -79,7 +79,7 @@ async function backupsUntil(page, accountId, what, fn) {
 }
 
 // The menu of a website's panel, for a customer.
-const websiteMenu = "Overview,Files,Databases,Domains and SSL,Email,Backups,Cron jobs,Logs,Settings";
+const websiteMenu = "Overview,Files,Databases,Domains and SSL,Protection,Email,Backups,Cron jobs,Logs,Settings";
 // The controls only an admin may use, counted on the pages that carry them:
 // Websites (with Move a website here since eb09a4b), one website's
 // Settings page and its Backups page.
@@ -739,7 +739,7 @@ try {
     check("the customer's name in the list opens its page", path(admin) === `/customers/logins/${customer}` && (await admin.locator("#page-title").innerText()).trim() === customer, path(admin));
     const site = part("customer-website");
     await shows(admin, site);
-    check("it has the customer's one website, active, and not the other", (await site.count()) === 1 && (await site.getAttribute("data-domain")) === siteA.domain && (await site.getByTestId("website-status").getAttribute("data-state")) === "active" && !(await words("customer-page")).includes(siteB.domain), await words("customer-websites"));
+    check("it has the customer's one website, active, and not the other", (await site.count()) === 1 && (await site.getAttribute("data-domain")) === siteA.domain && (await site.getByTestId("website-status").getAttribute("data-state")) === "active" && !(await words("customer-websites")).includes(siteB.domain), await words("customer-websites"));
     check("its sign-in and two-step sign-in are as they are", (await words("customer-two-step")).includes("Set up"), await words("customer-details"));
     // The customer signed in by the setup link, then with its password.
     const signIns = JSON.parse((await call(admin, "GET", `/api/v1/activity?customer=${customer}&sign_ins=true&limit=1`)).text).items ?? [];
@@ -761,12 +761,18 @@ try {
     const paused = await call(admin, "POST", `/api/v1/websites/sites/${siteB.account_id}/state`, { state: "suspended", expected_revision: await settingsOf(siteB.account_id) });
     const back = await call(admin, "POST", `/api/v1/websites/sites/${siteB.account_id}/state`, { state: "active", expected_revision: await settingsOf(siteB.account_id) });
     check("the admin suspends the other website and resumes it", paused.status === 200 && back.status === 200, `HTTP ${paused.status} ${back.status}`);
-    const everyone = (await call(admin, "GET", "/api/v1/activity?limit=100")).text, only = (await call(admin, "GET", `/api/v1/activity?customer=${customer}&limit=100`)).text;
-    check("the record of everyone has that, and the customer's does not", everyone.includes(siteB.account_id) && !only.includes(siteB.account_id) && only.includes(siteA.account_id));
+    // The customer's own refused tries on that website, made above, stay in its
+    // record; what the admin did there is in the record of everyone alone.
+    const entriesOf = async (query) => JSON.parse((await call(admin, "GET", `/api/v1/activity?limit=100${query}`)).text).items ?? [];
+    const everyone = await entriesOf(""), only = await entriesOf(`&customer=${customer}`);
+    const onOther = (items) => items.filter((entry) => entry.ids?.account_id === siteB.account_id);
+    const byCustomer = (entry) => entry.actor.includes(`customer:${customer}`);
+    check("the record of everyone has that, and the customer's does not", ["suspended", "active"].every((variant) => onOther(everyone).some((entry) => !byCustomer(entry) && entry.variant === variant)) && onOther(only).every(byCustomer), JSON.stringify(onOther(only).map((entry) => [entry.actor, entry.operation, entry.variant])));
+    check("its own website's changes are in it, the admin's too", only.some((entry) => entry.ids?.account_id === siteA.account_id && !byCustomer(entry)));
     await part("customer-all-activity").click();
     await shows(admin, "activity-customer");
     await shows(admin, "activity-entry");
-    check("All activity opens Activity for this customer alone", path(admin) === "/activity" && new URL(admin.url()).searchParams.get("customer") === customer && !(await words("activity-log")).includes(siteB.domain), admin.url());
+    check("All activity opens Activity for this customer alone", path(admin) === "/activity" && new URL(admin.url()).searchParams.get("customer") === customer, admin.url());
     await admin.screenshot({ path: join(outDir, "1440-admin-customer-activity.png"), fullPage: true });
     await part("activity-tab-sign-ins").click();
     await shows(admin, part("activity-sign-ins").getByTestId("activity-entry"));

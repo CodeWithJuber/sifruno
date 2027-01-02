@@ -42,9 +42,13 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 257);
+  assert.equal(Object.keys(aw.sentences).length, 297);
+  assert.deepEqual(aw.targets(entry({ operation: "dismiss-security-check", route: "/api/v1/security/advice/dismiss", ids: { check: "signin_blocking" } }), undefined), [{ kind: "named", label: "Check", value: "signin blocking" }]);
   const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
   assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);
+  const queue = entry({ operation: "remove-mail-queue", route: "/api/v1/mail-queue/remove", ids: { messages: "12" } });
+  assert.equal(aw.what(queue), "Removed messages from the mail queue");
+  assert.deepEqual(aw.targets(queue, domains), [{ kind: "named", label: "Messages", value: "12" }]);
   const note = entry({ operation: "set-website-note", route: "/api/v1/websites/sites/{account_id}/note" });
   assert.equal(aw.what(note), "Changed the admin's note of a website");
   assert.deepEqual(aw.targets(note, domains), [{ kind: "website", accountId: siteId, domain: "bakery.example.com" }]);
@@ -82,6 +86,11 @@ test("the outcome shows only when the change was not done", () => {
   assert.equal(aw.outcome(entry({ status: 404 })), "Failed");
   assert.equal(aw.outcome(entry({ status: 409 })), "Failed");
   assert.equal(aw.outcome(entry({ status: 503 })), "Failed");
+  const unsure = entry({ operation: "set-server-website-state", variant: "suspended-unknown", status: 503, route: "/api/v1/servers/{id}/websites/{website_id}/state", ids: { id: siteId, website_id: siteId, server: "web2.example.com", server_domain: "shop.example.com" } });
+  assert.equal(aw.outcome(unsure), "Not known");
+  assert.match(aw.what(unsure), /may not have been done/);
+  // A website of another server is never linked as one of this server's.
+  assert.deepEqual(aw.targets(unsure, domains), [{ kind: "named", label: "Website there", value: "shop.example.com" }, { kind: "named", label: "Server", value: "web2.example.com" }]);
 });
 
 test("what a change was about: a website by its domain, a deleted one, named ids", () => {

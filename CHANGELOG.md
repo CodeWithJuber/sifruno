@@ -2,6 +2,174 @@
 
 ## [Unreleased]
 
+## [0.9.8] - 2027-01-02
+
+A status page, previews of pull requests, a test copy that can go live, your own
+brand, AI assistants that can ask about your websites, the panel in Arabic, and
+the firewall on AlmaLinux 9.9.
+After an update the **Security** page shows its score and **Server** has the mail
+queue; everything else waits until somebody turns it on. There is nothing to do
+before you update. With 0.9.7 on AlmaLinux 9.9, update first and turn the
+firewall or sign-in blocking on afterwards.
+
+### Added
+
+- **Put a test copy live.** A test copy's page and its website's page have
+  **Put this copy live**: the website is filled from the copy. Choose
+  **Everything**, files and database, or **Files only**, which leaves the
+  website's database and uploads alone. The dialog says what is lost on the live
+  website with each: with Everything, every order, comment and post that came
+  since the copy was made. The website is backed up first, so backup storage must
+  be set up; it reads "being updated" (503) only while it is filled, and keeps its
+  domains, certificates, database password, protected folders, PHP version, email
+  and DNS. When a step fails, or the panel restarts, the website is put back by
+  itself: its files from that backup, and its database with every order that came
+  until it was closed. If that cannot be done yet, the panel goes on trying, and
+  the page has **Put the website back**. A website that somebody has opened
+  meanwhile is never changed by itself: you put it back, or choose **Keep it as it
+  is**. Afterwards the page leads to that backup, which is the way back. Whoever
+  has both websites can do it, customers too. It is tested, but it has not run on a
+  whole server with a real website yet: try it first on a website that may break.
+- **The panel in Arabic, laid out from right to left.** Choose العربية as the
+  language on your account page. The menu moves to the right, and lists, forms,
+  menus and arrows follow. The same screens are translated as in Roman Urdu and
+  Hindi: the sign-in screen, the menus, the customer's Home, the Websites list
+  and the names of actions in search. The other screens are still in English and
+  read correctly in the right-to-left page; domains, paths, commands and log
+  lines stay from left to right. Counts take the right Arabic plural, and search
+  takes Arabic words with or without the hamza. No native speaker has checked
+  the Arabic yet ([docs/translations.md](docs/translations.md)).
+- **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
+  a name, a PNG or WebP logo, where customers get help and an accent colour.
+  Customers and the sign-in page then show it in place of Sifruno, and the
+  email with a setup link names it; admins keep seeing Sifruno. A reseller sets
+  its own on **Account**, which only its customers see, in place of yours. One
+  press removes a brand again. With none set, nothing changes.
+- **Mail queue.** Under **Server**, **Mail queue**, an admin sees the messages
+  that wait to leave the server: from, to, whose mailbox or website, size, since
+  when, the next try, and in plain words why each was not delivered yet. Who
+  sends most is at the top, so a mailbox somebody broke into is found without
+  SSH. An admin can have messages tried now or removed, one or many at once, and
+  open the website's Email page to give the mailbox a new password. Subjects and
+  texts are never read. On a server that hosts email, the update gives Sifruno
+  the right to manage the queue.
+- **Previews of pull requests.** For a website that takes its files from Git, an
+  admin can turn on previews under **Files**, **Deploy from Git**. Each pull
+  request from a branch of the same repository then gets its files at an address
+  of its own, behind a password, with no DNS record to make. It follows the
+  branch, and goes when the branch is deleted or after 14 days without a commit.
+  A pull request from a fork never gets one. A preview has its own Linux user
+  and cannot read the website's files; it has no database. Before going back to
+  an older release, turn previews off: `sifruno-rollback` refuses a release
+  whose Panel helper could not read this server's records, and changes nothing.
+- **Manage websites on your other servers.** The **Servers** page now says what
+  each server runs: websites, email and DNS, as that server reads it from its
+  own services. With a second token, **Websites only** access, an admin can also
+  suspend a website there with a reason, resume it, and make a new WordPress
+  website and follow it to its end. It is off for each server until an admin
+  saves that token, and the page says first what the token allows and what it
+  means if somebody breaks into this server. A change whose answer is lost is
+  never sent again by itself: the page says that the outcome is not known and
+  looks at the website there. A change goes on when the page is closed, and the
+  server's row keeps a note of it until it is known to be done. Deleting a
+  website stays with that server's own panel. A server with an older Sifruno
+  goes on being shown.
+- **AI assistants.** An assistant such as Claude or Cursor can connect to the
+  panel over MCP with an API token and ask about the server's websites: their
+  state, versions, certificates, disk space, traffic, backups and error logs,
+  and the server's health. It only reads, and sees no more than its token may
+  read in the API. Off until an admin turns it on under **Settings**, **AI
+  assistants**.
+- **Backups this server cannot delete.** When you set up backup storage you can
+  now choose storage this server can only add to. Whoever breaks into this
+  server then cannot delete the backups there. The storage server needs rclone
+  and one line for this server's key, which the page shows. The panel does not
+  take that on trust: at set-up, every night and with **Check now** it tries to
+  delete a small file of its own there, and says **Locked**, **Not locked** or
+  **Not known**. Old backups are then removed by the storage server, with the
+  lines the page gives for it, and the page shows how much is stored. The
+  backups need a folder of their own there: not the backup user's home, and no
+  folder above one. The page gives the lines that make it, and the panel
+  refuses a folder that may be a home. SFTP
+  storages stay as they are. Before you go back to 0.9.7 with such a storage,
+  read [Backups this server cannot
+  delete](docs/installation.md#backups-this-server-cannot-delete) and the part
+  on going back.
+- **A status page.** Under **Settings**, **Status page**, an admin turns on a
+  page that anyone can open at `/status` without signing in. It says whether
+  websites, email, databases, DNS and the control panel work now, have a problem
+  or are not known, and shows what the admin writes about a problem or planned
+  maintenance, with updates; what is over stays for 7 days. It carries your
+  brand, in English, Arabic, Hindi or Roman Urdu, and names no program, address, website
+  or customer. It is off until you turn it on. It runs on the same server, so it
+  is down when the whole server is; the installation guide says what to put
+  outside.
+- **Your own limits for alerts.** Under **Settings**, **Alerts**, **Change
+  limits**, an admin sets from which percent on the server's disk, a website's
+  disk space and a website's traffic for the month need attention: any from 50
+  to 99. Until then they stay at 85%, 80% and 80%. A website that is full, or
+  used all its traffic, is an alert at any limit, and what customers see and are
+  emailed does not change.
+- **How safe is this server.** The **Security** page opens with a score, such as
+  "7 of 10 checks are good", and the checks that need work first. Each says what
+  was found, why it matters, and opens the screen that puts it right: two-step
+  sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
+  versions, updates, the web application firewall, certificates, backups, the
+  weekly malware scan, unused API tokens and alerts. What the panel could not
+  read, or cannot be sure of, such as a clean malware scan of more than two weeks
+  ago, is "Not known" and counts neither way. An admin can set a check aside
+  with a reason, and bring it back. Nothing new is asked of the server or of
+  the internet for it.
+
+### Fixed
+
+- **The firewall turns on on a fresh AlmaLinux 9.9.** `install.sh
+  --protect-signins`, and **Turn on** under **Security**, **Firewall**, stopped
+  with "did not list its zones" where firewalld had never run: its list there
+  does not mark the default zone. Sifruno now asks firewalld for that zone by
+  name. Nothing had been changed on a server where this stopped.
+- **Sign-in blocking starts on a stock AlmaLinux 9.9.** In 0.9.7 the panel could
+  not read which ports SSH uses there, because one of AlmaLinux's own files that
+  the SSH settings include has two names on the disk. So sign-in blocking did not
+  turn on, neither with `--protect-signins` nor on the **Firewall** page, and
+  failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
+  **Security**, **Firewall** after this update to see that it is on.
+- **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
+  pointed the wrong way and a switch that was on lost its knob, because the
+  browser was told to lay out Roman Urdu from right to left like Urdu script.
+- **A Git host cannot fill the memory of a website.** For **Deploy from Git**,
+  the panel reads a repository's list of branches with a limit of 40 MB, which
+  did not work: a Git host that went on answering could take all the memory the
+  website's plan allows, for up to a minute. The limits on what the panel reads
+  from the server's own services had the same fault, and work now too.
+- **A second press on Update follows the update that runs.** The **Updates** page
+  showed an error when an update was started again while one was running, or when
+  the page was opened in the middle of one. It now shows the running update and
+  its result.
+- **A new website on a very busy server.** When the server was too slow to start
+  making the account, the panel said the details were invalid and to check them.
+  It now says that the Panel helper did not answer in time, and to look whether
+  the website is there before trying again.
+- **Files a malware scan found stay listed.** In 0.9.7 they disappeared from the
+  website's **Protection** page as soon as the next scan was asked for, and
+  stayed away when that scan failed. Now they stay until a scan has finished.
+- **The Firewall page opens on AlmaLinux 9.9.** With the firewall running there,
+  the page could not be read, sign-in blocking did not turn on, and **Turn on**
+  stopped the firewall again right after it had started it, because the
+  firewall's list does not mark its default zone there. Sifruno now asks for
+  that zone by name here too.
+- **Sign-in blocking stays on after it is turned on.** Where fail2ban had not
+  run before, as on a new server, Sifruno sent it a command seconds before it
+  was ready. That failed, and sign-in blocking was turned off again. Sifruno now
+  waits for fail2ban's first answer.
+- **Failed sign-ins to the panel are blocked however you open it.** Where the
+  panel is opened by the server's IP address, or by a name without a Let's
+  Encrypt certificate, only failed SSH sign-ins were blocked, and **Turn on**
+  for the firewall did not open the panel's port 8443, so the panel could no
+  longer be reached. If that happened to you, run
+  `firewall-cmd --permanent --add-port=8443/tcp` and `firewall-cmd --reload` on
+  the server.
+
 ## [0.9.7] - 2027-01-01
 
 Security tools and a panel in Roman Urdu and Hindi. An update turns none of the

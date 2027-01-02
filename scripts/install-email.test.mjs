@@ -220,12 +220,12 @@ test("the panel and the broker get the mail host, each name once", () => {
   const units = (...args) => sh('parse_args "$@"; panel_unit 990 | grep "^ExecStart="; broker_unit 991 lswrkr | grep "^ExecStart="', { args }).stdout.split("\n");
   const [panel, broker] = units("--panel-host", "panel.acme.io,203.0.113.10", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io");
   assert.match(panel, / --mail-host mail\.acme\.io --webmail$/);
-  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io --webmail-host mail\.acme\.io$/);
-  assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io$/);
+  assert.match(broker, / --web-user lswrkr --panel-host panel\.acme\.io,mail\.acme\.io --webmail-host mail\.acme\.io --panel-public$/);
+  assert.match(units("--panel-host", "mail.acme.io", "--acme-email", "me@acme.io", "--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io --panel-public$/);
   assert.match(units("--email", "--mail-host", "mail.acme.io")[1], / --panel-host mail\.acme\.io --webmail-host mail\.acme\.io$/, "without a --panel-host too");
   const without = units("--panel-host", "panel.acme.io");
   assert.doesNotMatch(without.join("\n"), /mail/);
-  assert.match(without[1], / --web-user lswrkr$/);
+  assert.match(without[1], / --web-user lswrkr --panel-public$/);
 });
 
 test("the mail server's unit has one capability, its two folders, a memory limit and no recovery variable", () => {
@@ -465,6 +465,7 @@ print(json.dumps({"first": first, "second": second[0], "third": third, "early": 
     "actionReloadTlsCertificates", "sysAccountCreate", "sysAccountDestroy", "sysAccountGet", "sysAccountQuery", "sysAccountUpdate", "sysActionCreate",
     "sysDkimSignatureDestroy", "sysDkimSignatureGet", "sysDkimSignatureQuery", "sysDomainCreate", "sysDomainDestroy", "sysDomainGet", "sysDomainQuery", "sysDomainUpdate",
     "sysMailingListCreate", "sysMailingListDestroy", "sysMailingListGet", "sysMailingListQuery", "sysMailingListUpdate",
+    "sysQueuedMessageDestroy", "sysQueuedMessageGet", "sysQueuedMessageQuery", "sysQueuedMessageUpdate",
   ]);
   const account = list("Account").find((a) => a.name === "sifruno-broker");
   assert.deepEqual([account.domainId, account.roles, account.permissions], [own.id, { "@type": "Custom", roleIds: { [role.id]: true } }, { "@type": "Inherit" }]);
@@ -706,19 +707,19 @@ def said():
 said(); fake.start(); new = said()
 role = next(r for r in fake.kinds["Role"].values() if r["description"] == "Sifruno panel")
 for name in list(role["enabledPermissions"]):
-    if name.startswith("sysMailingList"): del role["enabledPermissions"][name]
+    if name.startswith(("sysMailingList", "sysQueuedMessage")): del role["enabledPermissions"][name]
 for ident in [k for k, v in fake.kinds["MtaOutboundThrottle"].items() if "rcptDomain" in v["key"]]: del fake.kinds["MtaOutboundThrottle"][ident]
 fake.kinds["MtaInboundThrottle"].clear()
 fake.kinds["MtaExtensions"]["singleton"]["expn"] = {"match": {"0": {"if": "!is_empty(authenticated_as)", "then": "true"}}, "else": "false"}
 key = open(options.key_file).read()
 print(json.dumps({"new": new[1], "older": said(), "again": said(), "kept": key == open(options.key_file).read(),
-                  "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p),
+                  "has": sorted(p for p in role["enabledPermissions"] if "MailingList" in p or "Queued" in p),
                   "expn": fake.kinds["MtaExtensions"]["singleton"]["expn"], "limits": [len(fake.kinds[k]) for k in ("MtaOutboundThrottle", "MtaInboundThrottle")]}))`);
   assert.doesNotMatch(out.new, /role/, "a new server's role is not reported as a change");
-  assert.deepEqual(out.older, [[[], 6], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate\n"]);
+  assert.deepEqual(out.older, [[[], 6], "The broker's role in the mail server got: sysMailingListCreate, sysMailingListDestroy, sysMailingListGet, sysMailingListQuery, sysMailingListUpdate, sysQueuedMessageDestroy, sysQueuedMessageGet, sysQueuedMessageQuery, sysQueuedMessageUpdate\n"]);
   assert.deepEqual(out.again, [[[], 0], ""], "a second run changes nothing");
   assert.equal(out.kept, true, "the broker's key stays");
-  assert.deepEqual(out.has, ["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`));
+  assert.deepEqual(out.has, [...["Create", "Destroy", "Get", "Query", "Update"].map((verb) => `sysMailingList${verb}`), ...["Destroy", "Get", "Query", "Update"].map((verb) => `sysQueuedMessage${verb}`)]);
   assert.deepEqual(out.expn, { match: {}, else: "false" });
   assert.deepEqual(out.limits, [2, 3]);
 });

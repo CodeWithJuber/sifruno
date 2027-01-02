@@ -122,6 +122,8 @@ var securityFields = map[string][]wizardField{
 	securityPath + "/signin-blocking": {{name: "on", flag: true}},
 	securityPath + "/unblock":         {{name: "address"}, {name: "service"}},
 	securityPath + "/never-block":     {{name: "addresses", texts: true}},
+	securityAdviceDismissPath:         {{name: "check"}, {name: "reason"}, {name: "expected_revision", whole: true}},
+	securityAdviceBringBackPath:       {{name: "check"}, {name: "expected_revision", whole: true}},
 }
 
 func allowedSecurityMutation(r *http.Request) bool {

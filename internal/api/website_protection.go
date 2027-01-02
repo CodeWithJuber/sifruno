@@ -192,6 +192,12 @@ func protectionInput(b websiteProtectionBody) (hostaccounts.ProtectionInput, err
 		in.Address = network
 	}
 	var details []error
+	// The account service can protect a whole website, for the previews of
+	// pull requests. This page names folders, and changes nothing else.
+	if in.Folder == hostaccounts.WholeWebsite {
+		_, problem := hostaccounts.ProtectedFolderPath(in.Folder)
+		details = append(details, &huma.ErrorDetail{Location: "body.folder", Message: problem})
+	}
 	for _, p := range hostaccounts.CheckProtectionInput(in) {
 		details = append(details, &huma.ErrorDetail{Location: "body." + p.Field, Message: p.Message})
 	}

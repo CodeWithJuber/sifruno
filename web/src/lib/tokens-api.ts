@@ -7,7 +7,7 @@ import { validSession } from "./sites-api";
 // what is wrong before anything is sent; the server stays the authority.
 
 // What a token may reach: websites is only the calls the WHMCS module makes;
-// look is the one reading another Sifruno's Servers page makes; admin is everything an admin session reaches through the API.
+// look is the one reading another Sifruno's Servers page makes, which an AI assistant may ask for too; admin is everything an admin session reaches through the API.
 export type TokenScope = "admin" | "websites" | "websites_sign_in" | "look";
 export const tokenScopes: readonly TokenScope[] = ["websites", "websites_sign_in", "look", "admin"];
 export const defaultTokenScope: TokenScope = "websites";

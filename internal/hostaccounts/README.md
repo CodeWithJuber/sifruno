@@ -1077,8 +1077,15 @@ copy of the files from a backup instead.
   signatures did not load, `failed` for the rest. A scan a signal ended
   fails with `killed` (most likely the website's memory limit); one out of
   time with `time`. At most 500 findings are kept.
+- Until a new scan is `done`, its record has the findings of the last one
+  that was, with what became of each file since: a scan that waits, runs,
+  failed or was interrupted says nothing about them, and the panel's
+  security score counts those still `found`. Keep and quarantine take them
+  after a failed or interrupted scan, and not while one waits or runs. A
+  file that is gone when it is to be moved or kept leaves the list. 0.9.7
+  reads such a record, and shows the findings of a `done` scan only.
 - `POST /v1/malware/{id}/quarantine` (`path`, actor) takes only a path of
-  the last finished scan's findings, of an active account. The item is
+  the findings on record, of an active account. The item is
   journaled as `moving` first. The file helper, as the account's user,
   renames the file to a hidden name in its own folder (never over a name
   that is there), so the website stops serving it at once; reads it (a
@@ -1111,8 +1118,8 @@ copy of the files from a backup instead.
   makes ends by then, whether or not the panel still waits (the last
   minute is kept for putting back what a failed step changed). A change of
   a finding re-reads the scan's record under the queue's lock and changes
-  only that finding, and only while it is still the scan it came from, so
-  a scan asked for meanwhile keeps its record.
+  only that finding, so a scan asked for meanwhile keeps its record; one
+  that is `done` by then read the files itself and is left as it is.
 - The keeper runs at start and every hour: it deletes what has been in
   quarantine for 30 days, finishes a move whose copy is whole and undoes
   one whose copy is not, makes a restore in the middle `held` again,
@@ -1259,7 +1266,8 @@ files are made to match it again.
   never-block list, the server's own addresses, the SSH ports, what turning
   the firewall on would open, every zone in use with its services and
   ports, and the last install. It runs `systemctl show` of firewalld,
-  fail2ban, pdns and stalwart, `firewall-cmd --list-all-zones`,
+  fail2ban, pdns and stalwart, `firewall-cmd --get-default-zone` and
+  `--list-all-zones`,
   `fail2ban-client status` and `fail2ban-client get JAIL banip --with-time`
   for each of Sifruno's jails, read line by line, so any number of blocked
   addresses reads.
@@ -1283,7 +1291,11 @@ files are made to match it again.
   running (else `firewall_off`), and the SSH ports readable (else
   `ssh_port_unknown`). The admin's address, when it is IPv4 and not
   loopback, joins the never-block list. It writes the files, runs
-  `systemctl enable --now fail2ban.service` and `fail2ban-client reload`.
+  `systemctl enable --now fail2ban.service`, and `fail2ban-client reload` if
+  fail2ban already ran. systemd calls fail2ban active from the moment it is
+  started, seconds before it takes a command, so the broker asks
+  `fail2ban-client status` until it answers and has Sifruno's jails (at most
+  45 seconds to the first answer, then 5 for the jails).
   Off removes the files and reloads; fail2ban and its other jails go on.
   The files are written before the choice is stored; if writing or loading
   them fails, the files of the choice before are written again and the
@@ -1304,7 +1316,7 @@ files are made to match it again.
   and https, dns when PowerDNS is installed, 8443/tcp with `--panel-host`,
   25, 465, 587 and 993/tcp when Stalwart is installed, and every SSH port.
   Only then does it run `systemctl enable --now firewalld.service`, and it
-  reads `firewall-cmd --list-all-zones` after: if a zone in use then (the
+  reads `firewall-cmd --get-default-zone` and `--list-all-zones` after: if a zone in use then (the
   default, each active one, each one an interface or a source is bound to)
   does not let every SSH port in, it stops firewalld again. Stopping again
   runs `systemctl disable --now firewalld.service` on a fresh 30-second
@@ -1326,6 +1338,12 @@ the TCP ports root's running `/usr/sbin/sshd` listens on, from
 /etc/sysconfig/sshd, say); a process named sshd that runs another program or
 is not root's is not asked. A file, a socket table or a running sshd's open
 files that cannot be read refuses the whole read.
+
+The installer passes the broker `--panel-public` with every `--panel-host`, an
+IP address or a name without a certificate too: blocking then covers the
+panel's port 8443 (`sifruno-panel`), and turning the firewall on opens it.
+`--panel-host` on the broker cannot say this, since it holds only the names
+that get a certificate, the mail server's among them.
 
 With the broker's `--protect-signins` (the installer's), blocking is turned
 on at a start where nobody has chosen yet, if fail2ban is installed and
@@ -1610,6 +1628,14 @@ broker's. What a person types becomes a path or a network in
 takes only what they return. The path is refused, not repaired, when it
 holds `..`, `.`, `//`, `%`, `\`, a space or a name that starts with a dot.
 How OpenLiteSpeed matches a request against it is in `olsweb/protect.go`.
+
+`WholeWebsite` (`/`) is the one folder nobody can type: the panel asks for it
+when it makes a preview of a pull request (`internal/gitpreviews`), and its
+own Protection route refuses it. The whole website then asks for the
+password, PHP and the folders with rules of their own included, and no other
+folder can be protected beside it. Only `/.well-known/acme-challenge/` stays
+open, which OpenLiteSpeed never asks a password for, so the certificate can
+be made and renewed.
 
 The folder must be there: the site helper looks as the website's own user
 and goes through no link. An address that a program only makes up, such as
@@ -2108,6 +2134,217 @@ request and ends when the caller goes away; the panel then removes the account.
   an app in a container, a folder whose password is the old server's, too little
   space on the disk or in the copy's disk limit.
 
+## Putting a test copy live
+
+`PutWordPressLive` (`POST /v1/accounts/{id}/wordpress-live`, input
+`expected_revision`, `source`, `source_revision`, `files_only`, `backup`,
+`reason`) fills the live website `{id}` from its test copy `source`. It is the
+copy above the other way round: the same steps, run by the same two users, over
+a website that has content. `CheckWordPressLive` (`.../wordpress-live/check`, the
+same input without `backup` and `reason`) looks whether it can and changes
+nothing. `UndoWordPressLive` (`.../wordpress-live/undo`, `expected_revision`,
+`backup`, `reason`, `seen`) puts the website back. `WordPressLiveState`
+(`.../wordpress-live/progress`, `backup`, `keep`) says how far it came with that
+backup: nothing changed, `filling`, `live`, `kept` or `undone`; whether visitors
+get 503, which it reads from the website's `wp-config.php`; whether its files and
+its database are the copy's, or partly (`files`, `database`, and `replaced` for
+either); whether a step runs at this moment (`busy`); and when it was first seen
+open since it was closed (`seen_open`). A website that is open with a
+`wp-config.php` and of which nothing is the copy's is `undone` from that question
+on. With `keep` the website stays as it is, a copy that is live or an open one that
+stopped halfway: what would put it back is deleted, and nothing undoes it from then
+on. One that stopped halfway and is closed at that moment is not kept, also not by
+the 30 days below: it would stay closed.
+
+Two rules hold for all of this:
+
+- Nothing that no person asked for touches a website that has been open since it
+  was closed. Whoever sees it open first, this question, an undo, an ordinary
+  restore or the `.htaccess` watcher, writes `SeenOpen` in the record, and only an
+  undo that a person asked for takes it away. An undo says in `seen` how the
+  website was when it was decided on, and the broker holds that against the website
+  as it is when it acts, and again just before it replaces something
+  (`mayUndo`). Without `seen`, the panel's later tries and those after a restart,
+  only a closed website goes back that was not open since. With `closed` a person
+  saw it closed, and it goes back if it still is. With `open` a person saw it open.
+  With `fail` the copy has just gone live and its home page does not answer: that
+  is for the first undo of it, and only if the website is closed for that within ten
+  minutes of its going live, the unpacking of its backup included. Anything else
+  is refused (step `open`).
+- The first undo of a live copy, done or refused, makes its record that of an open
+  website that stopped halfway, before anything else. So one that fails is not
+  tried again without a person, whatever the panel asks and also after a restart of
+  the broker, and what puts it back stays for 30 days. `result` stays in the answer
+  while the website has the whole copy.
+- Nothing closes an open website, and nothing of it is deleted, before what brings
+  it back is there: its kept `wp-config.php`, the dump, and its files, unpacked
+  from the backup.
+
+Closed is a website whose `wp-config.php` is there and is the one that answers 503
+(`websiteDoor`). One without the file counts as open: its owner may have deleted it
+to install something else. So when that file goes while it is closed, the panel
+leaves the website alone too, says so, and a person puts it back. One that is no
+plain text, or a link, is not ours either, so backups and restores take the website
+as open; an undo that would have to close it is refused and names the file (step
+`config`).
+
+- The broker does not know which website is the copy of which; the panel does,
+  and asks only for a pair it made itself and a login that has both. What the
+  broker holds itself: two accounts, both active and live, both at the revision
+  the caller saw, neither busy, each with a WordPress in its own public_html and
+  on its own database.
+- `backup` is a snapshot ID. Nothing is changed unless it is one of the live
+  account's own, less than 24 hours old (`wordPressLiveBackupAge`), and holds
+  the database its WordPress uses.
+- A record (`live:` and the account's ID in the backup bucket) with the backup
+  is written before the website is closed, and again before the first table and
+  before the first file is replaced. Undo works from that record alone: another
+  `backup` than the one in it changes nothing and answers `restored: false`.
+- The backup lock is taken before the website is closed ("The backup lock"
+  below), so a closed website waits for nobody's backup. Waiting for it has an
+  hour (`wordPressLiveWait`, then `wait`), with the website open and neither
+  account busy. A run of the file manager in either has five seconds to end;
+  then the answer is a conflict.
+- The way back (`backup/live/<id>/` in the broker's state, root's, 0600) is the
+  website's own `wp-config.php`, its `.htaccess`, `.user.ini` and
+  `wordfence-waf.php` (`wordPressLiveOwn`) as they are once it is closed, and a
+  dump of its database that is made after that. So what changed in them since the
+  backup is not lost.
+- Between the closing and the dump the last pages have five seconds to end
+  (`wordPressLiveSettle`), and then the PHP of the website's user is ended
+  (`RestartPHP`), which the web server starts again with the next visitor. How
+  long PHP goes on with a `wp-config.php` it has read is a server-wide setting
+  (`opcache.revalidate_freq`, two seconds unless an admin changed it, and
+  `opcache.validate_timestamps`); a website's `.user.ini` cannot change it, because
+  LSPHP does not read that file here. So every order taken before the closing is in
+  the dump, and none can come after. PHP is ended again whenever the website
+  opens. The same pass ends the user's open terminals, SFTP sessions and cron jobs.
+- The way back goes when the copy is kept, when the website is back, and when an
+  ordinary restore puts back the website or a part of a copy that is live. A prune
+  leaves the backup that a website still goes back to. Every
+  backup operation also sweeps (`sweepWordPressLive`): for a deleted account; for
+  a live copy that nobody kept in eight hours, which is kept then; and for a
+  website that stopped halfway and was first seen open 30 days ago
+  (`wordPressLiveOld`). One that is closed keeps its way back.
+- In this order: the folders the copy closes with `.htaccess` are closed beside
+  the website's own; its own `wp-config.php` gets a few lines that answer 503
+  (`sitesource.CloseWPConfig`) and the page cache is emptied; the dump for the way
+  back; the database; old files go; the copy's files come; the files that name the website's place
+  (`wordPressLiveOwn`) are written with its address and home; the addresses in
+  the database; and only when WordPress answers as the live one again its own
+  `wp-config.php` comes back, byte for byte.
+- So the live website keeps its database's name, user and password, its keys and
+  salts, and whether its timed jobs run. Its domain, aliases, certificates,
+  protected folders, blocked addresses, PHP version, mail and DNS are in its
+  record, which does not change. `home`, `siteurl` and `blog_public` get the
+  values they had (`wordPressLiveStateArgs`).
+- Database: the same two temporary MariaDB users as for a copy. The one that may
+  write only the live database first drops the tables and views it has
+  (`dropContentsSQL`), then loads the dump, both in one client that runs as the
+  website's user.
+- Files: two runs of `find` as the website's user delete what public_html holds.
+  They never touch public_html itself, whose inode is recorded, and they stay on
+  its filesystem. These stay (`wordPressLiveStay`): every `wp-config*`, the files
+  every request goes through to `wp-config.php` until the copy's replace them
+  (`wordPressLiveDoor`), `.well-known`, the Wordfence firewall's own data, and
+  the cache drop-ins. The copy's mail plugin, its caches and its settings stay
+  behind in the tar.
+- The merged folder rules count as checked at that moment, so an earlier check of
+  the website does not win over them. The `.htaccess` watcher leaves the website
+  alone until it is whole again (`liveFilling`), also after a restart. Before each
+  look it gives back those that answer visitors by now, whoever opened them
+  (`followLiveFilling`).
+- `files_only` leaves the database and the uploads folder alone. WordPress itself,
+  plugins, themes and every other file of public_html are replaced. Refused when
+  the copy's WordPress is older than the live database (`older`), and when the
+  uploads folder of either, a folder on the way to it or something in it is a link
+  that leads out of it (`place`, with the link as `detail`): what is behind it
+  would be deleted or replaced with the rest.
+- It ends when the caller goes away. What ends it before the first table or file
+  is replaced opens the website again at once. After that it answers 503, never
+  half of each.
+- Undo puts back only what was replaced, and the website's own `wp-config.php`
+  last. Nothing replaced: it only opens the website, without the lock and without
+  the backup storage. Else it looks for the kept `wp-config.php` and the dump,
+  unpacks the files from `backup` (`websiteBack`: restic unpacks public_html alone),
+  closes the website if it is open, puts the files back, then the database, and
+  empties the object cache through WP-CLI as well as the page cache. Just before it
+  deletes or replaces something, files and database each, it reads
+  `wp-config.php` again, because the wait and the unpacking can take hours: a
+  website that somebody opened meanwhile is left as it is (step `open`), whoever
+  asked. What is not there any more is told, with nothing changed: the backup (step
+  `gone`), or what was kept on the server (step `kept`). It goes on when the caller
+  goes away, and after a failure it can be asked for again and goes on where it
+  stopped.
+- Undo on a full disk limit: what the copy brought is deleted before the first file
+  comes back, and after all of them are unpacked in the staging folder. A website that is open with the copy's content has to be closed first;
+  when the limit refuses even that small file, the copy's files go before it
+  (`closeCopied`), and for that moment visitors get an error of the web server. One
+  that cannot be closed stays open, and its record says so.
+- An ordinary restore (`RestoreAccount`) of a website that answers 503 also deletes
+  what the copy brought first, when it restores the files (`clearClosed`). After it
+  the broker reads `wp-config.php`: a website that is open again and has its files
+  and its database back is `undone`, with `by_restore` `both`; one with only its files
+  back, also because its database failed, is open, its database counts as the copy's
+  still, and undo can put that back; the undo then answers `by_restore` `files`, or
+  `database` for the other way round, because that part is as old as the backup; one
+  that is closed still, because that backup was made of it while it was closed, keeps
+  its record and its way back.
+- No backup is made of a website that answers 503 after this (step `closed`): put
+  back, it would close the website again.
+- Undo answers from when on something is lost. `files_from` is when the backup was
+  begun, when a file was added or changed between it and the closing, or when the
+  copy went live. `database_from` is when the copy went live. Neither is there
+  when nothing of it is lost.
+- Refused before anything changes (422 `wordpress_live_failed`, the reasons of a
+  copy and those of `wordPressLiveReasons`; `live` says that the reason is about
+  the live website): also a live address that is not one of its website's names,
+  another table prefix, a folder its own user may not write in, and too little
+  room. Room is looked for on each disk: the copy's files in the homes, its
+  database in MariaDB's folder beside the live one's, the live dump in the
+  broker's state, and the whole live public_html in the staging folder, where
+  going back unpacks it. The live website's disk limit has to hold the copy's files
+  beside all that its user has in the home and that stays, such as mail, other
+  folders and the uploads of `files_only` (`wordPressLiveFitsPlan`); `need` and
+  `free` are the copy's files and the room left for them. A limit that cannot be
+  read refuses as well.
+- Not held by any of this: a terminal or SFTP session that is opened after the
+  closing, a cron job that starts after it, and a second WordPress in the same
+  database. What they write while the website is filled can be lost or end in the
+  copy's tables. A page that runs longer than those five seconds is cut off.
+
+### The backup lock
+
+`backupMu` lets one backup operation run at a time, and some take hours. Whoever
+takes it with another lock does so in one of these orders:
+
+| Who | Before it | While it is held |
+| --- | --- | --- |
+| Storage set up and opened (`setBackupTarget`, `openBackupTarget`) | nothing; they do not wait and answer a conflict | `backupKeyMu` |
+| Backup, drill, prune, server backup, export, the start's clean-up | nothing | `mu`, shortly |
+| Restore, one file back, a copy's database, a migration's steps | the account's busy flag (`installing`) | `mu`, shortly |
+| Restart of the database | nothing; it does not wait | `mu`, shortly |
+| `PutWordPressLive` | nothing | the busy flags of both, `mu`, shortly |
+| `UndoWordPressLive` | the account's busy flag | `mu`, shortly |
+
+Nothing waits for `backupMu` while it holds `mu`. A busy flag is never waited
+for: whoever finds it taken answers a conflict and gives the lock back, so the
+two orders of flag and lock cannot hold each other up.
+
+Backups, drills, prunes, server backups and restores wait a minute for it
+(`backupLockWait`) and then answer `backup_failed` with the step `wait`: nothing was
+begun, and the caller asks again. `PutWordPressLive` waits an hour, `UndoWordPressLive`
+as long as the work it does may take.
+
+After `PutWordPressLive` has changed something the lock stays taken for that
+website (`store_backup_lock.go`) until the panel keeps the copy, or the website is
+back; an undo that had nothing to put back gives it back at once. So undo, or a
+restore of that website, begins at once. It waits ten minutes for the next step (`liveLockKept`); then a copy that is live is kept, and a website
+that is closed has to wait in turn like any other. A broker that restarts takes
+it again for a website that was being filled. Until then every other backup and
+restore on the server waits, and a restart of the database is refused: up to three
+hours for the filling, and the time going back takes.
+
 ## WordPress sign-in
 
 `WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input
@@ -2276,7 +2513,7 @@ send text or a path.
 
 `POST /v1/accounts/{id}/files/{op}` works on files in an account's home:
 `list`, `read`, `write`, `upload`, `download`, `mkdir`, `rename`, `delete`,
-`mode`, `extract`, `compress` and `copy`, and the four of Deploy from Git
+`mode`, `extract`, `compress` and `copy`, and the six of Deploy from Git
 (below). Root never opens a path inside the home for it.
 
 - Every operation runs `/usr/local/lib/sifruno/bin/sifruno-files`
@@ -2419,6 +2656,29 @@ and reads nothing that a repository holds. Proof on the dev VM:
   written is only the beginning of what the commit has, as one is that the
   owner cut short: an automatic deploy asks about it, and one by hand does
   when there are several.
+- `git_pulls` and `git_pack` are for previews of pull requests
+  (`internal/gitpreviews`), and change nothing of the website's. `git_pulls`
+  asks the Git server for its branches and its pull requests
+  (`git ls-remote`: `refs/heads/*`, `refs/pull/N/head` and
+  `refs/merge-requests/N/head`) and answers with the pull requests whose commit
+  is the newest of a branch there, at most 200, each with up to 16 branches at
+  that commit. A fork's commit is on no such branch. The website's own branch,
+  and one at the same commit, are left out. A list without the website's own
+  branch is refused (`git_own_branch`), and so is one over 40 MiB
+  (`git_too_many_refs`).
+- `git_pack` fetches one branch by its name, `refs/heads/NAME` and nothing else,
+  and leaves its files as `.sifruno-git/preview.zip`, at most 512 MiB of files
+  and 64 MiB packed. It fetches into a repository of its own that borrows the
+  website's (`.sifruno-git/preview.git`), so only the difference to the last
+  deploy arrives, at most 512 MiB, and deletes that repository when the archive
+  is made. The panel downloads it, puts it into the preview's account
+  with the operations for files above, and deletes it. So the key that opens the
+  repository never leaves the website, and there is no operation that puts one
+  account's files into another's. Needs a helper of the same release.
+
+A preview's account is made with the operations any website's is made with:
+create, plan, web, a password for the whole website (`/`, under Protected
+folders), files, and delete.
 
 ## Terminal
 
@@ -2506,7 +2766,8 @@ Each operation is fixed and typed; nothing goes through a shell.
 | Route | Operation |
 | --- | --- |
 | `GET /v1/backup` | The broker's public key, whether restic is ready, the target, whether the admin confirmed saving the password (`password_saved`). The first call makes the key pair and the repository password. |
-| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `append_only`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/lock-check` | `reason`. Asks an append-only target again for what it must refuse, and answers the status with the `lock` it found. |
 | `POST /v1/backup/open` | The target's fields, `password`, `replace`, `reason`. Opens a repository made with another password: this server's before it was rebuilt. |
 | `POST /v1/backup/password` | `reason`. The repository password, only while a target is set and the password is not confirmed saved (409 after). |
 | `POST /v1/backup/password-saved` | `reason`. Records that the admin saved the password. |
@@ -2516,7 +2777,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies, and the one that a website still goes back to after a test copy. Refused (`locked`) on an append-only target. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -2528,7 +2789,7 @@ refused (409) rather than queued.
 A failed step answers 422 `backup_failed` with the step (`target`,
 `in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`,
 `state`, `backup`, `snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
-`check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`check`, `prune`, and for an append-only target `locked`, `not_locked`, `plain`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -2564,6 +2825,43 @@ and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
 `StrictHostKeyChecking=yes`, only the broker's key and known_hosts, no agent,
 no password prompt and no forwarding. Every word is checked to hold no space,
 quote or backslash, so the split gives back exactly that argument list.
+
+An append-only target (`append_only`, `backup_lock.go`) is one where this
+server can add backups and not delete them. The same ssh command goes to
+restic as `-o rclone.program=`, without the SFTP service; the key's own line
+on the storage server (`restrict,command="/usr/bin/rclone serve restic
+--stdio --append-only <path>"`) starts rclone, which answers restic's REST
+protocol over the ssh connection. The broker never asks rclone for
+`--append-only` itself: the limit must come from the other side, and the
+check must be able to see that it is missing.
+
+rclone lets the key add a file under any name in the folder, so the folder
+may be no home, hold none, and be none that the system or a web server reads.
+`addOnlyFolder` refuses such a folder by its name, and root as its user, before
+anything is asked (`not_locked`, with `folder:` or `root:`); a stored target
+that has one is `not_locked` whatever the last check said. The panel's form
+decides the same (`checkAddOnlyFolder`), from one table of names,
+`testdata/add-only-folders.json`.
+
+The check, at set-up and on `POST /v1/backup/lock-check`, asks with the same
+key for SFTP and for a command of its own, and both must be answered by
+rclone. Then, over the same protocol restic speaks, it looks with `HEAD` for the
+user's sign-in files at the top of the folder and where a parent of homes has
+them (`home`; nothing was written by then), writes a file of its
+own (`sifruno-lock-check/file`), and tries to delete it, to write over it,
+and to delete made-up names under `snapshots`, `data`, `index` and `keys`.
+It never names a real file of the repository. All refused is `locked`; one
+that was not is `not_locked`; a failure, a timeout or any other answer is
+`unknown`, and so is an answer older than 72 hours. A target that is
+`not_locked` is refused at set-up; one that is `unknown` after its
+repository opened is saved. `not_locked_at` is the last time it was
+`not_locked`, kept until a check finds it `locked`. A new target is saved as
+soon as it has opened, since its host keys are in place then; how much it
+holds is read after. The check does not wait for a running backup.
+It also runs `restic unlock` (append-only storage lets locks go) and reads
+the number, age and size of the backups, which nothing on this server makes
+smaller. A backup that meets a dead lock (restic's exit status 11) unlocks
+and tries once more, on such a target only.
 
 Backup: the databases must carry the account's `<username>_` prefix, pass
 dbhost's identifier rule and not fall inside another account's prefix. Each
@@ -3221,6 +3519,49 @@ Suspending an account stops its mailboxes' sending, and so the replies; mail
 still arrives and goes where the setting says, and both are as before when the
 account is resumed. Deleting a mailbox or turning email off deletes them. They
 are in the mail server's own nightly copy, and in no backup of a website.
+
+### Mail queue
+
+The messages that wait to leave the server, for the panel's admin
+(`mailqueue.go`, `store_mailqueue.go`, `mailqueue_linux.go`). They are the
+whole server's, not an account's, so the three operations have no account.
+Each is a POST, the list too, because no route here has a query.
+
+| `POST /v1/mail-queue/` | Input | What it does |
+| --- | --- | --- |
+| `list` | `sender` or empty, `offset`, `limit` 1 to 100 | One page, the longest waiting first, and the ten senders with the most messages |
+| `retry` | `ids`, 1 to 500 | Stalwart tries each now, for the recipients it has not given up on |
+| `remove` | `ids`, 1 to 500 | Takes each out of the queue for all its recipients. Stalwart sends nobody a notice |
+
+- An id is Stalwart's own, 1 to 13 of `a-z0-9`, each once. Nothing else of a
+  request reaches Stalwart but `sender`, as the text of one filter. `retry`
+  and `remove` answer how many were changed (`done`), were not in the queue
+  any more (`gone`), or were left as they are (`failed`).
+- The list is made of the envelope: sender, recipients, size, times, attempts
+  and what the other server answered. The broker never asks Stalwart for a
+  message's subject or text, nor for the id its text is stored under.
+- Stalwart's `x:QueuedMessage` has no sum by sender, so the broker reads up to
+  2,000 messages, those due first, 50 to a request, and counts those. `total`
+  is how many wait and `read` how many it looked at. With more than that, a
+  list for one sender asks Stalwart for that sender's own. It holds one of the
+  two slots for reads of email, one list at a time, so the other slot is
+  left for the websites' Email pages.
+- Whose a message is: a mailbox is named only when a mailbox signed in and
+  sent it, since Stalwart then lets it write as itself alone. For mail from
+  outside that a forwarder passed on, Stalwart notes the forwarder's address
+  as it does so, and that names the website. Everything else is `notice` (the
+  mail server's own) or `other`.
+- `why` is one of a few words: `dns`, `connection`, `encryption`, `answer`
+  (the other server refused it for now), `limit` (this server's own limit on
+  messages an hour), `busy`, `other`. What came back is beside it as `code`,
+  `enhanced` and `answer`, on one line of at most 500 bytes with no control
+  character: someone outside wrote it.
+- `retry` and `remove` have two rows each in a bucket of their own
+  (`hostbroker-mail-queue-v1`, the newest 200): `requested`, then `done` or
+  `failed`, with the actor and the counts, and no address.
+- A server without email answers `available` false. One whose mail server was
+  set up by an older release answers 409 `mail_queue_old` until the next run
+  of `install.sh`, which adds the four rights and keeps the key.
 
 ### Webmail
 

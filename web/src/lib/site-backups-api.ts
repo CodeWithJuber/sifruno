@@ -11,14 +11,28 @@ import { validSession } from "./sites-api";
 // request that opens them.
 
 // update: a WordPress update from a website's Overview, which backs the
-// website up first (wordpress-updates-api.ts).
-export type JobKind = "backup" | "restore" | "drill" | "update";
+// website up first (wordpress-updates-api.ts). live: a test copy that is put
+// live (put-live.ts); the copy has it too, while it is read.
+export type JobKind = "backup" | "restore" | "drill" | "update" | "live";
 export type RestoreWhat = "files" | "database" | "both";
 // What a finished restore's record says it restored: item is one file or
 // folder, the one at its path.
 export type RestoredWhat = RestoreWhat | "item";
 
-export interface BackupTarget { host: string; port: number; user: string; path: string; host_keys: string[] }
+// The last check of storage this server should only be able to add to:
+// every attempt to delete or change a file there was refused (locked), one
+// was not (not_locked), or there is no answer that says (unknown).
+export type LockState = "locked" | "not_locked" | "unknown";
+// not_locked_at: the last check that found it not locked, while none since has
+// found it locked; an unknown state does not take that back.
+//
+// How much the storage held when it was last read. overdue: backups the
+// clean-up would have removed more than a week ago.
+export interface StorageStored { at: string; bytes: number; backups: number; oldest: string | null; overdue: number }
+export interface StorageLock { state: LockState; message: string; technical: string; checked_at: string | null; locked_at: string | null; not_locked_at: string | null; stored: StorageStored | null }
+// append_only: storage this server was set up to only add to; whether it is
+// so is the storage's lock. An older server sends neither.
+export interface BackupTarget { host: string; port: number; user: string; path: string; append_only?: boolean; host_keys: string[] }
 export interface DrillRecord {
   account_id: string; domain: string; passed: boolean; checked_at: string;
   snapshot?: string; snapshot_time?: string; files: number; subset?: string;
@@ -53,7 +67,7 @@ export interface WebsiteLastBackup {
 // websites, from a server that sends it, is each website's last backup,
 // failed first; websites_error says why the websites could not be read.
 export interface BackupStorage {
-  ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; password_saved: boolean;
+  ready: boolean; public_key: string; configured: boolean; target: BackupTarget | null; lock?: StorageLock; password_saved: boolean;
   nightly_at: string; timezone: string; last_nightly_started_at?: string | null; last_drill: DrillRecord | null; last_prune: PruneRecord | null;
   websites?: WebsiteLastBackup[]; websites_error?: string; websites_error_technical?: string;
   // The copies of the server's own settings; a server older than them
@@ -93,6 +107,8 @@ export interface Snapshot { id: string; time: string; bytes: number; files: numb
 // sends none, and it is left out.
 export interface SiteBackups {
   configured: boolean; ready: boolean; domain: string; revision: number; nightly_at: string; timezone: string; waits_first_nightly?: boolean;
+  // Old backups are removed by the storage server, not by this one.
+  storage_cleans_up?: boolean;
   // While the website is suspended its customer cannot restore a backup.
   suspended?: boolean;
   running: RunningJob | null; last_backup: JobResult | null; last_restore: JobResult | null; last_drill: DrillRecord | null;
@@ -101,7 +117,7 @@ export interface SiteBackups {
   last_update?: JobResult | null;
   snapshots: Snapshot[]; snapshots_error: string; snapshots_error_technical?: string;
 }
-export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string }
+export interface TargetForm { host: string; port: string; user: string; path: string; known_hosts: string; append_only?: boolean }
 
 // Backups in the storage of websites that are not on this server: a lost
 // server's, once its storage is open here, or a website deleted here.
@@ -116,6 +132,10 @@ export const readTimeoutMs = 150000; // the server waits up to 2 minutes for the
 export const saveTimeoutMs = 300000; // opening or making a repository may take 3 minutes
 export const pollIntervalMs = 5000;
 export const retention = "all from the last 7 days, and 4 weekly";
+// How long a website's backups are kept, true for its customer as well as
+// for an admin.
+export const keptLine = (data: Pick<SiteBackups, "storage_cleans_up">): string =>
+  data.storage_cleans_up ? "How long they are kept is set on the backup storage server." : `Kept: ${retention}.`;
 // Backups run every night, so one older than two days means a night was
 // missed: the website's page and the Backups page both say so.
 export const recentBackupHours = 48;
@@ -131,7 +151,7 @@ const date = (v: unknown): v is string => text(v) && v.length <= 64 && !Number.i
 const optionalText = (v: unknown, limit = 2000) => v === undefined || (text(v) && v.length <= limit);
 export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 export const validSnapshotId = (v: unknown): v is string => text(v) && /^[a-f0-9]{64}$/.test(v);
-const kinds: readonly string[] = ["backup", "restore", "drill", "update"];
+const kinds: readonly string[] = ["backup", "restore", "drill", "update", "live"];
 const whats: readonly string[] = ["files", "database", "both"];
 const restoredWhats: readonly string[] = [...whats, "item"];
 const dbName = (v: unknown): v is string => text(v) && /^[A-Za-z0-9_]{1,64}$/.test(v);
@@ -173,6 +193,24 @@ export function checkPath(value: string): string | undefined {
   return undefined;
 }
 
+// Storage this server can only add to takes a new file under any name in its
+// folder, so the folder may hold nothing that a sign-in, the system or a web
+// server reads: it is no home and holds none. The helper decides the same
+// (addOnlyFolder in internal/hostaccounts/backup_lock.go), and both are
+// tested with internal/hostaccounts/testdata/add-only-folders.json.
+const systemFolders = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "proc", "root", "run", "sbin", "sys", "tmp", "usr"]);
+const systemVarFolders = new Set(["cache", "db", "empty", "lock", "log", "mail", "run", "spool", "tmp", "www"]);
+const webFolders = new Set(["public_html", "htdocs", "httpdocs", "cgi-bin"]);
+
+export function checkAddOnlyFolder(user: string, folder: string): string | undefined {
+  const parts = folder.slice(1).split("/"), n = parts.length, [top = "", second = ""] = parts;
+  const taken = n >= 2 && parts[n - 1] !== user && !systemFolders.has(top)
+    && parts.every((part, i) => !part.startsWith(".") && !webFolders.has(part) && !(/^(home[0-9]*|homes|users|Users)$/.test(part) && n - i <= 2))
+    && !(top === "var" && (n < 3 || systemVarFolders.has(second) || (second === "lib" && n < 4)))
+    && !(top === "srv" && (second === "www" || second === "http"));
+  return taken ? undefined : "This may be a user's home or hold one, or belong to the system. Use a folder that holds only the backups, such as /srv/backups/this-server.";
+}
+
 const keyTypes = new Set(["ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa"]);
 
 // ssh-keyscan's lines: "[host] type base64", comments skipped. The server
@@ -192,19 +230,28 @@ export function checkKnownHosts(value: string): string | undefined {
   return undefined;
 }
 
-export type TargetField = keyof TargetForm;
+export type TargetField = Exclude<keyof TargetForm, "append_only">;
 export const targetChecks: Record<TargetField, (value: string) => string | undefined> = {
   host: checkHost, port: checkPort, user: checkUser, path: checkPath, known_hosts: checkKnownHosts,
 };
 
+// One field's problem, as the kind of storage asks for it.
+export function checkTarget(field: TargetField, value: string, form: TargetForm): string | undefined {
+  const problem = targetChecks[field](value);
+  if (problem || !form.append_only) return problem;
+  if (field === "path") return checkAddOnlyFolder(form.user.trim(), value);
+  if (field === "user" && value === "root") return "Use a user for the backups alone, not root: root can do everything on the storage server.";
+  return undefined;
+}
+
 // The first problem by field, or the exact body the server takes.
-export function targetBody(form: TargetForm): { body: { host: string; port: number; user: string; path: string; known_hosts: string } } | { field: TargetField; problem: string } {
+export function targetBody(form: TargetForm): { body: { host: string; port: number; user: string; path: string; known_hosts: string; append_only?: true } } | { field: TargetField; problem: string } {
   const trimmed = { ...form, host: form.host.trim(), port: form.port.trim(), user: form.user.trim(), path: form.path.trim() };
   for (const field of Object.keys(targetChecks) as TargetField[]) {
-    const problem = targetChecks[field](trimmed[field]);
+    const problem = checkTarget(field, trimmed[field], trimmed);
     if (problem) return { field, problem };
   }
-  return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n") } };
+  return { body: { host: trimmed.host, port: Number(trimmed.port), user: trimmed.user, path: trimmed.path, known_hosts: trimmed.known_hosts.replace(/\r\n?/g, "\n"), ...(form.append_only ? { append_only: true as const } : {}) } };
 }
 
 // The saved password as the server makes it: 43 letters, digits, - and _.
@@ -217,7 +264,7 @@ export function checkBackupPassword(value: string): string | undefined {
 // A form filled from the saved target, so a change keeps what is there.
 export function formFromTarget(target: BackupTarget | null): TargetForm {
   if (!target) return { host: "", port: "22", user: "", path: "", known_hosts: "" };
-  return { host: target.host, port: String(target.port), user: target.user, path: target.path, known_hosts: target.host_keys.join("\n") };
+  return { host: target.host, port: String(target.port), user: target.user, path: target.path, known_hosts: target.host_keys.join("\n"), ...(target.append_only ? { append_only: true } : {}) };
 }
 
 // A restore goes ahead only when the domain was typed again, exactly.
@@ -309,7 +356,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
 }
 
 // The API calls a restore test a drill; people read "restore test".
-export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update" };
+export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update", live: "Putting a test copy live" };
 export const whatLabel: Record<RestoredWhat, string> = { files: "Files", database: "Database", both: "Files and database", item: "One file or folder" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
@@ -321,8 +368,8 @@ export function actorLabel(actor: string): string {
 }
 
 export function runningLine(job: RunningJob, timezone: string): string {
-  const verb = { backup: "A backup", restore: "A restore", drill: "A restore test", update: "A WordPress update, with a backup first," }[job.kind];
-  return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
+  const verb = { backup: "A backup is running", restore: "A restore is running", drill: "A restore test is running", update: "A WordPress update, with a backup first, is running", live: "A test copy is being put live" }[job.kind];
+  return `${verb}. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
 }
 
 // The copies of the server's own settings as the Backups page says them:
@@ -349,10 +396,32 @@ export function resultTechnical(result: { step?: string; detail?: string; snapsh
 
 function parseTarget(v: unknown): BackupTarget | null | undefined {
   if (v === null || v === undefined) return null;
-  if (!object(v) || !text(v.host) || !count(v.port) || !text(v.user) || !text(v.path)) return undefined;
+  if (!object(v) || !text(v.host) || !count(v.port) || !text(v.user) || !text(v.path) || !optionalBool(v.append_only)) return undefined;
   const keys = v.host_keys === null || v.host_keys === undefined ? [] : v.host_keys;
   if (!Array.isArray(keys) || keys.length > 16 || !keys.every((key) => text(key) && key.length < 2000)) return undefined;
-  return { host: v.host, port: v.port, user: v.user, path: v.path, host_keys: [...keys] as string[] };
+  return { host: v.host, port: v.port, user: v.user, path: v.path, ...(v.append_only ? { append_only: true } : {}), host_keys: [...keys] as string[] };
+}
+
+const lockStates: readonly string[] = ["locked", "not_locked", "unknown"];
+
+function parseStored(v: unknown): StorageStored | null | undefined {
+  if (v === null) return null;
+  if (!object(v) || !date(v.at) || !count(v.bytes) || !count(v.backups) || !count(v.overdue) || !(v.oldest === undefined || date(v.oldest))) return undefined;
+  return { at: v.at, bytes: v.bytes, backups: v.backups, oldest: date(v.oldest) ? v.oldest : null, overdue: v.overdue };
+}
+
+// The last check of add-only storage: null for ordinary storage and from an
+// older server. A state that is not one of the three is no answer, and
+// never read as locked.
+function parseLock(v: unknown): StorageLock | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !text(v.state) || !lockStates.includes(v.state) || !text(v.message) || !v.message || v.message.length > 2000) return undefined;
+  if (!optionalText(v.technical) || !(v.checked_at === null || date(v.checked_at)) || !(v.locked_at === null || date(v.locked_at))) return undefined;
+  // A server older than not_locked_at does not send it.
+  if (!(v.not_locked_at === null || v.not_locked_at === undefined || date(v.not_locked_at))) return undefined;
+  const stored = parseStored(v.stored);
+  if (stored === undefined || (v.state === "locked" && v.checked_at === null)) return undefined;
+  return { state: v.state as LockState, message: v.message, technical: text(v.technical) ? v.technical : "", checked_at: v.checked_at, locked_at: v.locked_at, not_locked_at: v.not_locked_at ?? null, stored };
 }
 
 function parseDrill(v: unknown): DrillRecord | null | undefined {
@@ -438,8 +507,9 @@ export function parseBackupStorage(v: unknown): BackupStorage | undefined {
   const websites = parseLastBackups(v);
   const lastNightly = parseLastNightly(v);
   const copies = parseServerCopies(v);
-  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || !bool(v.password_saved)) return undefined;
-  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
+  const lock = parseLock(v.lock);
+  if (target === undefined || drill === undefined || prune === undefined || websites === null || copies === null || lastNightly === undefined || lock === undefined || !bool(v.password_saved)) return undefined;
+  return { ready: v.ready, public_key: v.public_key, configured: v.configured, target, ...(lock ? { lock } : {}), password_saved: v.password_saved, nightly_at: v.nightly_at, timezone: v.timezone, ...lastNightly, last_drill: drill, last_prune: prune, ...websites, ...copies };
 }
 
 // The password shown again: exactly the field, 43 base64url characters.
@@ -484,11 +554,11 @@ export function parseSiteBackups(v: unknown): SiteBackups | undefined {
   const lastRestore = parseResult(v.last_restore);
   const drill = parseDrill(v.last_drill);
   const lastUpdate = v.last_update === undefined ? undefined : parseResult(v.last_update);
-  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended)) return undefined;
+  if (running === undefined || lastBackup === undefined || lastRestore === undefined || drill === undefined || !optionalBool(v.waits_first_nightly) || !optionalBool(v.suspended) || !optionalBool(v.storage_cleans_up)) return undefined;
   if (v.last_update !== undefined && (lastUpdate === undefined || (lastUpdate !== null && lastUpdate.kind !== "update"))) return undefined;
   // The technical part goes with a reason only; an older server sends none.
   const technical = v.snapshots_error && text(v.snapshots_error_technical) ? v.snapshots_error_technical : "";
-  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
+  return { configured: v.configured, ready: v.ready, domain: v.domain, revision: v.revision, nightly_at: v.nightly_at, timezone: v.timezone, ...(v.waits_first_nightly === undefined ? {} : { waits_first_nightly: v.waits_first_nightly as boolean }), ...(v.storage_cleans_up ? { storage_cleans_up: true } : {}), ...(v.suspended ? { suspended: true } : {}), running, last_backup: lastBackup, last_restore: lastRestore, last_drill: drill, ...(lastUpdate === undefined ? {} : { last_update: lastUpdate }), snapshots: snapshots as Snapshot[], snapshots_error: v.snapshots_error, ...(technical ? { snapshots_error_technical: technical } : {}) };
 }
 
 // Why the backups could not be listed, for the Backups page: the server's
@@ -587,12 +657,13 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "checkLock" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "putBack" | "keepAsItIs" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
   saveStorage: "The backup storage was not saved.",
   openStorage: "The old backups were not opened.",
+  checkLock: "The storage was not checked.",
   copyServer: "The copy of the server's settings did not start.",
   oldWebsites: "The old websites could not be listed.",
   restoreOld: "The restore did not start.",
@@ -605,6 +676,10 @@ export const whatFailed: Record<Operation, string> = {
   files: "The backup's files could not be listed.",
   restoreFile: "The restore did not start.",
   update: "The WordPress update did not start.",
+  live: "How putting a test copy live goes could not be read.",
+  putLive: "The test copy was not put live.",
+  putBack: "The website was not put back.",
+  keepAsItIs: "Nothing was written down about the website.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -641,7 +716,9 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
+  // Each of these refusals says what to do about it.
+  if ((operation === "putLive" || operation === "putBack" || operation === "keepAsItIs") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -652,10 +729,11 @@ function explain(operation: Operation, status: number, detail: string): { why: s
     case 409:
       // Busy, suspended or changed since: the detail says which.
       if (operation === "restore" || operation === "restoreFile") return { why: detail || "Something else is running for this website, or it changed after the page loaded.", next: "Reload the page to see how the website is now, then try again." };
+      if (operation === "checkLock") return { why: detail || "The storage is being checked already, or it was changed.", next: "Reload the page in a minute." };
       if (operation === "showPassword") return { why: detail || "The backup password was already marked as saved.", next: "Use the copy you saved, and reload the page." };
       return { why: detail || "Something else is running for this website.", next: "Wait for it to finish, reload the page, then try again." };
     case 422:
-      if (operation === "restoreOld" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
+      if (operation === "restoreOld" || operation === "saveStorage" || operation === "openStorage" || operation === "oldWebsites") return { why: detail || "The server did not accept one of the values.", next: "Put right what the message names, then try again." };
       return { why: detail || "The server did not accept one of the values.", next: "Fix the value the message names, then try again." };
     case 429:
       // Other listings had the server's places: they last seconds.
@@ -774,6 +852,16 @@ export async function openBackupStorage(form: TargetForm, password: string, repl
   const csrf = await csrfToken("openStorage", options.signal);
   const value = parseBackupStorage(await request("openStorage", url, { method: "POST", body: { ...checked.body, password: secret, replace }, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
   if (!value) throw unexpected("openStorage", `POST ${url}`);
+  return value;
+}
+
+// Has the server ask the storage again whether it refuses to delete. A
+// storage that did not answer is an answer too: its lock is then unknown.
+export async function checkStorageLock(options: { signal?: AbortSignal } = {}): Promise<BackupStorage> {
+  const url = `${storageURL}/lock-check`;
+  const csrf = await csrfToken("checkLock", options.signal);
+  const value = parseBackupStorage(await request("checkLock", url, { method: "POST", body: {}, csrf, timeoutMs: saveTimeoutMs, signal: options.signal }));
+  if (!value?.lock) throw unexpected("checkLock", `POST ${url}`);
   return value;
 }
 
@@ -903,6 +991,110 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
   const checked = restoreBody(site, snapshot, what, typed, options.backupFirst);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
+}
+
+// ---- Putting a test copy live ----------------------------------------------
+// The server backs the live website up, fills it from the copy, and puts it
+// back from that backup when a step fails (internal/sitebackups/put_live.go).
+// The address names the live website. What the pages say of it is put-live.ts.
+
+export type LiveWhat = "both" | "files";
+export type LivePhase = "checking" | "backup" | "filling" | "restoring";
+// How the live website is now: the copy is live, nothing was changed, it is
+// as it was again, or it could not be put back yet and is closed to visitors, or
+// may be. live with status failed: visitors see the copy or a part of it, and the
+// message says what is wrong with it. put_back: startPutBack puts it back.
+// no_way_back: it is not whole either, and nothing here can put it back.
+export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
+// The copy is "" for a reader who does not have it.
+export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
+// What is not back yet; none: nothing was replaced, and it only has to be opened.
+export type PutBackWhat = "both" | "files" | "database" | "none";
+export interface LiveResult {
+  status: "succeeded" | "failed"; website: LiveWebsite; started_at: string; finished_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat;
+  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean;
+  put_back?: boolean; put_back_what?: PutBackWhat; only_by_hand?: boolean; no_way_back?: boolean;
+}
+export interface PutLive { configured: boolean; running: LiveJob | null; last: LiveResult | null }
+
+const putBackWhats: readonly string[] = ["both", "files", "database", "none"];
+const livePhases: readonly string[] = ["checking", "backup", "filling", "restoring"];
+const liveWebsites: readonly string[] = ["live", "unchanged", "restored", "closed"];
+const liveOf = (v: ObjectValue) => date(v.started_at) && (v.copy_account_id === "" || validAccountId(v.copy_account_id)) && text(v.copy_domain) && v.copy_domain.length <= 253
+  && (v.what === "both" || v.what === "files") && (v.snapshot === undefined || validSnapshotId(v.snapshot));
+
+function parseLiveJob(v: unknown): LiveJob | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || !text(v.phase) || !livePhases.includes(v.phase)) return undefined;
+  return { phase: v.phase as LivePhase, started_at: v.started_at as string, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat, ...(v.snapshot ? { snapshot: v.snapshot as string } : {}) };
+}
+
+function parseLiveResult(v: unknown): LiveResult | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || v.status === "succeeded" && v.website !== "live" || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
+  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules) || !optionalBool(v.put_back) || !optionalBool(v.only_by_hand) || !optionalBool(v.no_way_back) || v.put_back_what !== undefined && !putBackWhats.includes(v.put_back_what as string)) return undefined;
+  return {
+    status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,
+    ...(v.snapshot ? { snapshot: v.snapshot as string } : {}), ...(v.version ? { version: v.version as string } : {}), message: v.message, ...(v.next ? { next: v.next as string } : {}), ...(v.detail ? { detail: v.detail as string } : {}),
+    ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}), ...(v.put_back ? { put_back: true } : {}),
+    ...(v.put_back_what ? { put_back_what: v.put_back_what as PutBackWhat } : {}), ...(v.only_by_hand ? { only_by_hand: true } : {}), ...(v.no_way_back ? { no_way_back: true } : {}),
+  };
+}
+
+export function parsePutLive(v: unknown): PutLive | undefined {
+  if (!object(v) || !bool(v.configured)) return undefined;
+  const running = parseLiveJob(v.running), last = parseLiveResult(v.last);
+  return running === undefined || last === undefined ? undefined : { configured: v.configured, running, last };
+}
+
+const putLiveURL = (liveId: string) => `/api/v1/websites/sites/${liveId}/put-live`;
+
+export async function getPutLive(liveId: string, options: { signal?: AbortSignal } = {}): Promise<PutLive> {
+  if (!validAccountId(liveId)) throw notAWebsite("live");
+  const value = parsePutLive(await request("live", putLiveURL(liveId), { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("live", `GET ${putLiveURL(liveId)}`);
+  return value;
+}
+
+// live and copy are the websites as the page loaded them: a change of either
+// since then is refused. typed is the live website's domain.
+type LiveSite = { account_id: string; domain: string; revision: number };
+export async function startPutLive(live: LiveSite, copy: LiveSite, what: LiveWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  if (!validAccountId(live.account_id) || !validAccountId(copy.account_id)) throw notAWebsite("putLive");
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent("putLive", mismatch, "the typed domain is not the live website's");
+  const url = putLiveURL(live.account_id);
+  const csrf = await csrfToken("putLive", options.signal);
+  const body = { copy_account_id: copy.account_id, what, confirm_domain: live.domain, expected_revision: live.revision, expected_copy_revision: copy.revision };
+  const value = await request("putLive", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putLive", `POST ${url}`);
+  return running;
+}
+
+// live is the website as the page loaded it, and seen how the last result said it
+// was: one that opened since then has people on it, so the server refuses.
+export async function startPutBack(live: LiveSite, seen: LiveWebsite, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  const { value, url } = await askPutBack("putBack", live, { expected_website: seen }, typed, options);
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putBack", `POST ${url}`);
+  return running;
+}
+
+// Leaves an open website that was not put back as it is now, for good.
+export async function keepAsItIs(live: LiveSite, typed: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+  const { value, url } = await askPutBack("keepAsItIs", live, { expected_website: "live", keep: true }, typed, options);
+  if (!object(value) || value.running !== null) throw unexpected("keepAsItIs", `POST ${url}`);
+}
+
+async function askPutBack(operation: "putBack" | "keepAsItIs", live: LiveSite, how: { expected_website: LiveWebsite; keep?: true }, typed: string, options: { signal?: AbortSignal }): Promise<{ value: unknown; url: string }> {
+  if (!validAccountId(live.account_id)) throw notAWebsite(operation);
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent(operation, mismatch, "the typed domain is not the website's");
+  const url = `${putLiveURL(live.account_id)}-undo`;
+  const csrf = await csrfToken(operation, options.signal);
+  const body = { confirm_domain: live.domain, expected_revision: live.revision, ...how };
+  return { value: await request(operation, url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal }), url };
 }
 
 // ---- Download as a cPanel backup ------------------------------------------

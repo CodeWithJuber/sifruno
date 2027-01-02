@@ -248,6 +248,9 @@ type nativeSystem interface {
 	// signalling as that user, never as root. errAccountBusy: some were
 	// still running after its last pass. It changes no record.
 	EndProcesses(context.Context, record) error
+	// RestartPHP ends the same processes once and does not wait: the web
+	// server starts the website's PHP again with the next page.
+	RestartPHP(context.Context, record) error
 	SetState(context.Context, record, string) error
 	// ApplyLimits writes the account's user slice drop-in with these limits
 	// and reloads systemd. The UID must be in the account range and not the
@@ -324,9 +327,19 @@ type store struct {
 	// holds no other account.
 	backup   backupEngine
 	backupMu sync.Mutex
+	// backupHold keeps backupMu for a website that is being filled from its
+	// test copy (store_backup_lock.go); backupLockKept is how long, zero for
+	// liveLockKept, and backupLockWait how long others wait, zero for the
+	// constant of that name. Tests set shorter ones.
+	backupHold     backupLockState
+	backupLockKept time.Duration
+	backupLockWait time.Duration
 	// backupKeyMu guards making the backup key and password, so reading
 	// the backup status never waits for backupMu.
 	backupKeyMu sync.Mutex
+	// backupLockMu lets one check of an append-only storage run at a time.
+	// It does not wait for backupMu: a backup may run for hours.
+	backupLockMu sync.Mutex
 	// migrate holds migrations' keys and runs their programs (nil: off).
 	// migrateMu lets one migration operation read or change migration
 	// records and the source at a time; a copy holds it only while it
@@ -390,8 +403,9 @@ type store struct {
 	// emailWake asks the follower to put mailboxes right (emailFollower;
 	// nil: none runs).
 	emailWake func()
-	// emailReads holds a slot for each read of an account's email.
-	emailReads chan struct{}
+	// emailReads holds a slot for each read of an account's email, and
+	// queueReads the one list of the mail queue that may have such a slot.
+	emailReads, queueReads chan struct{}
 	// fileLists holds a slot for each listing of a backup's folder, and
 	// fileListOf the account of each (fileListTurn), under fileListMu; its
 	// channel closes when that listing ends.
@@ -413,10 +427,19 @@ type store struct {
 	// wordPressCopyRunLimit bounds each WP-CLI run in a copy; zero is
 	// WordPressCopyRunTimeout. Tests set a shorter one.
 	wordPressCopyRunLimit time.Duration
+	// liveFilling are the websites that are being filled from a test copy, or
+	// stopped halfway: from just before they are closed until they are whole
+	// again. The .htaccess watcher leaves them alone. Changed only under mu.
+	liveFilling map[string]bool
+	// These three replace the constants of their names in tests, when above
+	// zero.
+	wordPressLiveWait, wordPressLiveSettle, wordPressLiveFileWait time.Duration
 	// certRoots are the authorities a certificate copied from an old
 	// server must chain to; nil is this system's trust store. Tests set
 	// their own.
 	certRoots *x509.CertPool
+	// panelPublic is BrokerOptions.PanelPublic.
+	panelPublic bool
 	// interfaces reads this server's own addresses, which no website may
 	// block (protection.go); nil is net.InterfaceAddrs. Tests set their own.
 	interfaces func() ([]net.Addr, error)
@@ -511,7 +534,7 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads),
+	s := &store{db: db, opts: opts, native: system, compactAt: historyCompactAt, emailReads: make(chan struct{}, maxEmailReads), queueReads: make(chan struct{}, 1),
 		fileLists: make(chan struct{}, maxBackupFileLists), fileListOf: map[string]chan struct{}{}}
 	ok := false
 	defer func() {
@@ -563,6 +586,11 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 	// first, a recovery's at start among them.
 	if err = db.View(func(tx *bolt.Tx) error { s.access = loadAccess(tx); return nil }); err != nil {
 		return nil, ErrUnavailable
+	}
+	// A website that was being filled from a test copy stays out of the
+	// .htaccess watcher's checks, from its first one on.
+	if err = s.loadLiveFilling(); err != nil {
+		return nil, err
 	}
 	// So do the apps in containers.
 	if host, able := system.(interface{ containerSystem() containerSystem }); able {

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ArchiveRestore, Check, Copy, DatabaseBackup, ExternalLink, FileArchive, LoaderCircle, Mail, MessageSquare, Phone, TriangleAlert } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -18,9 +18,11 @@ import { contactView, hasWayToReach } from "@/lib/host-contact";
 import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-request";
 import { formatBytes } from "@/lib/format";
 import { websiteBackupState } from "@/lib/backup-status";
-import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { backupAnchor, beforeCopy, shortBackup } from "@/lib/put-live";
+import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, keptLine, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { TechnicalDetails } from "@/BackupParts";
 import { BackupFilesDialog } from "@/SiteBackupFiles";
 import { usePlanToolsOff } from "@/websites/plan-tools";
@@ -89,7 +91,7 @@ function RestoreDialog({ data, snapshot, only, first, onClose, busy, problem, on
           </AlertDescription>
         </Alert>
         <Field data-invalid={error ? true : undefined}>
-          <FieldLabel htmlFor="restore-confirm">Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</FieldLabel>
+          <FieldLabel htmlFor="restore-confirm"><span>Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</span></FieldLabel>
           <Input ref={inputRef} id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             aria-invalid={error ? true : undefined} aria-describedby={error ? "restore-confirm-error" : undefined}
             value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
@@ -256,12 +258,17 @@ export function SiteBackups({ accountId }: { accountId: string }) {
   }, [canShowExportDialog, exporting, exp.problem, exp.failure, exp.reset]);
   const statusRef = useRef<HTMLDivElement>(null);
   const data = b.data;
+  // A test copy that was put live leads back to the backup made before it.
+  const hash = useLocation({ select: (location) => location.hash });
+  const arrivedAt = useRef("");
+  const arrive = (node: HTMLLIElement | null) => {
+    if (!node || arrivedAt.current === hash) return;
+    arrivedAt.current = hash;
+    node.focus();
+  };
 
   const domain = data?.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Backups · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Backups", domain);
 
   if (!data) return <div className="flex w-full flex-col gap-4" data-testid="site-backups">
     {b.problem
@@ -324,7 +331,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                 <StatusLight tone={state.tone} label={state.line} className="text-base font-medium" />
               </h2>
               <div className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
-                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}Kept: {retention}.
+                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}{keptLine(data)}
               </div>
             </div>
             {/* wrap-reverse: where the two do not fit a line, "Back up now" is the upper one. */}
@@ -367,12 +374,14 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                 {data.snapshots.map((snapshot) => {
                   const when = formatWhen(snapshot.time, data.timezone);
                   const actions = more(snapshot);
-                  return <li key={snapshot.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2" data-testid="snapshot-row">
+                  const asked = hash === backupAnchor(snapshot.id);
+                  return <li key={snapshot.id} {...(asked ? { id: hash, tabIndex: -1, ref: arrive } : {})} className={`flex scroll-mt-20 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 ${asked ? "-mx-2 rounded-md bg-muted px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" : ""}`} data-testid="snapshot-row" data-asked={asked || undefined}>
                     <div className="flex min-w-0 flex-1 flex-col gap-x-4 text-sm sm:flex-row sm:flex-wrap sm:items-baseline">
                       <span className="text-foreground tabular-nums sm:min-w-44">{when}</span>
                       <span className="text-muted-foreground tabular-nums">{formatBytes(snapshot.bytes)}</span>
                       {someDatabase && !snapshot.databases.length && <span className="text-muted-foreground">No database</span>}
                       {snapshot.id === data.last_restore?.before && <span className="text-muted-foreground" data-testid="before-restore">Made before the last restore</span>}
+                      {asked && <span className="text-foreground" data-testid="before-copy">{beforeCopy} <span className="font-mono text-xs text-muted-foreground" translate="no">{shortBackup(snapshot.id)}</span></span>}
                     </div>
                     {mayRestore && <div className="ms-auto flex items-center gap-1">
                       <Button variant="outline" size="sm" disabled={b.running} focusableWhenDisabled onClick={() => { b.reset(); setRestoreFrom({ snapshot }); }} data-testid="restore-snapshot">

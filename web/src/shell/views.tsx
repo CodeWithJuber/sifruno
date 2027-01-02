@@ -20,9 +20,12 @@ import { ActivityLog } from "@/shell/Activity";
 import { useShell } from "@/shell/context";
 import { CustomersPhp } from "@/shell/CustomersPhp";
 import { CustomerNoticeSettings } from "@/shell/CustomerNotice";
+import { StatusPageSettings } from "@/shell/StatusPageSettings";
+import { BrandSettings } from "@/shell/Brand";
 import { YourBusiness } from "@/shell/HostContact";
 import { PanelAddress } from "@/shell/PanelAddress";
 import { SecondNameServer, useSecondNameServer } from "@/shell/SecondNameServer";
+import { useLateLanding } from "@/hooks/use-section-landing";
 import { pageById, serverTabs } from "@/shell/pages";
 import { SettingsNav, useSectionJump } from "@/shell/SettingsNav";
 import { sectionsFor } from "@/lib/settings-sections";
@@ -32,16 +35,19 @@ const ServerFirewall = lazy(() => import("@/firewall/ServerFirewall").then((m) =
 const HomeScreen = lazy(() => import("@/shell/Home").then((m) => ({ default: m.HomeScreen })));
 const Trail = lazy(() => import("@/Tools").then((m) => ({ default: m.Trail })));
 const Access = lazy(() => import("@/Access"));
+const SecurityAdvice = lazy(() => import("@/SecurityAdvice").then((m) => ({ default: m.SecurityAdvice })));
 const MalwareScanner = lazy(() => import("@/MalwareScanner").then((m) => ({ default: m.MalwareScanner })));
 const Admins = lazy(() => import("@/Admins").then((m) => ({ default: m.Admins })));
 const ApiTokens = lazy(() => import("@/ApiTokens").then((m) => ({ default: m.ApiTokens })));
 const FirewallPage = lazy(() => import("@/Firewall").then((m) => ({ default: m.FirewallPage })));
 const Storage = lazy(() => import("@/HostResources").then((m) => ({ default: m.Storage })));
 const NetworkResources = lazy(() => import("@/HostResources").then((m) => ({ default: m.NetworkResources })));
+const Assistants = lazy(() => import("@/shell/Assistants").then((m) => ({ default: m.Assistants })));
 const TerminalsSwitch = lazy(() => import("@/shell/Terminals").then((m) => ({ default: m.TerminalsSwitch })));
 const ServerLogs = lazy(() => import("@/shell/ServerLogs").then((m) => ({ default: m.ServerLogs })));
 const Servers = lazy(() => import("@/Servers").then((m) => ({ default: m.Servers })));
 const DnsZonesPage = lazy(() => import("@/DnsZones").then((m) => ({ default: m.DnsZonesPage })));
+const MailQueuePage = lazy(() => import("@/MailQueue").then((m) => ({ default: m.MailQueuePage })));
 const CertificatesPage = lazy(() => import("@/Certificates").then((m) => ({ default: m.CertificatesPage })));
 const Plans = lazy(() => import("@/Plans").then((m) => ({ default: m.Plans })));
 const NewWebsite = lazy(() => import("@/NewWebsite").then((m) => ({ default: m.NewWebsite })));
@@ -174,7 +180,7 @@ export function ActivityView() {
 function monthName(month: string): string {
   const [year, number] = month.split("-").map(Number);
   if (!year || !number) return month;
-  return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1)));
+  return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, number - 1, 1))));
 }
 
 // AI spending: this month's limit and what of it is used, as one row.
@@ -195,7 +201,7 @@ function Spending({ report }: { report: BudgetReport }) {
   </>;
 }
 
-// Settings: Your business, Alerts, AI help, What customers may change,
+// Settings: Your business, Brand customers see, Notice to customers, Status page, Alerts, AI help, What customers may change,
 // Terminals, Panel address, AI spending and Other settings, with the list of
 // them beside (SettingsNav). Each section has the id its address names
 // (/settings#alerts) and a heading that can take focus.
@@ -209,9 +215,17 @@ export function SettingsView() {
     <SettingsNav sections={sections} current={current} />
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-8">
       <YourBusiness />
+      {sections.some((section) => section.id === "brand") && <BrandSettings owner="server" />}
       <CustomerNoticeSettings />
+      <StatusPageSettings />
       <AlertsSettings />
       <AIHelpSettings />
+      {sections.some((section) => section.id === "ai-assistants") && <section id="ai-assistants" aria-labelledby="ai-assistants-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="ai-assistants">
+        <SectionHeader id="ai-assistants-heading" title="AI assistants" tabIndex={-1}>Ask an assistant you already use, such as Claude or Cursor, about this server&apos;s websites. It connects over MCP.</SectionHeader>
+        <SettingRows labelledBy="ai-assistants-heading">
+          <Suspense fallback={<div className="py-4"><Skeleton className="h-9 w-full max-w-md" /></div>}><Assistants /></Suspense>
+        </SettingRows>
+      </section>}
       <CustomersPhp />
       {sections.some((section) => section.id === "terminals") && <section id="terminals" aria-labelledby="terminals-heading" className="flex scroll-mt-20 flex-col gap-3" data-testid="terminals">
         <SectionHeader id="terminals-heading" title="Terminals on websites" tabIndex={-1}>A command line on a website's page, as that website's own Linux user and never as root.</SectionHeader>
@@ -243,12 +257,17 @@ export function SettingsView() {
   </div>;
 }
 
+const noOwnLanding: readonly string[] = [];
+
 export function SecurityView() {
   const { revision, setPageResource } = useShell();
   const onStatus = useCallback((value: Resource<unknown>) => setPageResource("security", value), [setPageResource]);
-  // The sessions first, then the firewall and malware scanning on this
-  // server (an admin's).
+  // A check's button, and search, may name a part of this page.
+  useLateLanding(noOwnLanding);
+  // How safe the server is first, then the sessions, the firewall and
+  // malware scanning on this server (an admin's).
   return <div className="flex w-full min-w-0 flex-col gap-8">
+    <Suspense fallback={null}><SecurityAdvice /></Suspense>
     <Access revision={revision} onStatus={onStatus} />
     <Suspense fallback={null}><ServerFirewall /></Suspense>
     <MalwareScanner />
@@ -297,6 +316,10 @@ export function DnsView() {
 
 export function CertificatesView() {
   return <CertificatesPage />;
+}
+
+export function MailQueueView() {
+  return <MailQueuePage />;
 }
 
 export function ServersView() {

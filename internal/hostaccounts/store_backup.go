@@ -38,12 +38,17 @@ type backupEngine interface {
 	// confirms it is saved.
 	Password() (string, error)
 	// SetTarget opens the target's repository with the broker's password,
-	// or makes one there, before the target's host keys replace the old.
-	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, err error)
+	// or makes one there, before the target's host keys replace the old. An
+	// append-only target is checked too, and refused when it is not locked.
+	SetTarget(ctx context.Context, t BackupTarget) (initialized bool, lock *BackupLock, err error)
 	// OpenTarget proves with a read-only call that the password opens the
 	// target's repository, then makes it and the target's host keys the
 	// broker's own. It never makes a repository.
-	OpenTarget(ctx context.Context, t BackupTarget, password string) error
+	OpenTarget(ctx context.Context, t BackupTarget, password string) (*BackupLock, error)
+	// CheckLock asks an append-only target for what it must refuse, and
+	// Stored reads how much it holds, nil when that could not be read.
+	CheckLock(ctx context.Context, t BackupTarget) BackupLock
+	Stored(ctx context.Context, t BackupTarget) *BackupStored
 	Backup(ctx context.Context, t BackupTarget, r record, dbs []string) (Snapshot, error)
 	Snapshots(ctx context.Context, t BackupTarget, r record) ([]Snapshot, error)
 	// OldWebsites lists the storage's backups of accounts not here.
@@ -55,7 +60,7 @@ type backupEngine interface {
 	// side.
 	RestoreFile(ctx context.Context, t BackupTarget, r record, in RestoreFileInput, place itemPlace, l backupLeftover) (RestoreFileResult, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
-	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
+	Prune(ctx context.Context, t BackupTarget, keep []string) (PruneResult, error)
 	// BackupServer copies the panel's packed state and the broker's own.
 	BackupServer(ctx context.Context, t BackupTarget, state serverState) (ServerCopy, error)
 	// Cleanup drops the leftover's temporary MariaDB users, takes its
@@ -78,6 +83,8 @@ type storedTarget struct {
 	Actor         string       `json:"actor"`
 	Reason        string       `json:"reason"`
 	UpdatedAt     time.Time    `json:"updated_at"`
+	// Lock is the last check of an append-only target.
+	Lock *BackupLock `json:"lock,omitempty"`
 }
 
 // backupLeftover names one restore's or drill's root-side state: its
@@ -212,6 +219,7 @@ func (s *store) cleanBackupLeftovers(ctx context.Context) error {
 			kept = append(kept, l)
 		}
 	}
+	s.sweepWordPressLive()
 	if len(kept) == len(items) {
 		return nil
 	}
@@ -229,7 +237,7 @@ func (s *store) cleanBackupLeftoversAtStart(ctx context.Context) error {
 		return nil
 	}
 	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	defer s.keepBackupLockAtStart()
 	// A broker stopped mid-dump leaves up to the dump cap per database in its
 	// state, which otherwise stays until that account's next backup.
 	dumpsErr := s.backup.SweepDumps()
@@ -376,6 +384,7 @@ func (s *store) backupStatus(ctx context.Context) (BackupStatus, error) {
 	if found {
 		target := t.Target
 		status.Target = &target
+		status.Lock = t.lockNow(time.Now())
 	}
 	return status, nil
 }
@@ -443,6 +452,9 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if s.backup == nil {
 		return BackupTargetResult{}, ErrUnavailable
 	}
+	if err := addOnlyRefused(t); err != nil {
+		return BackupTargetResult{}, err
+	}
 	// A target change does not wait behind a running backup: it would apply
 	// long after the caller gave up, with the password shown to no one.
 	if !s.backupMu.TryLock() {
@@ -457,34 +469,32 @@ func (s *store) setBackupTarget(ctx context.Context, in BackupTargetInput, actor
 	if err := s.cleanBackupLeftovers(work); err != nil {
 		return BackupTargetResult{}, err
 	}
-	old, _, err := s.target()
+	initialized, lock, err := s.backup.SetTarget(work, t)
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
-	initialized, err := s.backup.SetTarget(work, t)
-	if err != nil {
-		return BackupTargetResult{}, err
-	}
-	result := BackupTargetResult{Initialized: initialized}
-	if !old.PasswordSaved {
-		if result.Password, err = s.backup.Password(); err != nil {
-			return BackupTargetResult{}, err
-		}
-	}
-	// Writing this answer does not count as the admin having the password:
+	// The storage's host keys are in place: it is saved before anything
+	// else is asked of it. Writing this answer does not count as the admin having the password:
 	// a dropped answer would lose it. It stays available until the admin
 	// confirms saving it, which a target change keeps.
 	saved, err := s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+		return storedTarget{Target: t, PasswordSaved: found && cur.PasswordSaved, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock.afterTarget(cur, t)}, nil
 	})
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
+	result := BackupTargetResult{Initialized: initialized}
+	if !saved.PasswordSaved {
+		if result.Password, err = s.backup.Password(); err != nil {
+			return BackupTargetResult{}, err
+		}
+	}
+	saved = s.measure(work, saved)
 	key, ready, err := s.backupKey(work)
 	if err != nil {
 		return BackupTargetResult{}, err
 	}
-	result.Status = BackupStatus{Ready: ready, PublicKey: key, Configured: true, Target: &t, PasswordSaved: saved.PasswordSaved}
+	result.Status = BackupStatus{Ready: ready, PublicKey: key, Configured: true, Target: &t, PasswordSaved: saved.PasswordSaved, Lock: saved.lockNow(time.Now())}
 	return result, nil
 }
 
@@ -502,6 +512,9 @@ func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor 
 	}
 	if s.backup == nil {
 		return BackupStatus{}, ErrUnavailable
+	}
+	if err := addOnlyRefused(t); err != nil {
+		return BackupStatus{}, err
 	}
 	// Nothing may run restic while its password changes.
 	if !s.backupMu.TryLock() {
@@ -538,13 +551,98 @@ func (s *store) openBackupTarget(ctx context.Context, in BackupOpenInput, actor 
 	// The status makes the password file when there is none; it waits here
 	// rather than find it half changed.
 	s.backupKeyMu.Lock()
-	err = s.backup.OpenTarget(work, t, in.Password)
+	lock, err := s.backup.OpenTarget(work, t, in.Password)
 	s.backupKeyMu.Unlock()
 	if err != nil {
 		return BackupStatus{}, err
 	}
-	if _, err = s.updateTarget(func(storedTarget, bool) (storedTarget, error) {
-		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC()}, nil
+	// The password and the host keys are in place: saved first, as above.
+	saved, err := s.updateTarget(func(cur storedTarget, _ bool) (storedTarget, error) {
+		return storedTarget{Target: t, PasswordSaved: true, Actor: actor, Reason: in.Reason, UpdatedAt: time.Now().UTC(), Lock: lock.afterTarget(cur, t)}, nil
+	})
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	s.measure(work, saved)
+	return s.backupStatus(work)
+}
+
+// addOnlyRefused is the refusal of a target that this server can never be
+// held to only adding to.
+func addOnlyRefused(t BackupTarget) error {
+	if !t.AppendOnly {
+		return nil
+	}
+	if why, detail := addOnlyProblem(t); why != "" {
+		return notLocked(BackupLock{Why: why, Detail: detail})
+	}
+	return nil
+}
+
+// measure adds to a target that was just saved how much the storage holds,
+// and answers the target as it is then. The target counts as changed without
+// it: the nightly check reads it again.
+func (s *store) measure(ctx context.Context, saved storedTarget) storedTarget {
+	if saved.Lock == nil {
+		return saved
+	}
+	// A slow storage leaves the answer the time it needs.
+	if end, ok := ctx.Deadline(); ok && time.Until(end) <= storedTimeout+15*time.Second {
+		return saved
+	}
+	stored := s.backup.Stored(ctx, saved.Target)
+	if stored == nil {
+		return saved
+	}
+	measured, err := s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
+		if !found || cur.Lock == nil || !sameTarget(cur.Target, saved.Target) {
+			return storedTarget{}, ErrConflict
+		}
+		lock := *cur.Lock
+		lock.Stored = stored
+		cur.Lock = &lock
+		return cur, nil
+	})
+	if err != nil {
+		return saved
+	}
+	return measured
+}
+
+// checkBackupLock asks the append-only storage again for what it must
+// refuse, and keeps the answer, whatever it is. It does not wait for a
+// running backup, which it does not disturb: it names no file of a backup.
+func (s *store) checkBackupLock(ctx context.Context, in BackupLockInput, actor string) (BackupStatus, error) {
+	if ctx == nil || !validText(in.Reason, 500) || !validText(actor, 120) {
+		return BackupStatus{}, ErrInvalid
+	}
+	if s.backup == nil {
+		return BackupStatus{}, ErrUnavailable
+	}
+	if !s.backupLockMu.TryLock() {
+		return BackupStatus{}, ErrConflict
+	}
+	defer s.backupLockMu.Unlock()
+	t, err := s.configuredTarget()
+	if err != nil {
+		return BackupStatus{}, err
+	}
+	if !t.AppendOnly {
+		return BackupStatus{}, &BackupError{Step: "plain", Detail: "the backup storage is an SFTP one, where this server can delete"}
+	}
+	work, cancel := backupContext(ctx, backupTargetTimeout)
+	defer cancel()
+	lock := s.backup.CheckLock(work, t)
+	if lock.Why != "connect" && lock.Why != "timeout" && lock.Why != "tools" {
+		lock.Stored = s.backup.Stored(work, t)
+	}
+	if _, err = s.updateTarget(func(cur storedTarget, found bool) (storedTarget, error) {
+		// The storage was changed meanwhile: the answer is about another one.
+		if !found || !sameTarget(cur.Target, t) {
+			return storedTarget{}, ErrConflict
+		}
+		cur.Lock = lock.after(cur.Lock)
+		return cur, nil
 	}); err != nil {
 		return BackupStatus{}, err
 	}
@@ -569,10 +667,20 @@ func (s *store) backupAccount(ctx context.Context, id string, in BackupInput, ac
 	if r.Account.State == "recovery_required" || s.native.VerifyIdentity(r) != nil {
 		return Snapshot{}, ErrConflict
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// Before it waits, for a plain answer, and again once nothing can close it.
+	if err = s.refuseClosed(ctx, r); err != nil {
+		return Snapshot{}, err
+	}
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
+	if err = s.refuseClosed(work, r); err != nil {
+		return Snapshot{}, err
+	}
 	t, err := s.configuredTarget()
 	if err != nil {
 		return Snapshot{}, err
@@ -696,57 +804,80 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	}
 	defer s.endInstall(id)
 	in.Databases = dbs
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// A website that stopped halfway on its way to its test copy's content has
+	// the lock kept for it: this is a way back too.
+	release, err := s.takeBackupLock(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	defer release()
+	if in.Files && old == nil {
+		if in.clear, err = s.clearClosed(ctx, r); err != nil {
+			return nil, "", err
+		}
+	}
+	config, files, err := s.restoreLocked(ctx, r, names, in, old)
+	if err != nil {
+		if files {
+			s.restoredWordPressLive(ctx, r, true, nil, true)
+		}
+		return nil, "", err
+	}
+	s.restoredWordPressLive(ctx, r, in.Files, dbs, false)
+	return dbs, config, nil
+}
+
+// restoreLocked is the restore of an account that beginRestore holds, with
+// backupMu taken. in.Databases are the full names. files: they are in the home,
+// also when a database failed after them.
+func (s *store) restoreLocked(ctx context.Context, r record, names []string, in RestoreInput, old *oldBackup) (config string, files bool, err error) {
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	op, err := randomID()
 	if err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
-	for _, db := range dbs {
+	for _, db := range in.Databases {
 		if l.Users[db], err = restoreUserName(); err != nil {
-			return nil, "", err
+			return "", false, err
 		}
 	}
-	if len(dbs) > 0 {
+	if len(in.Databases) > 0 {
 		if l.secret, err = randomID(); err != nil {
-			return nil, "", err
+			return "", false, err
 		}
 		l.SignIn = nativePasswordHash(l.secret)
 	}
 	if err = s.recordLeftover(l); err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	defer s.finishLeftover(l)
 	stop, start := s.appAside(ctx, r)
 	in.beforeCopy = stop
-	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	in.copied = func() { files = true }
+	config, err = s.backup.Restore(work, t, r, names, in, old, l)
 	// Also when it failed: a part may have been restored by then.
 	s.emptySiteCache(ctx, "restore", r)
 	start()
-	if err != nil {
-		return nil, "", err
-	}
 	// The copy into the home gives it the staged folder's mode and, with
 	// it, that folder's ACL, which has no entry for the web server: a live
 	// site would answer 403 until its access is granted again. The grant
 	// works on held handles and checks the recorded identities.
-	if in.Files && r.Web.enabled() {
-		if err = s.native.GrantWebAccess(work, r); err != nil {
-			logFailure("restore", r.Account.ID, "grant web access", err)
-			return nil, "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
+	if files && r.Web.enabled() {
+		if failed := s.native.GrantWebAccess(work, r); failed != nil {
+			logFailure("restore", r.Account.ID, "grant web access", failed)
+			err = alsoFailed(err, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."})
 		}
 	}
-	return dbs, config, nil
+	return config, files, err
 }
 
 // beginRestore checks the account under the broker lock, answers it with
@@ -811,8 +942,11 @@ func (s *store) drillAccount(ctx context.Context, id string, in DrillInput, acto
 	if err != nil {
 		return DrillResult{}, err
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return DrillResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	now := time.Now().UTC()
@@ -856,18 +990,28 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 	if s.backup == nil {
 		return PruneResult{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return PruneResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
 		return PruneResult{}, err
 	}
+	if t.AppendOnly {
+		return PruneResult{}, &BackupError{Step: "locked", Detail: "this server can only add to the backup storage; old backups are removed on the storage server itself"}
+	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
 		return PruneResult{}, err
 	}
-	return s.backup.Prune(work, t)
+	keep, err := s.wordPressLiveNeeds()
+	if err != nil {
+		return PruneResult{}, err
+	}
+	return s.backup.Prune(work, t, keep)
 }
 
 // backupServer copies the panel's and the broker's state to the storage.
@@ -878,8 +1022,11 @@ func (s *store) backupServer(ctx context.Context, in ServerCopyInput, actor stri
 	if s.backup == nil {
 		return ServerCopy{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()

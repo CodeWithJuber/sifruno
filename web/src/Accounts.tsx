@@ -400,7 +400,7 @@ export default function Accounts({ revision, active, onStatus }: { revision: num
             <Disclosure label={`Generated files (${webPreview.files.length})`} className="w-full" bodyClassName="max-w-none ps-0">
               <ul className="m-0 list-none p-0">{webPreview.files.map((file) => <li key={file.path} className="flex min-w-0 flex-col gap-1 border-t border-border py-3">
                 <strong className="font-medium wrap-anywhere text-foreground">{file.path}</strong>
-                <span className="text-xs text-muted-foreground">{file.bytes.toLocaleString()} bytes · mode {file.mode.toString(8).padStart(4, "0")}</span>
+                <span className="text-xs text-muted-foreground">{file.bytes.toLocaleString(globalThis.panelLocale)} bytes · mode {file.mode.toString(8).padStart(4, "0")}</span>
                 <code className="font-mono text-xs break-all text-muted-foreground">{file.sha256}</code>
               </li>)}</ul>
             </Disclosure>

@@ -54,6 +54,7 @@ import { ActionMenu, BusyButton, Outcome } from "./WebsitesPage";
 import type { MenuAction } from "./WebsitesPage";
 import { RetryButton } from "@/components/retry-button";
 import { useRetry } from "@/hooks/use-retry";
+import { usePageTitle } from "@/hooks/use-product-name";
 
 // One website's Files page: the hosting account's real home folder. Every
 // change runs on the server as the website's own user, so the account's
@@ -242,10 +243,7 @@ export function SiteFiles({ accountId, path }: { accountId: string; path: string
   const hash = useLocation({ select: (location) => location.hash });
   // Read on arrival only; following the link later is the section's concern.
   const arrivedAtSection = useRef(hash === sftpAnchor || hash === gitAnchor);
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Files · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Files", domain);
 
   // A folder the platform keeps (OpenLiteSpeed's .lsns) is read-only here.
   const locked = folder && folder.path === path ? folder.locked : undefined;
@@ -1594,7 +1592,7 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
     try {
       const saved = await saveText(accountId, editing.path, editing.draft, editing.version);
       onChange({ ...editing, version: saved.version ?? "", saved: editing.draft, isNew: false });
-      setSavedAt(`Saved ${name} at ${new Date().toLocaleTimeString()}.`);
+      setSavedAt(`Saved ${name} at ${new Date().toLocaleTimeString(globalThis.panelLocale)}.`);
     } catch (failure) {
       setProblem(problemFrom(failure, "The file was not saved."));
     } finally {
@@ -1619,7 +1617,7 @@ function Editor({ accountId, editing, onChange, onClose, readOnly = false }: { a
     </div>
     {problem && <ProblemAlert problem={problem} testId="editor-problem" />}
     <label htmlFor={`${id}-text`} className="sr-only">Contents of {name}</label>
-    <Textarea ref={area} id={`${id}-text`} value={editing.draft} readOnly={readOnly} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
+    <Textarea ref={area} id={`${id}-text`} dir="ltr" translate="no" value={editing.draft} readOnly={readOnly} onChange={(event) => onChange({ ...editing, draft: event.target.value })} onKeyDown={keys}
       spellCheck={false} autoCapitalize="none" autoCorrect="off" autoComplete="off" wrap="off" rows={24}
       className="field-sizing-fixed min-h-80 resize-y p-3 font-mono leading-relaxed"
       aria-describedby={`${id}-help`} data-testid="editor-text" />

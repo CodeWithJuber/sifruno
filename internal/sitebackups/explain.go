@@ -18,21 +18,26 @@ func (e *registryError) Unwrap() error { return e.err }
 // says what happened, why and what to do next, with the step and the
 // broker's own words for "Technical details". kind is backup, restore,
 // drill, prune, list, open (opening backups made with a saved password),
-// old (the storage's backups of websites that are not here), or server (a
-// copy of the server's own settings).
-// A list's message is the reason a website's Backups
-// tab shows to its customer as well as to an admin (ExplainList); that tab
-// shows a failed backup or restore in JobFailure's words, made from the
-// step and detail given here.
+// old (the storage's backups of websites that are not here), lock (the
+// check of add-only storage), or server (a copy of the server's own
+// settings). AddOnly may follow it (lock.go). A list's message is the
+// reason a website's Backups tab shows to its customer as well as to an
+// admin (ExplainList); that tab shows a failed backup or restore in
+// JobFailure's words, made from the step and detail given here.
 func Explain(err error, kind string) (message, step, detail string) {
+	asked := kind
+	kind = strings.TrimSuffix(kind, AddOnly)
 	if kind == "list" {
 		return explainList(err)
 	}
-	if (kind == "open" || kind == "old") && errors.Is(err, hostaccounts.ErrNotFound) {
+	if (kind == "open" || kind == "old" || kind == "lock") && errors.Is(err, hostaccounts.ErrNotFound) {
 		// Neither names a website: the account service has no such request.
 		what := "open old backups, so nothing changed"
-		if kind == "old" {
+		switch kind {
+		case "old":
 			what = "list old websites, so none can be restored yet"
+		case "lock":
+			what = "check whether the backups are locked, so it is not known"
 		}
 		return "The Panel helper cannot " + what + ". It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	}
@@ -40,7 +45,7 @@ func Explain(err error, kind string) (message, step, detail string) {
 	var registry *registryError
 	switch {
 	case errors.As(err, &failed):
-		return stepMessage(failed.Step, failed.Detail, kind), failed.Step, failed.Detail
+		return stepMessage(failed.Step, failed.Detail, asked), failed.Step, failed.Detail
 	case kind == "server" && (errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, hostaccounts.ErrNotFound)):
 		return "The Panel helper refused to copy the server's own settings, so nothing was copied. It may be older than the panel: run the installer again, then try again.", "", "account service: " + err.Error()
 	case errors.As(err, &registry):
@@ -78,7 +83,7 @@ func ExplainList(err error) (reason, details string) {
 // keeps under Technical details, for a list and for a finished job alike.
 const (
 	adminSetUpStorage = "set up backup storage under Backups, then try again"
-	adminConnect      = "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user"
+	adminConnect      = "check the storage server's address, user and host key under Backups, and that this server's backup key is installed for that user (on storage this server can only add to, with the line Backups shows)"
 	adminPassword     = "the storage folder holds a restic repository this server's password does not open: choose an empty folder under Backups, or the folder this server's own backups are in"
 	adminRepository   = "restic could not open the repository in the storage folder; restic's message:"
 	adminFreeSpace    = "free up disk space on the server, then try again"
@@ -189,6 +194,13 @@ func WebsiteResult(r *BackupResult) *BackupResult {
 	}
 	return &out
 }
+
+// A website that putting its test copy live left closed is not backed up: put
+// back, such a backup would close it again.
+const (
+	websiteIsClosed = "This website is closed to visitors, because putting its test copy live stopped before it was finished, and it can have parts of both now"
+	putItBackFirst  = "Put the website back first, on its own page."
+)
 
 // mayBeFull is the usual reason a copy into a website stops part way. The
 // program's own words are under Technical details.
@@ -325,6 +337,10 @@ func jobFailure(err error, kind string) (reason, details string) {
 			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again, or make them by hand", said)
 		case "config":
 			return "The files and databases were restored, but the website cannot sign in to its database yet, because the password in its settings is not the one set here.", said
+		case "wait":
+			return "Other backups or restores ran on this server all the time and this one never had its turn" + end + " Try again when they have ended.", said
+		case "closed":
+			return websiteIsClosed + end + " " + putItBackFirst, said
 		}
 		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
@@ -344,11 +360,20 @@ func jobFailure(err error, kind string) (reason, details string) {
 	}
 }
 
-func stepMessage(step, detail, kind string) string {
-	done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]
-	if done == "" {
-		done = "nothing changed"
+// notDone is what a failed kind did not do.
+func notDone(kind string) string {
+	if done := map[string]string{"backup": "nothing was backed up", "restore": "the site was not changed", "drill": "the drill could not finish", "prune": "no old backups were removed", "list": "the backups cannot be listed", "old": "the old websites cannot be listed", "server": "nothing was copied"}[kind]; done != "" {
+		return done
 	}
+	return "nothing changed"
+}
+
+func stepMessage(step, detail, kind string) string {
+	if message, ok := addOnlyStep(step, detail, kind); ok {
+		return message
+	}
+	kind = strings.TrimSuffix(kind, AddOnly)
+	done := notDone(kind)
 	person := human(detail)
 	if kind == "open" {
 		switch step {
@@ -415,6 +440,10 @@ func stepMessage(step, detail, kind string) string {
 		return "The drill restored the latest backup, but it did not match the backup's own file list, so the backup may be damaged. Make a new backup now and run the drill again."
 	case "check":
 		return "restic found a problem in the stored backup data. Make a new backup and run the drill again; if it fails again, check the storage server's disk."
+	case "wait":
+		return "Other backups or restores ran on this server all the time and this one never had its turn, so " + done + ". Try again when they have ended."
+	case "closed":
+		return websiteIsClosed + ", so " + done + ". " + putItBackFirst
 	case "prune":
 		return "restic could not remove old backups. New backups still run. Open Technical details for restic's message."
 	}

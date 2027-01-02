@@ -35,6 +35,8 @@ import type { Fact } from "@/lib/website-view";
 import { hostLabel, onlyYourHostCan } from "@/lib/your-host";
 import { customerSuspendedLine, customerSuspendedNext } from "@/lib/suspend-reason";
 import { noteSaved } from "@/lib/website-note";
+import { usePageTitle } from "@/hooks/use-product-name";
+import { titleOf } from "@/lib/product";
 import { useShell } from "@/shell/context";
 import { useWordPressAdminClick } from "@/shell/use-wordpress-admin";
 import { CustomerNotice } from "@/shell/CustomerNotice";
@@ -56,6 +58,7 @@ import { useHostName, useRead } from "@/websites/state";
 import type { Announcer } from "@/websites/state";
 import { SiteTerminal } from "@/websites/SiteTerminal";
 import { CopyLines, TestCopySection } from "@/websites/TestCopy";
+import { usePutLive } from "@/websites/PutLive";
 import { switchedHere, takeSwitched } from "@/websites/WebsiteSwitcher";
 import { WebsiteTools } from "@/websites/WebsiteTools";
 import { SiteCronSection, SiteLogsSection } from "./SiteTools";
@@ -152,17 +155,11 @@ export function WebsiteLayout({ accountId }: { accountId: string }) {
     // Once, when the new website's name is known.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain]);
-  // Name the browser tab after the website and the section. The shell names
-  // it after the page in its own effect, which runs after this one.
-  useEffect(() => {
-    if (!domain || w.deleted) return;
-    const title = `${siteTab(tab).label} · ${domain} · Sifruno`;
-    queueMicrotask(() => { document.title = title; });
-  }, [tab, domain, w.deleted]);
+  usePageTitle(siteTab(tab).label, w.deleted ? undefined : domain);
   useEffect(() => {
     if (!w.deleted) return;
     deletedRef.current?.focus();
-    document.title = `${w.deleted.domain} deleted · Websites · Sifruno`;
+    document.title = titleOf(`${w.deleted.domain} deleted`, "Websites");
   }, [w.deleted]);
 
   // Keyed, so the same region stays in the page from one view to the next.
@@ -231,7 +228,7 @@ function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDe
         <dt className="sr-only">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
         <dd data-testid={fact.id === "state" ? "website-status" : fact.id === "https" ? "website-https" : "website-backup"} data-state={fact.id === "state" ? site.state : undefined}><StatusLight fact={fact} /></dd>
       </div>)}
-      {!partly && <div className="flex min-w-0 gap-1">
+      {!partly && <div className="flex min-w-0 gap-1" dir="ltr">
         <dt className="text-muted-foreground">PHP</dt>
         <dd className="text-foreground tabular-nums" data-testid="site-header-php">{site.php_version || "—"}</dd>
       </div>}
@@ -381,7 +378,7 @@ function TabBody({ testId, children }: { testId: string; children: ReactNode }) 
 // look ends in a step its reader can take: a tab to open, or, for a
 // customer where only an admin can act, that its host can.
 export function WebsiteOverviewTab() {
-  const { site, sections, usage, usageFailed, backups, backupsFailed, backupsReading, reloadUsage, reloadBackups } = useWebsiteContext();
+  const { site, sections, usage, usageFailed, backups, backupsFailed, backupsReading, reload, reloadUsage, reloadBackups } = useWebsiteContext();
   const { viewer } = useShell();
   const hostName = useHostName();
   const ids = useId();
@@ -395,7 +392,10 @@ export function WebsiteOverviewTab() {
   const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
   // A copy says what is held on it to everybody who has it.
   const makes = makesWebsites(viewer.session) && viewer.can(copyWebsiteRoute);
-  const hasTestCopy = site.kind === "wordpress" && site.state === "active" && (makes || Boolean(site.copy_of));
+  const canHaveCopy = site.kind === "wordpress" && site.state === "active";
+  // A website that a copy was put live over says so after the copy is deleted.
+  const putLive = usePutLive(site, canHaveCopy, () => { reload(); reloadUsage(); reloadBackups(); });
+  const hasTestCopy = canHaveCopy && (makes || Boolean(site.copy_of) || Boolean(site.copies?.length) || Boolean(putLive.running || putLive.last));
   return <TabBody testId="website-overview">
     <h2 className="sr-only">Overview</h2>
     <CustomerNotice />
@@ -430,7 +430,7 @@ export function WebsiteOverviewTab() {
     {!partly && viewer.can(usageHistoryRoute) && <div id="disk-traffic" className="scroll-mt-20 min-w-0"><UsageHistorySection key={site.account_id} accountId={site.account_id} /></div>}
     {canResources && <div id="cpu-memory" className="scroll-mt-20 min-w-0"><ResourceHistorySection key={site.account_id} accountId={site.account_id} read={resources} /></div>}
     {canCheckUpdates && <div id="wordpress-updates" className="scroll-mt-20 min-w-0"><WordPressUpdatesSection site={site} canUpdate={viewer.can(wordPressUpdateRoute)} onEnded={() => { reloadUsage(); reloadBackups(); }} /></div>}
-    {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} /></div>}
+    {hasTestCopy && <div id="test-copy" className="scroll-mt-20 min-w-0"><TestCopySection key={site.account_id} site={site} makes={makes} live={putLive} /></div>}
     <section className={`${panel} flex flex-col gap-3 p-4 md:p-5`} aria-labelledby={`${ids}-activity`} data-testid="site-activity">
       <h3 id={`${ids}-activity`}>Recent activity</h3>
       <ol className="m-0 flex list-none flex-col gap-2 p-0">

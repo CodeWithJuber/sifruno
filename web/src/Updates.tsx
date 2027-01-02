@@ -9,7 +9,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import { getUpdates, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
+import { alreadyRunning, followed, followProblem, getUpdates, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
 import type { Problem, UpdatesReport } from "@/lib/updates-api";
 import { useShell } from "@/shell/context";
 
@@ -26,7 +26,7 @@ const panel = "rounded-lg border border-border bg-card";
 
 const rollbackWords = "To go back, restore a saved release as root on the server, once the update has stopped. The panel's current records stay; websites and databases are not restored.";
 const rollbackLink = <a href="https://github.com/CodeWithJuber/sifruno/blob/main/docs/installation.md#go-back-to-the-previous-release" target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
-  Go back to the previous release<ExternalLink className="ms-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
+  Go back to the previous release<ExternalLink className="mx-1 inline size-3.5 rtl:-scale-x-100" aria-hidden="true" /><span className="sr-only"> (opens GitHub in a new tab)</span>
 </a>;
 const recoveryGuide = <div className="text-sm text-muted-foreground">{rollbackWords} {rollbackLink}</div>;
 
@@ -46,6 +46,9 @@ function useUpdates() {
   // While the page waits: since when the panel, or its helper, has not answered.
   const [silentSince, setSilentSince] = useState<number>();
   const [announcement, setAnnouncement] = useState("");
+  // Since when the page follows an update the server said was already
+  // running (409 on Update now), until an answer shows it.
+  const [followSince, setFollowSince] = useState<Date>();
   // The version this page was loaded from; a panel back on another one
   // serves a newer page.
   const loadedVersion = useRef<string>(undefined);
@@ -53,6 +56,8 @@ function useUpdates() {
   const took = useCallback((value: UpdatesReport) => {
     loadedVersion.current ??= value.installed.version;
     setReport((before) => keepRun(before, value)); setProblem(undefined); setLoadedAt(new Date());
+    // An update that runs answers any earlier "did not start".
+    if (value.run?.state === "running") setStartProblem(undefined);
     setSilentSince((since) => helperSilent(value) ? since ?? Date.now() : undefined);
   }, []);
 
@@ -74,8 +79,11 @@ function useUpdates() {
   // While an update runs, or the helper cannot say, ask every few seconds. No
   // answer means the panel is restarting; a page that waited too long says so
   // and stops asking.
-  const waiting = watching(report);
-  const gaveUp = silentSince !== undefined && Date.now() - silentSince > (report?.run?.state === "running" ? restartPatienceMs : helperPatienceMs);
+  const following = followSince !== undefined && !followed(report, followSince);
+  useEffect(() => { if (followSince && followed(report, followSince)) setFollowSince(undefined); }, [report, followSince]);
+  const waiting = watching(report) || following;
+  const followGaveUp = following && followSince !== undefined && Date.now() - followSince.getTime() > restartPatienceMs;
+  const gaveUp = followGaveUp || (silentSince !== undefined && Date.now() - silentSince > (report?.run?.state === "running" ? restartPatienceMs : helperPatienceMs));
   useEffect(() => {
     if (!waiting || gaveUp) return;
     let live = true;
@@ -120,14 +128,20 @@ function useUpdates() {
       took(value);
       return true;
     } catch (error) {
+      if (alreadyRunning(error)) {
+        // An earlier press, another tab or the command line started one: follow it.
+        setWatched(true); setFollowSince(new Date());
+        getUpdates().then(took, () => undefined);
+        return true;
+      }
       setStartProblem(problemFrom(error, "The update did not start"));
       return false;
     } finally { setStarting(false); }
   }, [took]);
 
-  const reload = useCallback(() => { setProblem(undefined); setSilentSince(undefined); void check(); }, [check]);
+  const reload = useCallback(() => { setProblem(undefined); setSilentSince(undefined); setFollowSince((since) => since && new Date()); void check(); }, [check]);
   const panelChanged = report !== undefined && loadedVersion.current !== undefined && report.installed.version !== loadedVersion.current;
-  return { report, problem, loading, checking, starting, startProblem, watched, silentSince, gaveUp, announcement, panelChanged, check, start, reload };
+  return { report, problem, loading, checking, starting, startProblem, watched, silentSince, gaveUp, following, followSince, followGaveUp, announcement, panelChanged, check, start, reload };
 }
 
 // ---- Page -------------------------------------------------------------------
@@ -151,10 +165,10 @@ export function Updates() {
   // No update on the page, and the helper cannot say whether one runs: Update
   // now waits for it. A page that gave up offers it again, as the way out when
   // only the record of the last update cannot be read.
-  const unsure = helperSilent(report) && !running;
+  const unsure = helperSilent(report) && !running && !model.following;
   const asking = unsure && !model.gaveUp;
   const tag = release.kind === "available" || release.kind === "replaceable" ? release.tag : "";
-  const canStart = (release.kind === "available" || release.kind === "replaceable") && report.can_update && !running && !asking;
+  const canStart = (release.kind === "available" || release.kind === "replaceable") && report.can_update && !running && !asking && !model.following;
   const lastRun = report.run && run.kind === "quiet" ? report.run : null;
   // Just updated to the latest release: the success says both.
   const replacing = confirming === "replace";
@@ -199,6 +213,12 @@ export function Updates() {
         <ProblemAlert problem={run.problem} testId="update-failed" />
         {recoveryGuide}
       </div>}
+      {model.following && !model.followGaveUp && <Alert variant="info" role="status" data-testid="update-following">
+        <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
+        <AlertTitle>An update is already running</AlertTitle>
+        <AlertDescription>It was started before this press: by an earlier press, in another tab or on the server. Nothing else was started. This page follows it and shows how it went; websites keep running.</AlertDescription>
+      </Alert>}
+      {model.followGaveUp && <ProblemAlert problem={followProblem(model.followSince ?? new Date())} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-follow-silent" />}
       {asking && <Alert variant="info" role="status" data-testid="update-helper-waiting">
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
         <AlertTitle>Waiting for the Panel helper</AlertTitle>
@@ -206,8 +226,8 @@ export function Updates() {
       </Alert>}
       {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
 
-      {!running && !justUpdated && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
-      {model.startProblem && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
+      {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
+      {model.startProblem && !running && run.kind !== "succeeded" && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
     </section>
 
     <SettingRows label="Releases and going back" testId="updates-facts">

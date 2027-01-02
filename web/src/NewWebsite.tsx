@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { FormEvent, ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, ArrowRight, Circle, CircleAlert, CircleCheck, CircleMinus, CircleX, ExternalLink, Info, Undo2, UserRoundPlus } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleAlert, CircleCheck, CircleX, ExternalLink, Info, UserRoundPlus } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { DnsHelp, DnsWords, dnsTitle } from "@/components/dns-help";
@@ -18,12 +18,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { dateLabel } from "@/lib/api";
 import { makesWebsites } from "@/lib/auth-api";
 import { appChecks, checkDatabasePassword, checkDiskGB, createAppSite, createPhpSite, createWordPressSite, defaultPhpVersion, defaultQuotaMiB, diskGB, diskMiB, fieldChecks, getWebsiteApps, getWebsiteJob, httpReason, httpReasonDetail, jobProgress, phpVersions, refusedField, usesHttps, validJobId, websiteKinds, WordPressApiError } from "@/lib/wordpress-api";
-import type { ListedApp, JobResult, JobStep, StepState, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
+import type { ListedApp, JobResult, WebsiteJob, WebsiteKind, WordPressField, WordPressInput } from "@/lib/wordpress-api";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { installedHint, installedOnly, phpHint, phpOptions, settlePhp } from "@/lib/new-website-php";
 import { customerFromAddress, newCustomerSearch } from "@/lib/new-customer";
 import { websiteEmail } from "@/lib/email-page";
-import { heldOnCopy, notPutLive, stillGoesOut } from "@/lib/test-copy";
+import { goesLive, heldOnCopy, stillGoesOut } from "@/lib/test-copy";
 import { giveSearch, madeFor, makerProblem, whoseNow } from "@/lib/reseller-websites";
 import { contactHost, hostLabel } from "@/lib/your-host";
 import { MakerGate } from "@/websites/MakeWebsites";
@@ -37,6 +37,7 @@ import { PlanToolsOff, usePlanToolsOff, useReadToolsOff } from "@/websites/plan-
 import { usePointTo } from "@/websites/use-site-domains";
 import "./new-website.css";
 import { RetryButton } from "@/components/retry-button";
+import { StepList } from "@/components/job-steps";
 import { ShowSecret } from "@/components/show-secret";
 import { useRetry } from "@/hooks/use-retry";
 
@@ -572,39 +573,6 @@ function WebsiteForm({ maker }: { maker?: Maker }) {
 
 // ---- Job progress and result --------------------------------------------------
 
-// "stopped": a step still marked running on a job that has ended, for example
-// one interrupted by a panel restart.
-type ShownState = StepState | "stopped";
-const stepLabels: Record<ShownState, string> = { pending: "Waiting", running: "In progress", done: "Done", failed: "Failed", undone: "Undone", skipped: "Skipped", stopped: "Stopped" };
-function StepIcon({ state }: { state: ShownState }) {
-  // The state is written for every step, so icons are decorative.
-  if (state === "running") return <progress className="wizard-spinner translate-y-0.5 text-primary" aria-hidden="true" />;
-  const Icon = { pending: Circle, done: CircleCheck, failed: CircleX, undone: Undo2, skipped: CircleMinus, stopped: CircleMinus }[state];
-  const tone = state === "done" ? "text-success" : state === "failed" ? "text-destructive" : "text-muted-foreground";
-  return <Icon className={`size-4 shrink-0 translate-y-0.5 ${tone}`} aria-hidden="true" />;
-}
-
-// One list, one line a step. The icon says done, running and waiting; the
-// other states are also written out.
-const plain: readonly ShownState[] = ["pending", "running", "done"];
-function StepList({ steps, ended }: { steps: JobStep[]; ended: boolean }) {
-  // role="list" keeps list semantics in Safari once list markers are removed.
-  return <ol role="list" aria-label="Steps" className="flex flex-col gap-3" data-testid="job-steps">
-    {steps.map((step) => {
-      const state: ShownState = ended && step.state === "running" ? "stopped" : step.state;
-      return <li key={step.name} aria-current={state === "running" ? "step" : undefined} data-state={state} className="flex items-start gap-3 text-sm">
-        <StepIcon state={state} />
-        <div className="min-w-0 flex-1">
-          <span className={state === "running" ? "font-semibold text-foreground" : state === "pending" || state === "skipped" ? "text-muted-foreground" : "text-foreground"}>{step.title}</span>
-          <span className={plain.includes(state) ? "sr-only" : state === "failed" ? "text-destructive" : "text-muted-foreground"}> · {stepLabels[state]}</span>
-          {step.message && <div className="break-words text-muted-foreground">{step.message}</div>}
-          {step.technical && <TechnicalDetails className="mt-1">{step.technical}</TechnicalDetails>}
-        </div>
-      </li>;
-    })}
-  </ol>;
-}
-
 // The job's facts; with result, what the finished site has.
 function JobFacts({ job, result }: { job: WebsiteJob; result?: JobResult }) {
   const { viewer } = useShell();
@@ -841,7 +809,7 @@ export function WebsiteJob({ jobId }: { jobId: string }) {
         <AlertDescription className="flex flex-col gap-2 wrap-anywhere">
           <div>{heldOnCopy}</div>
           <div>{stillGoesOut}</div>
-          <div>{notPutLive}</div>
+          <div>{goesLive}</div>
         </AlertDescription>
       </Alert>}
       {!reseller && copyOf?.note && <Alert variant="warning" data-testid="job-copy-note">

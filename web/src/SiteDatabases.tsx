@@ -21,6 +21,7 @@ import { checkConfirmName, checkConnectionLimit, checkDatabaseChoice, checkPassw
 import type { MadeFor, NameKind, NewDatabaseUser, SiteDatabase } from "@/lib/databases-api";
 import { panelNameSetUp } from "@/lib/dns-help";
 import { hostLabel } from "@/lib/your-host";
+import { usePageTitle } from "@/hooks/use-product-name";
 import { useShell } from "@/shell/context";
 import { usePlanRoom } from "@/websites/plan-tools";
 import { useHostName } from "@/websites/state";
@@ -109,7 +110,7 @@ type Bound = ReturnType<ReturnType<typeof useUserValidity<string>>["bind"]>;
 
 // A name field: the hosting account's prefix, then what the person types.
 function SuffixInput({ field, username, kind, value, onChange }: { field: Bound; username: string; kind: NameKind; value: string; onChange: (value: string) => void }) {
-  return <div className="flex items-stretch">
+  return <div className="flex items-stretch" dir="ltr">
     <span className="inline-flex items-center rounded-s-lg border border-e-0 border-input bg-muted px-3 font-mono text-sm text-muted-foreground" aria-hidden="true" translate="no" data-testid={`${field.id}-prefix`}>{username}_</span>
     <Input {...field} className="min-w-0 flex-1 rounded-s-none font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" maxLength={suffixLimit(kind, username)} required
       value={value} onChange={(e) => onChange(e.target.value.trim().toLowerCase())} />
@@ -292,7 +293,7 @@ function DeleteDialog({ target, onClose, busy, problem, announcer, onDelete }: {
           <AlertDescription className="text-start text-foreground">{copy[target.made]}</AlertDescription>
         </Alert>}
         <Field data-invalid={errors.confirm ? true : undefined}>
-          <FieldLabel htmlFor={fieldId("confirm")}>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</FieldLabel>
+          <FieldLabel htmlFor={fieldId("confirm")}><span>Type <code className="wrap-anywhere" translate="no">{target?.name}</code> to confirm</span></FieldLabel>
           <Input {...bind("confirm")} aria-describedby={errors.confirm ? `${fieldId("confirm")}-error` : undefined} className="font-mono user-invalid:border-destructive" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             value={values.confirm} onChange={(e) => { markEdited("confirm"); setValues({ confirm: e.target.value }); }} />
           <FieldProblem id={fieldId("confirm")} message={errors.confirm} />
@@ -361,10 +362,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const usersHeading = useRef<HTMLHeadingElement>(null);
 
   const domain = d.data?.site.domain;
-  useEffect(() => {
-    if (!domain) return;
-    document.title = `Databases · ${domain} · Sifruno`;
-  }, [domain]);
+  usePageTitle("Databases", domain);
 
   if (!d.data) return <div className="flex w-full flex-col gap-4" data-testid="site-databases">
     {d.problem

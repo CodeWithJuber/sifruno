@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -176,6 +177,9 @@ func TestUpdateNowStartsTheLatestReleaseOnly(t *testing.T) {
 		w := websiteRequest(f.handler, "POST", "/api/v1/updates", map[string]any{"tag": "v1.3.0"}, cookie, csrf)
 		if w.Code != c.status || !strings.Contains(problemDetail(t, w), c.detail) || !strings.HasPrefix(problemTechnical(t, w), c.technical) {
 			t.Fatalf("%v: %d %s", c.err, w.Code, w.Body.String())
+		}
+		if running := strings.Contains(w.Body.String(), `"error":"update_running"`); running != errors.Is(c.err, hostaccounts.ErrConflict) {
+			t.Fatalf("%v: only an update that already runs carries update_running: %s", c.err, w.Body.String())
 		}
 	}
 }

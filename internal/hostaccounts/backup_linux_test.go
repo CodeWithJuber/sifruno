@@ -72,6 +72,7 @@ type fakeTools struct {
 	ran       []ranCommand
 	sql       []string
 	snapshots string
+	forgets   string
 	failSQL   string // a statement prefix that fails
 	missingDB bool   // the database a restore names is gone
 	failCopy  bool
@@ -158,7 +159,7 @@ func (f *fakeTools) run(_ context.Context, c backupCommand) ([]byte, int, error)
 }
 
 func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
-	args := c.args[8:] // after --repo, --option, --cache-dir and --retry-lock
+	args := c.args[slices.Index(c.args, "--retry-lock")+2:] // after what every run starts with
 	switch args[0] {
 	case "cat":
 		return []byte("Fatal: repository does not exist"), f.catConfig, nil
@@ -180,7 +181,14 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 		if err := os.MkdirAll(target, 0700); err != nil {
 			return nil, 1, nil
 		}
+		part := ""
+		if at := slices.Index(args, "--include"); at >= 0 {
+			part = strings.TrimPrefix(args[at+1], "/")
+		}
 		for name, content := range f.restored {
+			if part != "" && name != part && !strings.HasPrefix(name, part+"/") {
+				continue
+			}
 			p := filepath.Join(target, name)
 			os.MkdirAll(filepath.Dir(p), 0700)
 			os.WriteFile(p, []byte(content), 0600)
@@ -203,7 +211,11 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 	case "unlock":
 		return nil, 0, nil
 	case "forget":
-		io.WriteString(c.stdout, `[{"remove":[{}]}]`)
+		list := f.forgets
+		if list == "" {
+			list = `[{"remove":[{}]}]`
+		}
+		io.WriteString(c.stdout, list)
 		return nil, 0, nil
 	}
 	return nil, 1, nil
@@ -254,7 +266,7 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil },
 		panel: base + "/panel", options: base + "/install-options"}
 	e.prepare = func() error {
-		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump"} {
+		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump", e.dir + "/" + wayBackFolder} {
 			if err := os.MkdirAll(d, 0700); err != nil {
 				return err
 			}
@@ -317,7 +329,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools.catConfig = 12
-	_, err := e.SetTarget(ctx, target)
+	_, _, err := e.SetTarget(ctx, target)
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "password" {
 		t.Fatalf("a repository the password does not open: %v", err)
@@ -326,7 +338,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		t.Fatal("a refused target wrote its host keys")
 	}
 	tools.catConfig = 10
-	initialized, err := e.SetTarget(ctx, target)
+	initialized, _, err := e.SetTarget(ctx, target)
 	if err != nil || !initialized {
 		t.Fatalf("a new repository: %v %v", initialized, err)
 	}
@@ -344,7 +356,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		}
 	}
 	tools.catConfig = 0
-	if initialized, err = e.SetTarget(ctx, target); err != nil || initialized {
+	if initialized, _, err = e.SetTarget(ctx, target); err != nil || initialized {
 		t.Fatalf("an existing repository: %v %v", initialized, err)
 	}
 }
@@ -359,12 +371,12 @@ func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
 	}
 	own, _ := e.Password()
 	typed := strings.Repeat("A", 43)
-	if err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
+	if _, err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
 		t.Fatalf("a password of another form: %v", err)
 	}
 	for code, step := range map[int]string{12: "password", 10: "repository", 1: "connect"} {
 		tools.catConfig = code
-		err := e.OpenTarget(ctx, engineTarget(t), typed)
+		_, err := e.OpenTarget(ctx, engineTarget(t), typed)
 		var failed *BackupError
 		if !errors.As(err, &failed) || failed.Step != step || strings.Contains(failed.Detail, typed) {
 			t.Fatalf("exit %d: %v", code, err)
@@ -379,7 +391,7 @@ func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(e.dir, "password.next"))
 		tried = string(b)
 	}
-	if err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
+	if _, err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := e.Password(); got != typed || tried != typed {
@@ -901,7 +913,7 @@ func TestDrillComparesTheRestoredTree(t *testing.T) {
 
 func TestPruneKeepsSevenDailyAndFourWeekly(t *testing.T) {
 	e, tools, _ := testEngine(t)
-	got, err := e.Prune(context.Background(), engineTarget(t))
+	got, err := e.Prune(context.Background(), engineTarget(t), nil)
 	if err != nil || got.Removed != 1 {
 		t.Fatalf("prune: %+v %v", got, err)
 	}

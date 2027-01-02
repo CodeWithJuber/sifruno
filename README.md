@@ -106,11 +106,11 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 - **A page per website.** Tabs for Overview, Domains and SSL, Protection, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
 - **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
 - **WordPress admin in one press:** wp-admin opens in a new tab, signed in, for the admin and the website's customer, with no WordPress password.
-- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held.
+- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held. Put it live when you like the change: the website is backed up, then filled from the copy, with everything or the files only.
 - **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
 - **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
 - **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
-- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit.
+- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit. Pull requests of that repository can each have a preview behind a password.
 - **An app in a container** (`--containers`): an app in Node.js, Python, Go or another language, from a Docker image, answers at a PHP website's domain as that website's own Linux user.
 - **Terminal**, off until an admin turns it on: a command line in the browser as the website's own user, for admins only.
 - **Cron jobs, logs and use:** disk and traffic by day and by month, and CPU and memory beside the website's limits.
@@ -123,7 +123,7 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 **Backups and moves**
 
-- **Backups:** off-server, every night, with restic, and a restore test of one website each week. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file.
+- **Backups:** off-server, every night, with restic, and a restore test of one website each week. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file. On a storage server with rclone, this server can be held to adding backups, so that whoever breaks into it [cannot delete them](docs/installation.md#backups-this-server-cannot-delete); the panel tries it every night and says what it found.
 - **Moving websites in:** from a cPanel server with its WHM login or over SSH, from a cPanel, DirectAdmin, CyberPanel or Plesk backup file (no backup from a real DirectAdmin, CyberPanel or Plesk server has been read yet), or from another Linux server over SSH. From a cPanel server the email can follow: the mailboxes with their passwords, their old mail, the forwarders, and then the domain's new mail.
 
 **Customers and billing**
@@ -137,14 +137,16 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 
 **Running the server**
 
-- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both.
+- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both. You set how full a disk or a website may be first.
+- **A status page**, off until an admin turns it on: anyone can see, without signing in, whether websites, email, databases and DNS work now, and what the admin writes about a problem or planned maintenance.
 - **Activity:** who changed what, and who signed in, when and from where.
+- **AI assistants**, off until an admin turns it on: Claude, Cursor or another assistant connects over MCP with an API token and asks about the websites, their backups and error logs, and the server. It only reads.
 - **AI help**, off until an admin turns it on, with the service and key the admin chooses: it explains a website's error log and suggests a PHP limit or version. Where an admin allows it, it raises one PHP limit of a website by itself, up to a ceiling.
-- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, and its websites.
+- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, what it runs, and its websites. With a second token, suspend, resume and make websites there.
 - **The command line:** `panelctl` lists, creates, backs up, restores, suspends and deletes websites, and manages customers.
 - **Updates from the panel**, with the release before kept to go back to.
 - **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
-- **Your language**: the sign-in screen, menus, Home and the Websites list are also in Roman Urdu and Hindi ([translations](docs/translations.md)).
+- **Your language**: the sign-in screen, menus, Home and the Websites list are also in Roman Urdu, Hindi and Arabic, which is laid out from right to left ([translations](docs/translations.md)).
 
 ## Progress
 

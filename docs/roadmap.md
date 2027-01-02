@@ -6,7 +6,7 @@ What is planned and how far it is. Three words are used in one way here:
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
 - **Now, waiting, later, not planned:** not built.
 
-The latest release is v0.9.7, of 2027-01-01. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+The latest release is v0.9.8, of 2027-01-02. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
 
 ## Before the first paying customer
 
@@ -36,6 +36,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
+| Backups this server cannot delete: storage it can only add to, checked at set-up and every night by trying, and the clean-up for the storage server | Built, not yet run on the dev VM (`proof.sh locked-backups`) |
 | A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
 | Updates from the panel, and going back | Done: [going back](proofs/README.md#going-back-after-an-update-on-the-dev-vm), [from 0.4.0 to 0.5.0, from 0.8.0 to 0.9.0 and from 0.9.0 to 0.9.1](proofs/README.md#a-release-in-use-is-updated-on-a-new-dev-vm), and with DNS, email and an app in a container on the server from 0.8.0 and 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2, from 0.9.2 to 0.9.3, from 0.9.3 to 0.9.4, from 0.9.4 to 0.9.5 and from 0.9.5 to 0.9.6 |
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
@@ -57,7 +58,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
 | WordPress admin opens signed in, in one press | Done: [run](proofs/release-0.9.7-vm/wordpress-login.txt) |
 | The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Done: [run](proofs/release-0.9.7-vm/translations.txt) |
-| A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting a copy live in place of the website is not built |
+| The same screens in Arabic, and the whole panel laid out from right to left ([translations](translations.md#a-right-to-left-language)) | Built, not yet run on the dev VM (`proof.sh translations`) |
+| A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting the copy live, over its website: Built, not yet run on the dev VM (`proof.sh copy-live`) |
 | WordPress "Check for updates" and "Update all" | Done: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
 | Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Done: [run](proofs/release-0.9.7-vm/email-health.txt) |
@@ -80,17 +82,22 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says which tools its websites' customers can use | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Done: [run](proofs/release-0.9.7-vm/plans.txt) |
+| Your own brand in place of Sifruno: a name, logo, support link and accent colour that customers and the sign-in page show, and a reseller's own for its customers | Built, not yet run on the dev VM (`proof.sh white-label`) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| A status page that anyone can open without signing in: whether websites, email, databases, DNS and the panel work now, and what the admin writes about a problem or planned maintenance | Built, not yet run on the dev VM (`proof.sh status-page`) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| Mail queue: the messages that wait to leave the server and why, who sends most of them, try now and remove | Built, not yet run on the dev VM (`proof.sh mail-queue`) |
 | An admin restarts a service of the server and reads its log in the panel | Done: [run](proofs/release-0.9.7-vm/services.txt) |
-| Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Built, not yet run on the dev VM (`proof.sh security-ban`) |
+| Security, Firewall: turn firewalld on with SSH kept open, and block an address after repeated failed sign-ins to SSH or the panel (fail2ban), with Unblock and a never-block list | Done: [run](proofs/release-0.9.7-vm/security-ban.txt) |
+| Security, "How safe is this server": a score, the checks that need work first with the screen that puts each right, and a check set aside with a reason | Built, not yet run on the dev VM (`proof.sh security-advice`) |
 
 ## Phase 3: tools for developers
 
 | Part | State |
 | --- | --- |
 | Deploy from Git, by hand and automatically | Done: [run](proofs/git-deploy-vm/transcript.txt) |
+| Previews of pull requests: a pull request from a branch of a website's own repository gets a website of its own behind a password, kept up to date and removed with its branch. A fork's never does | Built, not yet run on the dev VM (`proof.sh git-previews`) |
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
@@ -98,8 +105,10 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | AI help may suggest a change to a website's PHP settings or version; an admin makes it | Done with stand-ins: [run](proofs/README.md#ai-help-on-a-websites-error-log-on-the-dev-vm) |
 | AI help raises one website's PHP limits by itself, up to a ceiling an admin sets, when its error log says PHP hit one. There, error lines are sent without anyone reading them first. AI does nothing else by itself. Off until an admin turns it on for a website | Done with a stand-in: [run](proofs/README.md#ai-help-raises-a-php-limit-by-itself-on-the-dev-vm) |
 | See your other Sifruno servers in one panel. It shows them; it changes nothing there | Done: [run](proofs/README.md#your-other-sifruno-servers-in-one-panel-on-the-dev-vm) |
+| What each of your servers runs, and with a second token: suspend, resume and make websites on another server. Deleting one stays with that server's own panel | Built, not yet run on the dev VM (`proof.sh servers`) |
 | An app in a container on a website, for other languages than PHP: an admin names an image, and it answers at the website's domain. Opt-in with `--containers` | Done: [run](proofs/README.md#an-app-in-a-container-on-the-dev-vm) |
 | Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
+| AI assistants (MCP): one connects with an API token and asks about the server's websites. It only reads. Off until an admin turns it on | Built, not yet run on the dev VM (`proof.sh mcp`) |
 | A terminal in the browser, on a website's page and as its own user, for admins | Done, off until an admin turns it on: [run](proofs/README.md#a-terminal-on-a-website-on-the-dev-vm) |
 
 ## Waiting for a decision
@@ -112,7 +121,7 @@ Nothing is listed now.
 
 ## Not planned
 
-- **S3 as backup storage.** Backups go to an SFTP storage.
+- **S3 as backup storage.** Backups go to a server of yours over SSH.
 - **Replacing cPanel without changing a line** of what talks to it. The WHM-compatible API stays as it is and gets fixes only.
 
 ## How this page stays true

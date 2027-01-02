@@ -3,6 +3,7 @@ package hostaccounts
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -244,5 +245,14 @@ func TestServiceLogFileIsNotFollowed(t *testing.T) {
 	must(os.Chmod(dir, 0o777))
 	if _, _, err := readServiceLogFile(log, 64); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a folder anyone writes: %v", err)
+	}
+}
+
+// A command's output arrives through io.Copy, which prefers a writer's ReadFrom.
+func TestServiceOutputStopsAtItsLimit(t *testing.T) {
+	out := &serviceOutput{limit: 10}
+	n, err := io.Copy(out, struct{ io.Reader }{strings.NewReader(strings.Repeat("x", 100<<10))})
+	if err == nil || n > 10 || out.kept.Len() > 10 {
+		t.Fatalf("kept %d of %d bytes, %v", out.kept.Len(), n, err)
 	}
 }

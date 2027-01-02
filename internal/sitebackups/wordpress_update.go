@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"time"
@@ -30,31 +31,37 @@ type WordPressParts struct {
 // HomeCheck asks for a website's home page and answers its HTTP status.
 type HomeCheck func(ctx context.Context, domain string) (int, error)
 
-// LoopbackHome asks the web server at connect (this machine's port 80) for
-// http://<domain>/, as a visitor's browser would, and follows no redirect:
-// a redirect to https is an answer.
-func LoopbackHome(connect string) HomeCheck {
-	ask := loopbackPage(connect, "Sifruno WordPress update check")
-	return func(ctx context.Context, domain string) (int, error) {
-		status, _, err := ask(ctx, url.URL{Scheme: "http", Host: domain, Path: "/"})
-		return status, err
-	}
+// LoopbackSite asks the web server at connect (this machine's port 80) for
+// http://<domain>/, as a visitor's browser would. A redirect of the domain, or
+// its www name, to its own https page is followed once, to the web server at
+// secure (this machine's port 443), since the redirect alone says nothing about
+// the website. Any other redirect is an answer. It connects to those two
+// addresses only, whatever a redirect says.
+func LoopbackSite(connect, secure string) HomeCheck {
+	return loopbackSite(connect, secure, "Sifruno website check", false)
 }
 
-// LoopbackSite is LoopbackHome for a website that may send every visitor to
-// https: a redirect of the domain, or its www name, to its own https page is
-// followed once, to the web server at secure (this machine's port 443), since
-// the redirect alone says nothing about the website. Any other redirect is an
-// answer. It connects to those two addresses only, whatever a redirect says.
-func LoopbackSite(connect, secure string) HomeCheck {
-	const agent = "Sifruno website check"
+// LoopbackChanged is LoopbackSite for a website that is asked before and after
+// a change. This server may have no certificate for it, when something in front
+// of it, such as a CDN, has: where no https connection comes about, the change
+// is not the reason, and the redirect is the answer.
+func LoopbackChanged(connect, secure string) HomeCheck {
+	return loopbackSite(connect, secure, "Sifruno WordPress update check", true)
+}
+
+func loopbackSite(connect, secure, agent string, redirectCounts bool) HomeCheck {
 	plain, encrypted := loopbackPage(connect, agent), loopbackPage(secure, agent)
 	return func(ctx context.Context, domain string) (int, error) {
-		status, to, err := plain(ctx, url.URL{Scheme: "http", Host: domain, Path: "/"})
+		redirect, to, err := plain(ctx, url.URL{Scheme: "http", Host: domain, Path: "/"})
 		if err != nil || to == nil || to.Scheme != "https" || to.Port() != "" || strings.TrimPrefix(strings.ToLower(to.Hostname()), "www.") != strings.TrimPrefix(strings.ToLower(domain), "www.") {
-			return status, err
+			return redirect, err
 		}
-		status, _, err = encrypted(ctx, url.URL{Scheme: "https", Host: to.Hostname(), Path: to.Path, RawPath: to.RawPath, RawQuery: to.RawQuery})
+		connected := false
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected = true }})
+		status, _, err := encrypted(ctx, url.URL{Scheme: "https", Host: to.Hostname(), Path: to.Path, RawPath: to.RawPath, RawQuery: to.RawQuery})
+		if err != nil && !connected && ctx.Err() == nil && redirectCounts {
+			return redirect, nil
+		}
 		return status, err
 	}
 }

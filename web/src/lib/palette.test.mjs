@@ -112,16 +112,18 @@ test("a tool beats a page found only by its search words, and the server's servi
 test("what people type for the panel's own pages still opens them first", () => {
   for (const [query, to] of [
     ["backup", "/server/backups"], ["backups", "/server/backups"], ["back", "/server/backups"], ["restore", "/server/backups"],
-    ["dns", "/server/dns"], ["name servers", "/server/dns"],
+    ["dns", "/server/dns"], ["mail queue", "/server/mail-queue"], ["queue", "/server/mail-queue"], ["undelivered", "/server/mail-queue"], ["name servers", "/server/dns"],
     ["ssl", "/server/certificates"], ["SSL", "/server/certificates"], ["certificate", "/server/certificates"], ["autossl", "/server/certificates"],
-    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["status", "/server"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
+    ["disk", "/server/storage"], ["disk usage", "/server/storage"], ["traffic", "/server/network"], ["memory", "/server"], ["cpu", "/server"], ["restart", "/server"], ["server logs", "/server/logs"],
     ["password", "/account"], ["admins", "/security/admins"], ["add an admin", "/security/admins"], ["api token", "/security/api-tokens"], ["token", "/security/api-tokens"], ["settings", "/settings#your-business"],
     ["new website", "/websites/new"], ["website", "/websites/new"], ["wordpress", "/websites/new"], ["move", "/websites/move"], ["cpanel", "/websites/move"],
-    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["customers may change", "/settings#customers-php"],
+    ["suspend", "/customers"], ["customer login", "/customers"], ["files", "/websites/files"], ["webhook", "/settings#alerts"], ["status", "/settings#status-page"], ["health", "/server"], ["customers may change", "/settings#customers-php"],
     ["bakery", tab(bakery, "")], ["bakery files", tab(bakery, "files")], ["bakery backups", tab(bakery, "backups")],
   ]) {
     assert.equal(place(first(query)), to, query);
   }
+  // "status" is in the status page's name, and Server health comes after it.
+  assert.ok(shown(adminGroups("status"), "status").some((c) => place(c) === "/server"));
   // The websites' own certificates are still listed under the page with all of them.
   for (const query of ["ssl", "certificate"]) assert.ok(shown(adminGroups(query), query).some((c) => c.label === "bakery.example.com › HTTPS certificate"), query);
   // "log" may become "login" or "logs" as it is typed: the login job first; "logs" opens a website's logs.
@@ -214,6 +216,15 @@ test("every website tool opens a tab the website's page has, at a part that exis
   // An app in a container: for a PHP website, and not for the WordPress one above.
   assert.deepEqual(["bakery node", "bakery docker", "bakery app in a container"].map((q) => place(first(q))), Array(3).fill(tab(bakery, "settings", "container")));
   assert.deepEqual(palette.adminToolCommands([shop], "shop docker"), []);
+});
+
+test("Arabic is found without its hamza and vowel signs, and with them", () => {
+  assert.equal(palette.paletteMatch("إنشاء موقع", "انشاء"), true);
+  assert.equal(palette.paletteMatch("انشاء موقع", "إنشاء موقع"), true);
+  assert.equal(palette.paletteMatch("استعادة نسخة", "استعاده نسخه"), true);
+  assert.equal(palette.paletteMatch("الموزّعون", "الموزعون"), true);
+  assert.equal(palette.paletteMatch("قواعد البيانات", "بريد"), false);
+  assert.equal(palette.labelNames("إضافة مدير", "اضافة"), true);
 });
 
 test("labelNames: what is typed names a label's words, their singular, or their start", () => {

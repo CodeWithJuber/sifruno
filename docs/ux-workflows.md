@@ -55,7 +55,7 @@ Admin (up to 16)
 
 The audits proposed one owner for each website. That is not built: see "Still open".
 
-A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. A Reseller that suspends, deletes or moves websites, changes their Plan, or shows its own name to its customers would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
+A Reseller that an Admin lets make websites, up to a number in all and on the Plans the Admin chose for it, has New website: for itself or for one of its customers. Its customers see its own name and logo once it sets them on Account. A Reseller that suspends, deletes or moves websites, or changes their Plan would need the maintainer's decision first. [The roadmap](roadmap.md) keeps track.
 
 ## Two panels
 
@@ -80,10 +80,11 @@ Server
   DNS
   Certificates
   Health
-  Servers     your other Sifruno servers; in the menu once there is one, before that from Settings
+  Servers     your other Sifruno servers: what each runs, and with a second token suspend, resume
+              and make websites there; in the menu once there is one, before that from Settings
 This panel
   Security    Admins, API tokens
-  Settings    your business, the notice to customers, the panel's address, alerts, what customers may change, terminals, AI help
+  Settings    your business, the brand customers see, the notice to customers, the status page, the panel's address, alerts, what customers may change, terminals, AI help
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -111,6 +112,7 @@ Account       at the foot
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
 | Say how many mailboxes, databases and extra domains a customer can have on a website | Customers, Plans: the plan's form, **How many its customers can have on a website** |
 | Know which websites serve more than their plan is meant for | Customers, Plans: the plan's form, **Traffic a month, in GB**. Alerts tell at 80% and when it is used up; nothing is cut off |
+| Be told earlier, or less often, about disk space and traffic | Settings, **Alerts**, **What is checked**, **Change limits**: a percent for the server's disk, a website's disk space and its traffic. What customers are told stays at 80% |
 | Suspend, resume or change the plan or PHP version of several websites | Websites: tick them, then the bar under the list. Each is changed by itself and says how it went |
 | Find the websites that are nearly full | Websites, in the order **Closest to its disk limit** |
 | Tell a customer before its website is full | Settings, **Alerts**, **Emails to customers about disk space**: turn it on once. The panel emails each customer at 80% and when it is full |
@@ -119,7 +121,9 @@ Account       at the foot
 | Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
+| Show customers your own name and logo | Settings, **Brand customers see**: a name, a PNG or WebP logo, where they get help and an accent colour. Customers and the sign-in page show it; admins keep Sifruno. A reseller sets its own on Account, for its customers only. **Remove the brand** brings back the usual one |
 | Tell every customer something, such as planned maintenance | Settings, **Notice to customers**. They read it in their own panels until the time you choose, or until you take it down |
+| Let customers see whether the server works, and why not | Settings, **Status page**: turn it on, and give customers its address. Write a problem or planned maintenance there, add updates, and close it when it is over |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
 | Who did that | Activity |
@@ -130,7 +134,7 @@ A website's panel:
 
 ```
 Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory
-Files             the file manager, SFTP access, deploy from Git
+Files             the file manager, SFTP access, deploy from Git, previews of pull requests
 Databases         databases, their users, phpMyAdmin
 Domains and SSL   domains, redirects, the certificate, and the DNS records when the zone is here
 Email             mailboxes, forwarders, the catch-all and webmail, where the server hosts email; where it does not, who to ask
@@ -176,7 +180,6 @@ Still to decide:
 1. Changing the panel's address and certificate in Settings, in place of running the installer again.
 2. One owner for each website, and what happens to a website that two logins have today.
 3. Whether a Customer may change its website's PHP version, or add a website by itself. Both are the Admin's now.
-4. Whether a Reseller may show its own name to its customers.
 
 ## How this page is kept
 

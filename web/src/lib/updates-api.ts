@@ -190,6 +190,35 @@ export const watching = (report: UpdatesReport | undefined) => report?.run?.stat
 export const keepRun = (before: UpdatesReport | undefined, now: UpdatesReport): UpdatesReport =>
   helperSilent(now) && before?.run?.state === "running" ? { ...now, run: before.run } : now;
 
+// A start the server refused because an update already runs on this server
+// (409 with update_running), started by an earlier press, in another tab or
+// on the command line. The page follows that update instead of saying this
+// one did not start. The other refusals with 409 are about the release.
+export const alreadyRunning = (error: unknown) => error instanceof UpdatesApiError && error.status === 409 && error.code === "update_running";
+
+// The server's clock and this computer's can differ by a little.
+const clockSlackMs = 2 * 60 * 1000;
+
+// Whether an answer shows the update the page follows since a 409 at since:
+// it runs, or it ended after that moment. Until then the page keeps asking
+// and offers no Update now.
+export function followed(report: UpdatesReport | undefined, since: Date): boolean {
+  const run = report?.run;
+  if (!run) return false;
+  if (run.state === "running") return true;
+  return run.finished_at !== undefined && Date.parse(run.finished_at) >= since.getTime() - clockSlackMs;
+}
+
+// What the page says when the update it follows has not shown for too long.
+export function followProblem(since: Date): Problem {
+  return {
+    what: "The running update has not shown here for 10 minutes",
+    why: "The server said an update was already running, but the panel has not been able to tell how it goes since then.",
+    next: `On the server, run systemctl status sifruno-update and read ${updateLogPath}, then press Ask again.`,
+    technical: `POST ${updatesURL} returned HTTP 409 at ${since.toISOString()}; GET ${updatesURL} has shown no update since`, status: 0,
+  };
+}
+
 // What the page says once it has waited long enough for the helper.
 export function helperProblem(report: UpdatesReport, since: Date): Problem {
   const updating = report.run?.state === "running";
@@ -217,10 +246,12 @@ export class UpdatesApiError extends Error {
   readonly why: string;
   readonly next: string;
   readonly technical: string;
-  constructor(status: number, what: string, why: string, next: string, technical: string) {
+  // The server's error code, when it sent one.
+  readonly code: string;
+  constructor(status: number, what: string, why: string, next: string, technical: string, code = "") {
     super(what);
     this.name = "UpdatesApiError";
-    this.status = status; this.why = why; this.next = next; this.technical = technical;
+    this.status = status; this.why = why; this.next = next; this.technical = technical; this.code = code;
   }
 }
 
@@ -290,7 +321,7 @@ async function request(operation: Operation, url: string, options: RequestOption
       const code = text(problem.error) && /^[a-z_]+$/.test(problem.error) ? problem.error : "";
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? serverText(problem.errors[0].message, 300) : "";
       const { why, next, internal } = explain(operation, response.status, code, serverText(problem.detail, 900));
-      throw new UpdatesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`);
+      throw new UpdatesApiError(response.status, whatFailed[operation], why, next, `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${first ? `; ${first}` : ""}${internal ? `; ${internal}` : ""}`, code);
     }
     return value;
   } finally {

@@ -50,7 +50,7 @@ type alertsOutput struct{ Body Alerts }
 // The alerts, alerts by email, emails to customers and outgoing email share
 // one gate (api.go).
 func isAlertsPath(p string) bool {
-	return p == alertsPath || p == alertsTestPath || p == alertEmailPath || p == spaceMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
+	return p == alertsPath || p == alertsTestPath || p == alertLimitsPath || p == alertEmailPath || p == spaceMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
 }
 
 // alertsPostFields are the keys each of their POSTs takes; the webhook test
@@ -59,6 +59,8 @@ func alertsPostFields(p string) []wizardField {
 	switch p {
 	case alertsPath:
 		return alertsFields
+	case alertLimitsPath:
+		return alertLimitsFields
 	case alertEmailPath:
 		return alertEmailFields
 	case spaceMailPath:
@@ -111,7 +113,7 @@ func alertsAdmin(ctx context.Context) error {
 func registerAlerts(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-alerts", Method: http.MethodGet, Path: alertsPath, SkipValidateParams: true,
 		Summary:     "What needs attention, and where alerts go",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). Every 5 minutes the server checks for volumes at least 85% full, websites using at least 80% of their disk limit, certificates ending within 14 days, failed website backups, hosting accounts that need a check, a failed last restore test, and whether OpenLiteSpeed, MariaDB, the Panel helper (sifruno-broker), PowerDNS or Stalwart has stopped. The webhook address is never answered: only whether one is set and its host name."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). Every 5 minutes the server checks for volumes at least 85% full, websites using at least 80% of their disk limit or of their plan's traffic (an admin may set other limits: /alerts/limits), certificates ending within 14 days, failed website backups, hosting accounts that need a check, a failed last restore test, and whether OpenLiteSpeed, MariaDB, the Panel helper (sifruno-broker), PowerDNS or Stalwart has stopped. The webhook address is never answered: only whether one is set and its host name."},
 		func(ctx context.Context, _ *struct{}) (*alertsOutput, error) {
 			if o.Alerts == nil {
 				return nil, huma.Error503ServiceUnavailable(alertsUnavailable)

@@ -55,6 +55,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 		case securityRoute(r.URL.Path):
 			// Firewall and sign-in blocking (http_security.go).
 			serveSecurity(ctx, w, r, s)
+		case mailQueueRoute(r.URL.Path):
+			// The messages that wait to leave the server (http_mailqueue.go).
+			serveMailQueue(ctx, w, r, s)
 		case malwareRoute(r.URL.Path):
 			// Malware scanning (http_malware.go): ClamAV's install, a
 			// website's scans and its quarantine.
@@ -527,6 +530,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// A test copy of a WordPress (http_wordpress_copy.go), on the
 			// request's own context: it ends with its caller.
 			serveWordPressCopy(w, r, s)
+		case wordPressLiveRoutePattern.MatchString(r.URL.Path):
+			// That copy put live (http_wordpress_live.go), the same way.
+			serveWordPressLive(w, r, s)
 		case containerRoutePattern.MatchString(r.URL.Path):
 			serveContainer(ctx, w, r, s)
 		case mailMovePattern.MatchString(r.URL.Path):
@@ -1002,7 +1008,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input BackupTargetInput `json:"input"`
 				Actor string            `json:"actor"`
 			}
-			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "reason"}) != nil {
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "append_only", "known_hosts", "reason"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -1016,7 +1022,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				Input BackupOpenInput `json:"input"`
 				Actor string          `json:"actor"`
 			}
-			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "known_hosts", "password", "replace", "reason"}) != nil {
+			if decodeBody(w, r, &in, []string{"host", "port", "user", "path", "append_only", "known_hosts", "password", "replace", "reason"}) != nil {
 				writeError(w, ErrInvalid)
 				return
 			}
@@ -1024,6 +1030,20 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 				return
 			}
 			result, err := s.openBackupTarget(ctx, in.Input, in.Actor)
+			answerBackup(w, result, err)
+		case r.Method == "POST" && r.URL.Path == "/v1/backup/lock-check":
+			var in struct {
+				Input BackupLockInput `json:"input"`
+				Actor string          `json:"actor"`
+			}
+			if decodeBody(w, r, &in, []string{"reason"}) != nil {
+				writeError(w, ErrInvalid)
+				return
+			}
+			if !backupDeadline(w, backupTargetTimeout) {
+				return
+			}
+			result, err := s.checkBackupLock(ctx, in.Input, in.Actor)
 			answerBackup(w, result, err)
 		case r.Method == "POST" && (r.URL.Path == "/v1/backup/password" || r.URL.Path == "/v1/backup/password-saved"):
 			var in struct {
@@ -1351,6 +1371,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "email_stale", 409
 	case errors.Is(err, ErrForwardersOff):
 		code, status = "forwarders_off", 409
+	case errors.Is(err, ErrMailQueueOld):
+		code, status = "mail_queue_old", 409
 	case errors.Is(err, ErrMailSettingsOff):
 		code, status = "mail_settings_off", 409
 	case errors.Is(err, ErrExchangeOn):

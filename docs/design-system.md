@@ -215,7 +215,7 @@ The person came to do one job. The screen shows its state and the way to do it, 
 - Text 4.5:1, control borders and focus 3:1, in both themes (the table below).
 - Visible focus on everything a keyboard reaches; never `outline-none` on a control.
 - Colour plus a word, an icon or a shape for every state.
-- Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right.
+- Logical properties for anything that should mirror in right-to-left languages: `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`, `border-s`/`border-e`, `rounded-s-`/`rounded-e-`. Flip direction icons with `rtl:rotate-180` or `rtl:-scale-x-100`. Wrap domains, addresses and paths in `<bdi>` so their punctuation stays in place in a right-to-left sentence; keyboard shortcuts in `KbdGroup` stay left to right. `web/src/lib/direction.test.mjs` fails for a left or right class. The rest of what a right-to-left page needs is in [translations](translations.md#a-right-to-left-language).
 - No sideways page scroll at 390px.
 - Headings `h1` to `h3` balance their lines (`text-wrap: balance`), and `html` has `scroll-padding-top` so a control reached with Tab never hides under a phone's sticky top bar. The skip link sits above that bar.
 

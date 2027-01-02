@@ -122,6 +122,10 @@ type GitStatus struct {
 	Last    *GitDeploy `json:"last,omitempty"`
 	// Run is a deploy's own answer.
 	Run *GitRun `json:"run,omitempty"`
+	// Pulls and Pack are the answers of the two operations previews use
+	// (git_preview.go).
+	Pulls *GitPulls `json:"pulls,omitempty"`
+	Pack  *GitPack  `json:"pack,omitempty"`
 }
 
 // The refusals only a Git operation answers.
@@ -143,11 +147,13 @@ const (
 	ErrGitInto         = "git_into"          // the website folder of the settings, or one on the way to it, is a file
 	ErrGitFolder       = "git_folder"        // GitFolder is a link or a file
 	ErrGitHalf         = "git_half"          // git stopped while it put files in place
+	ErrGitOwnBranch    = "git_own_branch"    // the host's list lacks the branch the website deploys
+	ErrGitTooManyRefs  = "git_too_many_refs" // the host's list of branches and pull requests is too long
 	ErrGitFailed       = "git_failed"        // git refused for another reason (Detail)
 )
 
 func init() {
-	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostError, ErrGitHostKey, ErrGitPinnedKey, ErrGitCertificate, ErrGitMemory, ErrGitBadName, ErrGitInto, ErrGitFolder, ErrGitHalf, ErrGitFailed} {
+	for _, code := range []string{ErrGitMissing, ErrGitNotConnected, ErrGitBusy, ErrGitAccess, ErrGitKeyRefused, ErrGitNoBranch, ErrGitNoFolder, ErrGitUnreachable, ErrGitHostError, ErrGitHostKey, ErrGitPinnedKey, ErrGitCertificate, ErrGitMemory, ErrGitBadName, ErrGitInto, ErrGitFolder, ErrGitHalf, ErrGitOwnBranch, ErrGitTooManyRefs, ErrGitFailed} {
 		errorCodes[code] = true
 	}
 }
@@ -155,7 +161,7 @@ func init() {
 // IsGit reports whether op is one of the Git operations.
 func IsGit(op string) bool {
 	switch op {
-	case OpGitStatus, OpGitConnect, OpGitDeploy, OpGitDisconnect:
+	case OpGitStatus, OpGitConnect, OpGitDeploy, OpGitDisconnect, OpGitPulls, OpGitPack:
 		return true
 	}
 	return false
@@ -269,10 +275,13 @@ func ValidGitSource(g GitSource) bool {
 }
 
 // validGit checks a Git request's fields: only a connect carries a source,
-// only a deploy names the question it answers or the commit it is not for,
-// and never both.
+// only a pack names a branch, and only a deploy the question it answers or the
+// commit it is not for, and never both.
 func validGit(r Request) bool {
 	if r.Path != "" || r.To != "" || r.Size != 0 || r.Mode != "" || r.ExpectedVersion != "" || r.Names != nil || r.Overwrite {
+		return false
+	}
+	if r.Op == OpGitPack && !GitBranch(r.Branch) || r.Op != OpGitPack && r.Branch != "" {
 		return false
 	}
 	return (r.Git != nil) == (r.Op == OpGitConnect) && (r.Git == nil || ValidGitSource(*r.Git)) && (r.Op == OpGitDeploy || r.Replace == "" && r.Unless == "") &&
@@ -316,10 +325,12 @@ func gitNames(names []string, count int) bool {
 // ValidGitStatus checks a status as an answer to op may carry it.
 func ValidGitStatus(op string, g GitStatus) bool {
 	if !g.Connected {
-		return op != OpGitConnect && op != OpGitDeploy && g == (GitStatus{})
+		return (op == OpGitStatus || op == OpGitDisconnect) && g == (GitStatus{})
 	}
 	if op == OpGitDisconnect || !ValidGitSource(g.Source) || len(g.PublicKey) > maxGitKey || !gitPublicKey.MatchString(g.PublicKey) ||
-		(g.HostKey != "" && !gitFingerprint.MatchString(g.HostKey)) || (g.Run != nil) != (op == OpGitDeploy) {
+		(g.HostKey != "" && !gitFingerprint.MatchString(g.HostKey)) || (g.Run != nil) != (op == OpGitDeploy) ||
+		(g.Pulls != nil) != (op == OpGitPulls) || (g.Pack != nil) != (op == OpGitPack) ||
+		(g.Pulls != nil && !validGitPulls(*g.Pulls, g.Source.Branch)) || (g.Pack != nil && !validGitPack(*g.Pack)) {
 		return false
 	}
 	if l := g.Last; l != nil {

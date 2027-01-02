@@ -579,9 +579,15 @@ func (z firewallZone) inUse() bool { return z.isDefault || z.active || z.bound }
 
 // firewallZones reads `--list-all-zones`: each zone's name line, then its
 // settings indented by two spaces. Rich rules and forward ports go on
-// lines of their own indented by a tab, and are skipped. Exactly one zone
-// is the default, and each names its services.
-func firewallZones(out []byte) ([]firewallZone, error) {
+// lines of their own indented by a tab, and are skipped. Each zone names
+// its services, and exactly one is the default. Some versions mark it
+// "(default)"; firewalld 1.3 (AlmaLinux 9.9) marks none, running or not, so
+// callers pass the zone `--get-default-zone` named as defaultZone, which
+// must be in the list and agree with any mark.
+func firewallZones(out []byte, defaultZone string) ([]firewallZone, error) {
+	if defaultZone != "" && !firewallWord.MatchString(defaultZone) {
+		return nil, ErrUnavailable
+	}
 	var zones []firewallZone
 	defaults := 0
 	for _, line := range strings.Split(string(out), "\n") {
@@ -629,6 +635,21 @@ func firewallZones(out []byte) ([]firewallZone, error) {
 				}
 				z.ports = append([]string{}, words...)
 			}
+		}
+	}
+	if defaultZone != "" {
+		named := 0
+		for i := range zones {
+			if zones[i].name == defaultZone {
+				named++
+				if !zones[i].isDefault {
+					zones[i].isDefault = true
+					defaults++
+				}
+			}
+		}
+		if named != 1 {
+			return nil, ErrUnavailable
 		}
 	}
 	if len(zones) == 0 || defaults != 1 {
@@ -920,7 +941,7 @@ func (s *store) serverIPv4() []string {
 
 // panelPort is the panel's public port, 0 when it listens on loopback only.
 func (s *store) panelPort() int {
-	if s.web != nil && len(s.web.PanelHosts) > 0 {
+	if s.panelPublic {
 		return panelPublicPort
 	}
 	return 0

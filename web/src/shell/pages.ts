@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, Network, Package, Plus, ScrollText, Server, Settings, Shield, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, MailWarning, Network, Package, Plus, ScrollText, Server, Settings, Shield, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -21,7 +21,7 @@ const msg = <Text extends string>(text: Text): Text => text;
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -109,6 +109,9 @@ export const pages: readonly Page[] = [
   // Every website's certificate in one list (Certificates.tsx). The word
   // people look for is SSL, so the search finds it by that too.
   { id: "certificates", path: "/server/certificates", label: msg("Certificates"), title: msg("Certificates"), subtitle: "", icon: LockKeyhole, testId: "nav-certificates", menu: "main", group: "server", keywords: "ssl https certificate tls lets let's encrypt autossl renew expired" },
+  // What waits to leave the server, and who sends most of it (MailQueue.tsx).
+  // A customer's own mail is on its website's Email page.
+  { id: "mail-queue", path: "/server/mail-queue", label: msg("Mail queue"), title: msg("Mail queue"), subtitle: "", icon: MailWarning, testId: "nav-mail-queue", menu: "main", group: "server", keywords: "email queue outgoing stuck undelivered waiting spam sending hacked mailbox delivery smtp exim postfix mailq bounce" },
   // The server's health: its readings, services, storage and network. Its
   // entry sits under the Server heading, so it names the job, not the
   // server again, and the page's heading is Server health, so the menu
@@ -122,8 +125,8 @@ export const pages: readonly Page[] = [
   { id: "server-logs", path: "/server/logs", label: msg("Logs"), title: msg("Server health"), subtitle: "", icon: ScrollText, testId: "nav-server-logs", parent: "server", keywords: "server logs log errors journal web server mail database mysql dns ssh problems" },
   // An admin's other Sifruno servers. The sidebar lists it once there is one
   // (sidebarMenu); before that it is reached from Settings and from search.
-  { id: "servers", path: "/servers", label: msg("Servers"), title: msg("Servers"), subtitle: "Your other Sifruno servers, to look at. Nothing is changed on them from here.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
-  { id: "security", path: "/security", label: msg("Security"), title: msg("Security"), subtitle: "Sessions signed in to this panel, the web application firewall and malware scanning.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "sessions sign out malware virus scan clamav quarantine firewall waf modsecurity owasp attack sql injection" },
+  { id: "servers", path: "/servers", label: msg("Servers"), title: msg("Servers"), subtitle: "Your other Sifruno servers and their websites. With a second token you can also change websites there.", icon: Network, testId: "nav-servers", menu: "main", group: "server", keywords: "other servers fleet all websites several machines" },
+  { id: "security", path: "/security", label: msg("Security"), title: msg("Security"), subtitle: "How safe this server is, who is signed in, the web application firewall and malware scanning.", icon: ShieldCheck, testId: "nav-access", menu: "main", group: "panel", keywords: "security advice advisor checklist score how safe sessions sign out malware virus scan clamav quarantine firewall waf modsecurity owasp attack sql injection" },
   { id: "admins", path: "/security/admins", label: msg("Admins"), title: msg("Admins"), subtitle: "Who can do everything on this server.", icon: ShieldUser, testId: "nav-admins", parent: "security", keywords: "add another admin administrator team invite staff second reset remove" },
   { id: "api-tokens", path: "/security/api-tokens", label: msg("API tokens"), title: msg("API tokens"), subtitle: "Let a program, such as your billing system, use the panel API.", icon: KeyRound, testId: "nav-api-tokens", parent: "security", keywords: "whmcs billing api key" },
   // The firewall and sign-in blocking (Firewall.tsx): admins only.

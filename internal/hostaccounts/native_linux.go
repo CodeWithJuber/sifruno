@@ -455,8 +455,13 @@ func (n *linuxSystem) Plan(ctx context.Context, name string, last int) (int, int
 // user's and group's, and the owners of the trash's entries. ErrConflict: a
 // user, group or home already has the name.
 func (n *linuxSystem) usedIDs(ctx context.Context, name string) (map[int]bool, error) {
-	if ctx == nil || ctx.Err() != nil || !validUsername(name) {
+	if ctx == nil || !validUsername(name) {
 		return nil, ErrInvalid
+	}
+	// A busy host can use up the request's time before this: nothing is wrong
+	// with what was asked.
+	if ctx.Err() != nil {
+		return nil, ErrUnavailable
 	}
 	if supportedNSS() != nil || supportedUseraddDefaults() != nil {
 		return nil, ErrUnavailable
@@ -1352,6 +1357,20 @@ func (n *linuxSystem) EndProcesses(ctx context.Context, r record) error {
 		}
 	}
 	return errAccountBusy
+}
+
+// RestartPHP is one pass of EndProcesses that does not wait for the processes to
+// be gone: a busy website's PHP is there again at once, as a new process that has
+// read none of the website's files yet.
+func (n *linuxSystem) RestartPHP(ctx context.Context, r record) error {
+	if ctx == nil || ctx.Err() != nil {
+		return ErrUnavailable
+	}
+	cred, e := n.processCredential(r)
+	if e != nil {
+		return e
+	}
+	return n.signalAs(ctx, cred)
 }
 
 // processCredential is the credential that ends an account's processes,

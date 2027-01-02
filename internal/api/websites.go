@@ -282,7 +282,7 @@ const (
 
 var (
 	websiteAccountID  = regexp.MustCompile(websiteAccountForm)
-	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|own-certificate|free-certificate|protection|firewall|sign-in-link|customer-login|note|copy|malware-scan|malware-quarantine|malware-keep|malware-put-back)$`)
+	websiteActionPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/(php|disk|plan|state|folder|delete|domain-add|domain-remove|redirect-add|redirect-remove|always-https|own-certificate|free-certificate|protection|firewall|sign-in-link|customer-login|note|copy|put-live|put-live-undo|malware-scan|malware-quarantine|malware-keep|malware-put-back)$`)
 	websitePHP        = olsweb.PHPVersions
 	// phpRoot holds the lsphpNN packages; tests point it at a directory of
 	// their own.
@@ -502,6 +502,7 @@ func registerWebsites(a huma.API, o Options) {
 		}
 		site.State, site.Revision = changed.State, changed.Revision
 		refreshResumed(ctx, o, account, changed)
+		lookAtPreviews(o, account.ID)
 		// The state changed; from here the answer says so whatever happens
 		// to the note.
 		warning := keepSuspension(ctx, o, site, account.State == "suspended", given)

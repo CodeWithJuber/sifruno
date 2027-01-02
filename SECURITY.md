@@ -56,6 +56,9 @@ Sifruno for paying customers' sites yet.
 - What arrives from outside and is read here: a Git repository, a DNS zone
   file, a cPanel, DirectAdmin, CyberPanel or Plesk backup file, and the answers of an
   old server during a move, or what another panel answers to the Servers page.
+- The second token of the Servers page: a way to use it without an admin's own
+  session, to send it anywhere but to the address it was saved for, or to have
+  this panel send the other one a request that is not on its fixed list.
 - AI help. A website's log is written by strangers and reaches a model, so its
   answer is treated as hostile. In scope: an answer that changes anything
   without an admin's press, or gets a change offered or made that is not a
@@ -71,6 +74,12 @@ Sifruno for paying customers' sites yet.
   turning it on. That a visitor who can write into the log can cause requests
   and raises within those bounds is a known limit, which the guide and the
   switch say.
+- AI assistants at `/mcp`. In scope: an assistant that reads what its token may
+  not read through the API, or that changes anything; an answer while it is
+  off, or to a browser's session or another site's page; and a password, key or
+  visitor's address in an error log line that the cleaning should know. That
+  text in a log can mislead the assistant's model is a known limit, which the
+  guide and the page say.
 - The terminal on a website's page: a shell for anyone but an admin's own
   sign-in, as any user but that website's, or with more rights than the
   website has; another sign-in that reads or types in it; one that goes on

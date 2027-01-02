@@ -50,7 +50,7 @@ const SiteLimit = 2*time.Hour + 5*time.Minute
 
 // BackupJob is the job a site has in progress.
 type BackupJob struct {
-	Kind      string    `json:"kind" enum:"backup,restore,drill,update"`
+	Kind      string    `json:"kind" enum:"backup,restore,drill,update,live" doc:"live: a test copy is being put live. Both the copy and the website it was made of have it."`
 	StartedAt time.Time `json:"started_at"`
 	Actor     string    `json:"actor"`
 }
@@ -109,6 +109,10 @@ type siteState struct {
 	LastBackup  *BackupResult `json:"last_backup,omitempty"`
 	LastRestore *BackupResult `json:"last_restore,omitempty"`
 	LastUpdate  *BackupResult `json:"last_update,omitempty"`
+	// Live is a test copy on its way over this website, until the website
+	// is whole again, and LastLive the last one that ended (put_live.go).
+	Live     *liveState  `json:"live,omitempty"`
+	LastLive *LiveResult `json:"last_live,omitempty"`
 	// Nightly is the night (YYYY-MM-DD, server time) whose scheduled backup
 	// of this site has ended, whether it succeeded or not, and NightlyEnded
 	// when: the next night starts with the site that waited longest.
@@ -141,15 +145,21 @@ type state struct {
 	NoStorageNight string `json:"no_storage_night,omitempty"`
 	// ServerCopyNight is the last night whose copy of the server's own
 	// settings has ended, whether it succeeded or not.
-	ServerCopyNight string                `json:"server_copy_night,omitempty"`
-	ServerCopy      *ServerCopy           `json:"server_copy,omitempty"`
-	GoodServerCopy  *ServerCopy           `json:"good_server_copy,omitempty"`
-	LastPruneWeek   string                `json:"last_prune_week"`
-	LastDrillWeek   string                `json:"last_drill_week"`
-	DrillAfter      string                `json:"drill_after"`
-	LastDrill       *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune       *BackupPrune          `json:"last_prune,omitempty"`
-	Sites           map[string]*siteState `json:"sites"`
+	ServerCopyNight string      `json:"server_copy_night,omitempty"`
+	ServerCopy      *ServerCopy `json:"server_copy,omitempty"`
+	GoodServerCopy  *ServerCopy `json:"good_server_copy,omitempty"`
+	// LockCheckNight is the last night that checked add-only storage,
+	// LockCheckTries how often it did, and LockCheckAgain when it tries
+	// once more, nil when it has its answer or has given up.
+	LockCheckNight string                `json:"lock_check_night,omitempty"`
+	LockCheckTries int                   `json:"lock_check_tries,omitempty"`
+	LockCheckAgain *time.Time            `json:"lock_check_again,omitempty"`
+	LastPruneWeek  string                `json:"last_prune_week"`
+	LastDrillWeek  string                `json:"last_drill_week"`
+	DrillAfter     string                `json:"drill_after"`
+	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
+	Sites          map[string]*siteState `json:"sites"`
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -190,13 +200,18 @@ type Manager struct {
 	loc  *time.Location
 	// siteLimit is SiteLimit; a test shortens it.
 	siteLimit time.Duration
-	// home asks for a website's home page (LoopbackHome), and homeWait is
+	// home asks for a website's home page (LoopbackChanged), and homeWait is
 	// the gap between its tries after an update; SetHomeCheck replaces both.
 	// shortcut: the web server is asked on 127.0.0.1:80, as the migration
 	// check asks it (cmd/sifruno); a server listening on one other address
 	// only gets "not compared" results until this comes from its config.
 	home     HomeCheck
 	homeWait time.Duration
+	// leftOut says which accounts the nights leave out (LeaveOut).
+	leftOut func(hostaccounts.Account) bool
+	// liveWaits replaces the package's in a test, and turnWait is turnWait.
+	liveWaits []time.Duration
+	turnWait  time.Duration
 
 	mu      sync.Mutex
 	st      state
@@ -204,12 +219,17 @@ type Manager struct {
 	jobs    sync.WaitGroup
 }
 
+// LeaveOut has the nightly backups leave out the accounts is names: the
+// previews of pull requests, which hold nothing but a commit of a repository.
+// It is set before the first night.
+func (m *Manager) LeaveOut(is func(hostaccounts.Account) bool) { m.leftOut = is }
+
 // Open reads the state file (0600) or starts an empty one.
 func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
 	if broker == nil || dbs == nil {
 		return nil, errors.New("site backups need the broker and the database registry")
 	}
-	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, home: LoopbackHome("127.0.0.1:80"), homeWait: 5 * time.Second, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
+	m := &Manager{broker: broker, dbs: dbs, path: path, now: time.Now, loc: time.Local, siteLimit: SiteLimit, turnWait: turnWait, home: LoopbackChanged("127.0.0.1:80", "127.0.0.1:443"), homeWait: 5 * time.Second, running: map[string]BackupJob{}, st: state{Version: 1, Sites: map[string]*siteState{}}}
 	raw, err := os.ReadFile(path)
 	if err == nil {
 		var st state
@@ -313,7 +333,11 @@ func (m *Manager) ConfirmPasswordSaved(ctx context.Context, actor string) (hosta
 
 // Snapshots lists one site's backups, newest first.
 func (m *Manager) Snapshots(ctx context.Context, id string) ([]hostaccounts.Snapshot, error) {
-	return m.broker.ListBackups(ctx, id)
+	list, err := m.broker.ListBackups(ctx, id)
+	if err == nil {
+		m.backupSeen(ctx, id, list)
+	}
+	return list, err
 }
 
 // Schedule names when the nightly backup runs, and the server's timezone.
@@ -463,15 +487,50 @@ func (m *Manager) siteDatabases(ctx context.Context, owner string) ([]string, er
 	return names, nil
 }
 
-// backup runs one site's backup and records it. The caller has marked the
-// site busy.
-func (m *Manager) backup(ctx context.Context, a hostaccounts.Account, actor, reason string, started BackupJob) {
-	result := m.runBackup(ctx, a, actor, reason, started)
-	m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
+// A backup, a restore and the other work with the backup storage run one at a
+// time on the server, and a test copy that is put live has that turn for hours.
+// The broker answers a job that has to wait longer than a minute that it did not
+// begin (step "wait"), and the job asks again every turnWait, for turnFor.
+const (
+	turnWait = 30 * time.Second
+	turnFor  = 12 * time.Hour
+)
+
+// putOff: the broker had no turn for it, and nothing was begun.
+func putOff(err error) bool {
+	var failed *hostaccounts.BackupError
+	return errors.As(err, &failed) && failed.Step == "wait"
 }
 
-// runBackup runs one site's backup and answers its result, unrecorded.
+// inTurn runs one job's request once it is its turn. The jobs that run by
+// themselves do not wait here: they are due again with the next check.
+func (m *Manager) inTurn(ctx context.Context, run func() error) error {
+	for end := time.Now().Add(turnFor); ; {
+		err := run()
+		if !putOff(err) || time.Now().After(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(m.turnWait):
+		}
+	}
+}
+
+// runBackup runs one site's backup in its turn and answers its result,
+// unrecorded. The caller has marked the site busy.
 func (m *Manager) runBackup(ctx context.Context, a hostaccounts.Account, actor, reason string, started BackupJob) BackupResult {
+	var result BackupResult
+	_ = m.inTurn(ctx, func() (err error) {
+		result, err = m.tryBackup(ctx, a, actor, reason, started)
+		return err
+	})
+	return result
+}
+
+// tryBackup is runBackup that does not wait for its turn.
+func (m *Manager) tryBackup(ctx context.Context, a hostaccounts.Account, actor, reason string, started BackupJob) (BackupResult, error) {
 	result := BackupResult{Kind: "backup", StartedAt: started.StartedAt, Actor: actor}
 	dbs, err := m.siteDatabases(ctx, a.Username)
 	var snap hostaccounts.Snapshot
@@ -483,12 +542,12 @@ func (m *Manager) runBackup(ctx context.Context, a hostaccounts.Account, actor, 
 	result.FinishedAt = m.now().UTC()
 	if err != nil {
 		result.Status = "failed"
-		result.Message, result.Step, result.Detail = Explain(err, "backup")
+		result.Message, result.Step, result.Detail = Explain(err, m.kindThere("backup"))
 	} else {
 		result.Status, result.Snapshot = "succeeded", snap.ID
 		result.Message = "The site and its databases were backed up."
 	}
-	return result
+	return result, err
 }
 
 // BackUpNow starts a backup of one site in the background.
@@ -500,7 +559,8 @@ func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, er
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		m.backup(context.Background(), a, actor, "Back up now on the website's page", started)
+		result := m.runBackup(context.Background(), a, actor, "Back up now on the website's page", started)
+		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
 	}()
 	return started, nil
 }
@@ -510,7 +570,9 @@ func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, er
 // databases that are still the site's. With first, the site is backed up as
 // it is before anything is restored, and nothing is restored when that
 // backup fails: a customer restores with nobody beside it to ask whether it
-// is the right backup, so there is always a way back.
+// is the right backup, so there is always a way back. A website that is closed,
+// half filled from its test copy, is no way back to anything: it is restored
+// without.
 func (m *Manager) Restore(ctx context.Context, a hostaccounts.Account, snap hostaccounts.Snapshot, what, actor string, first bool) (BackupJob, error) {
 	in := hostaccounts.RestoreInput{ExpectedRevision: a.Revision, Snapshot: snap.ID, Files: what == "files" || what == "both", Databases: []string{}, Reason: "Restored on the website's page"}
 	if what == "database" || what == "both" {
@@ -572,9 +634,11 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 		var before *BackupResult
 		record := func() {
 			result.FinishedAt = m.now().UTC()
+			live := m.liveAfterRestore(context.Background(), a.ID, result)
 			m.end(a.ID, func(st *state) {
 				s := m.site(st, a.ID)
 				s.LastRestore = &result
+				live(s)
 				if before != nil {
 					s.LastBackup = before
 				}
@@ -582,8 +646,10 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 		}
 		if first {
 			made := m.runBackup(context.Background(), a, actor, "Backup before a restore", started)
-			before = &made
-			if made.Status != "succeeded" {
+			if made.Step != "closed" {
+				before = &made
+			}
+			if before != nil && made.Status != "succeeded" {
 				result.Status, result.BeforeFailed = "failed", true
 				result.Message, result.Step, result.Detail = beforeRestoreFailed+made.Message, made.Step, made.Detail
 				record()
@@ -591,16 +657,20 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 			}
 			result.Before = made.Snapshot
 		}
-		done, err := run()
+		var done string
+		err := m.inTurn(context.Background(), func() (err error) {
+			done, err = run()
+			return err
+		})
 		if err != nil {
 			result.Status = "failed"
-			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			result.Message, result.Step, result.Detail = Explain(err, m.kindThere("restore"))
 			if words := itemStopped(&result); words != "" {
 				result.Message = words + " Open Technical details for what stopped it."
 			}
 		} else {
 			result.Status, result.Message = "succeeded", done
-			if first {
+			if before != nil {
 				result.Message += " " + restoredBefore
 			}
 		}
@@ -638,22 +708,37 @@ func restoredItemMessage(got hostaccounts.RestoreFileResult) string {
 	return "The file " + name + " was put back as it was in the backup."
 }
 
-// drill runs one site's restore drill and records it as the server's last.
-func (m *Manager) drill(ctx context.Context, a hostaccounts.Account, actor, reason string) {
+// drill runs one site's restore drill and records it as the server's last. The
+// weekly one does not wait for its turn: it answers false when it had none.
+func (m *Manager) drill(ctx context.Context, a hostaccounts.Account, actor, reason string, weekly bool) bool {
 	d := RestoreDrill{AccountID: a.ID, Domain: a.Domain}
-	got, err := m.broker.DrillAccount(ctx, a.ID, hostaccounts.DrillInput{Reason: reason}, actor)
+	var got hostaccounts.DrillResult
+	run := func() (err error) {
+		got, err = m.broker.DrillAccount(ctx, a.ID, hostaccounts.DrillInput{Reason: reason}, actor)
+		return err
+	}
+	var err error
+	if weekly {
+		err = run()
+	} else {
+		err = m.inTurn(ctx, run)
+	}
 	switch {
+	case weekly && putOff(err):
+		m.end(a.ID, nil)
+		return false
 	case err != nil:
 		d.CheckedAt = m.now().UTC()
-		d.Message, d.Step, d.Detail = Explain(err, "drill")
+		d.Message, d.Step, d.Detail = Explain(err, m.kindThere("drill"))
 	case got.Passed:
 		d.Passed, d.CheckedAt, d.Snapshot, d.SnapshotTime, d.Files, d.Subset = true, got.CheckedAt, got.Snapshot, got.SnapshotTime, got.Files, got.Subset
 		d.Message = "The latest backup restored completely and matched its file list, and the checked part of the stored data was sound."
 	default:
 		d.CheckedAt, d.Snapshot, d.SnapshotTime, d.Subset = got.CheckedAt, got.Snapshot, got.SnapshotTime, got.Subset
-		d.Message, d.Step, d.Detail = Explain(&hostaccounts.BackupError{Step: got.Step, Detail: got.Detail}, "drill")
+		d.Message, d.Step, d.Detail = Explain(&hostaccounts.BackupError{Step: got.Step, Detail: got.Detail}, m.kindThere("drill"))
 	}
 	m.end(a.ID, func(st *state) { st.LastDrill = &d })
+	return true
 }
 
 // DrillNow starts a restore drill of one site in the background.
@@ -665,7 +750,7 @@ func (m *Manager) DrillNow(a hostaccounts.Account, actor string) (BackupJob, err
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		m.drill(context.Background(), a, actor, "Restore drill on the website's page")
+		m.drill(context.Background(), a, actor, "Restore drill on the website's page", false)
 	}()
 	return started, nil
 }
@@ -673,12 +758,19 @@ func (m *Manager) DrillNow(a hostaccounts.Account, actor string) (BackupJob, err
 // Wait waits for the jobs started so far.
 func (m *Manager) Wait() { m.jobs.Wait() }
 
-// Run checks once a minute whether the nightly or weekly work is due.
+// Run checks once a minute whether the nightly or weekly work is due, and how the
+// websites are that a test copy left half done. A night takes hours, so it has
+// its own clock.
 func (m *Manager) Run(ctx context.Context) {
+	go everyMinute(ctx, func() { m.LiveDue(ctx, m.now()) })
+	everyMinute(ctx, func() { m.RunDue(ctx, m.now()) })
+}
+
+func everyMinute(ctx context.Context, run func()) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
-		m.RunDue(ctx, m.now())
+		run()
 		select {
 		case <-ctx.Done():
 			return
@@ -745,10 +837,13 @@ func (m *Manager) nightlyOrder(sites []hostaccounts.Account, night string) []hos
 
 // RunDue runs the nightly backups once a day after 02:30 server time, the
 // copy of the server's own settings first, then,
-// once per ISO week, the prune and a drill of the next site in turn. A site
+// once per ISO week, the prune and a drill of the next site in turn. On
+// add-only storage the night first has the lock checked, and nothing is
+// pruned. A site
 // counts as done for the night when its backup has ended, failed or not,
 // and the night when every site has: a panel restarted mid-run goes on with
-// the sites not yet done. Each site has SiteLimit, so one that hangs does
+// the sites not yet done. While a long restore, or a test copy on its way live,
+// has the server's turn, nothing is recorded, and the next minute goes on. Each site has SiteLimit, so one that hangs does
 // not hold up the rest. Nothing runs until backup storage is set up.
 func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	local := now.In(m.loc)
@@ -756,7 +851,13 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	m.mu.Lock()
 	due := local.Hour()*60+local.Minute() >= NightlyHour*60+NightlyMinute && m.st.LastNightly != today
 	m.mu.Unlock()
-	if !due || ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	if !due {
+		if m.lockCheckWaits(now, today) {
+			m.nightlyLockCheck(ctx, m.target(ctx), now, today)
+		}
 		return
 	}
 	status, err := m.broker.BackupStatus(ctx)
@@ -788,10 +889,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		_ = m.save()
 	}
 	m.mu.Unlock()
+	m.nightlyLockCheck(ctx, status.Target, now, today)
 	if !m.nightlyServerCopy(ctx, today) {
 		return
 	}
 	sites := liveSites(accounts)
+	if m.leftOut != nil {
+		sites = slices.DeleteFunc(sites, m.leftOut)
+	}
 	for _, a := range m.nightlyOrder(sites, today) {
 		if ctx.Err() != nil {
 			return
@@ -801,8 +906,13 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 			continue // a job a person started is running: tried again next minute
 		}
 		site, cancel := context.WithTimeout(ctx, m.siteLimit)
-		m.backup(site, a, "scheduler", "Nightly backup", started)
+		result, err := m.tryBackup(site, a, "scheduler", "Nightly backup", started)
 		cancel()
+		if putOff(err) {
+			m.end(a.ID, nil)
+			return
+		}
+		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
 		if ctx.Err() != nil {
 			// The panel is stopping: this backup did not end here, so the
 			// site is tried again when the panel is back.
@@ -825,8 +935,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	_ = m.save()
 	m.mu.Unlock()
 	week := isoWeek(local)
+	// On add-only storage this server removes nothing: the clean-up runs on
+	// the storage server. The week stays open, so that the first night on
+	// other storage cleans up there. The storage may have been changed since
+	// the night began.
+	t := m.target(ctx)
+	addOnly := t != nil && t.AppendOnly
 	m.mu.Lock()
-	prune := m.st.LastPruneWeek != week
+	prune, pruned := m.st.LastPruneWeek != week && !addOnly, m.st.LastPruneWeek
 	if prune {
 		m.st.LastPruneWeek = week
 		_ = m.save()
@@ -835,6 +951,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	if prune {
 		p := BackupPrune{}
 		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep all of the last 7 days, 7 daily and 4 weekly"}, "scheduler")
+		if putOff(err) {
+			// The next night does it, and the drill with it.
+			m.mu.Lock()
+			m.st.LastPruneWeek = pruned
+			_ = m.save()
+			m.mu.Unlock()
+			return
+		}
 		p.At = m.now().UTC()
 		if err != nil {
 			p.Message, p.Step, p.Detail = Explain(err, "prune")
@@ -848,7 +972,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		m.mu.Unlock()
 	}
 	m.mu.Lock()
-	drill := m.st.LastDrillWeek != week && len(sites) > 0
+	drill, drilled, after := m.st.LastDrillWeek != week && len(sites) > 0, m.st.LastDrillWeek, m.st.DrillAfter
 	var next hostaccounts.Account
 	if drill {
 		next = sites[0]
@@ -865,8 +989,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	if drill {
 		if _, err := m.begin(next.ID, "drill", "scheduler"); err == nil {
 			site, cancel := context.WithTimeout(ctx, m.siteLimit)
-			m.drill(site, next, "scheduler", "Weekly restore drill")
+			ran := m.drill(site, next, "scheduler", "Weekly restore drill", true)
 			cancel()
+			if !ran {
+				m.mu.Lock()
+				m.st.LastDrillWeek, m.st.DrillAfter = drilled, after
+				_ = m.save()
+				m.mu.Unlock()
+			}
 		}
 	}
 }

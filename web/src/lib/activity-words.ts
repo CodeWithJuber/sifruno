@@ -106,6 +106,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "set-website-git-automatic": "Changed the automatic deploys of a website",
   "set-website-git-automatic:on": "Turned on automatic deploys from Git for a website",
   "set-website-git-automatic:off": "Turned off automatic deploys from Git for a website",
+  "set-website-git-previews": "Changed the previews of pull requests of a website",
+  "set-website-git-previews:on": "Turned on previews of pull requests for a website",
+  "set-website-git-previews:off": "Turned off previews of pull requests for a website; the ones there were are removed",
   "disconnect-website-git": "Disconnected a website from Git",
   "set-website-container": "Set the app in a container of a website",
   "start-website-container": "Started the app of a website",
@@ -113,6 +116,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "newest-website-container": "Asked for the newest image of a website's app",
   "remove-website-container": "Removed the app of a website; it shows its own files again",
   "set-website-cron": "Changed the cron jobs of a website",
+  "save-mcp": "Changed whether AI assistants may connect",
+  "save-mcp:on": "Let AI assistants connect to the panel",
+  "save-mcp:off": "Stopped AI assistants from connecting to the panel",
   // Terminals. What is typed is never in the record: that entry is only for
   // the check that every change has a sentence.
   "save-website-terminals": "Changed whether admins may open terminals",
@@ -179,9 +185,15 @@ export const sentences: Readonly<Record<string, string>> = {
   "restore-website-backup": "Started restoring a website from a backup",
   "restore-website-backup-file": "Started restoring a file or folder from a website's backup",
   "update-website-wordpress": "Started a WordPress update of a website, with a backup first",
+  "put-website-copy-live": "Started putting a test copy live",
+  "put-website-copy-live:both": "Started putting a test copy live, with its database",
+  "put-website-copy-live:files": "Started putting the files of a test copy live",
+  "put-website-back": "Started putting a website back after a test copy",
+  "put-website-back:keep": "Kept a website as it is after a test copy",
   "drill-website-backup": "Started a restore test of a website's backup",
   "export-website": "Started making a cPanel backup file of a website",
   "set-backup-storage": "Changed the backup storage",
+  "check-backup-storage-lock": "Checked whether this server can delete the backups in the storage",
   "show-backup-password": "Showed the backup storage password",
   "confirm-backup-password-saved": "Confirmed the backup password is kept safe",
   "open-backup-storage": "Opened old backups with their saved password",
@@ -255,8 +267,22 @@ export const sentences: Readonly<Record<string, string>> = {
   "operator-revoke-api-token": "Revoked an API token",
   // This panel
   "save-host-contact": "Changed your business name and contact",
+  "save-server-brand": "Changed the brand customers see",
+  "reset-server-brand": "Removed the brand customers see",
+  "save-my-brand": "Changed their own brand, for their customers",
+  "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
+  "save-status-page": "Turned the status page on or off",
+  "save-status-page:on": "Turned the status page on",
+  "save-status-page:off": "Turned the status page off",
+  "write-status-message": "Wrote a message on the status page",
+  "write-status-message:problem": "Wrote about a problem on the status page",
+  "write-status-message:maintenance": "Announced maintenance on the status page",
+  "update-status-message": "Added an update to a message on the status page",
+  "close-status-message": "Closed a message on the status page",
+  "remove-status-message": "Removed a message from the status page",
   "save-alerts": "Changed the alert settings",
+  "save-alert-limits": "Changed the limits from which alerts start",
   "send-test-alert": "Sent a test alert",
   "send-test-alert:not-sent": "Tried to send a test alert, which was not delivered",
   "save-outgoing-email": "Changed the email account the panel sends through",
@@ -287,13 +313,27 @@ export const sentences: Readonly<Record<string, string>> = {
   "add-server": "Added a server to the Servers page",
   "change-server": "Changed a server on the Servers page",
   "remove-server": "Removed a server from the Servers page",
+  "set-server-manage": "Let this panel manage websites on another server",
+  "remove-server-manage": "Stopped this panel from managing websites on another server",
+  "set-server-website-state": "Suspended or resumed a website on another server",
+  "set-server-website-state:suspended": "Suspended a website on another server",
+  "set-server-website-state:active": "Resumed a website on another server",
+  "set-server-website-state:suspended-unknown": "Asked another server to suspend a website, which may not have been done",
+  "set-server-website-state:active-unknown": "Asked another server to resume a website, which may not have been done",
+  "dismiss-server-change": "Dismissed a note about a change on another server",
+  "create-server-website": "Asked another server to make a WordPress website",
+  "create-server-website:unknown": "Asked another server to make a WordPress website, which may not have been done",
   "start-update": "Started updating Sifruno",
   "restart-hosting-service": "Restarted a service of the server",
+  "retry-mail-queue": "Tried messages in the mail queue again",
+  "remove-mail-queue": "Removed messages from the mail queue",
   "install-security": "Started installing fail2ban and firewalld",
   "set-signin-blocking": "Turned sign-in blocking on or off",
   "unblock-address": "Unblocked an address blocked from signing in",
   "set-never-block": "Changed the addresses never blocked from signing in",
   "start-firewall": "Turned the firewall on",
+  "dismiss-security-check": "Set a security check aside",
+  "bring-back-security-check": "Brought a security check back",
   // Static sites (old)
   "create-site": "Created a static site",
   "import-site-archive": "Imported a static site from a ZIP file",
@@ -380,8 +420,10 @@ export function whereFrom(address: string | undefined): string {
 
 // How it ended, only when it was not done: "Refused" when the panel would
 // not let this person do it, "Failed" otherwise. undefined: done.
-export function outcome(e: Pick<ActivityEntry, "status">): "Refused" | "Failed" | undefined {
+export function outcome(e: Pick<ActivityEntry, "status"> & { variant?: string }): "Refused" | "Failed" | "Not known" | undefined {
   if (e.status >= 200 && e.status < 400) return undefined;
+  // Another server's answer was lost: it may have been done there.
+  if (e.variant === "unknown" || e.variant?.endsWith("-unknown")) return "Not known";
   return e.status === 401 || e.status === 403 ? "Refused" : "Failed";
 }
 
@@ -400,7 +442,7 @@ export type Target =
   | { kind: "unlisted"; accountId: string }
   | { kind: "named"; label: string; value: string };
 
-const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy" };
+const named: Readonly<Record<string, string>> = { username: "Customer login", name: "Database", user: "Database user", wordpress_user: "WordPress user", lines: "Log lines", service: "AI service", copy_domain: "Test copy", messages: "Messages", server_domain: "Website there", server: "Server" };
 
 export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: ReadonlyMap<string, string> | undefined): Target[] {
   const out: Target[] = [];
@@ -418,7 +460,9 @@ export function targets(e: Pick<ActivityEntry, "ids" | "route">, domains: Readon
     for (const [id, domain] of domains ?? []) if (domain === recorded) made = id;
     out.push(made ? { kind: "website", accountId: made, domain: recorded } : { kind: "domain", domain: recorded });
   }
-  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain"]) {
+  // A security check's id, such as signin_blocking, in words.
+  if (e.ids.check) out.push({ kind: "named", label: "Check", value: e.ids.check.replaceAll("_", " ") });
+  for (const key of ["username", "name", "user", "wordpress_user", "lines", "service", "copy_domain", "messages", "server_domain", "server"]) {
     const value = e.ids[key];
     if (!value) continue;
     const label = key === "service" && e.route.startsWith("/api/v1/hosting-services/") ? "Service" : key === "username" && (e.route.startsWith("/api/v1/session/admins/") ? "Admin" : e.route.startsWith("/api/v1/session/people/") ? "Person" : undefined);
@@ -475,15 +519,15 @@ export function matches(e: ActivityEntry, typed: string, domains: ReadonlyMap<st
 export function repeatText(e: Pick<ActivityEntry, "count" | "since" | "at">, locale?: string): string | undefined {
   if (e.count <= 1) return undefined;
   const sameDay = dayKey(e.since) === dayKey(e.at);
-  return `${e.count.toLocaleString(locale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
+  return `${e.count.toLocaleString(locale ?? globalThis.panelLocale)} times, since ${sameDay ? timeOf(e.since, locale) : when(e.since, locale)}`;
 }
 
 export function skippedText(n: number, locale?: string, record: RecordKind = "changes"): string | undefined {
   if (n <= 0) return undefined;
-  if (record === "signIns") return `${n.toLocaleString(locale)} more ${n === 1 ? "sign-in" : "sign-ins"} by this login ${n === 1 ? "was" : "were"} not listed: too many in a short time.`;
+  if (record === "signIns") return `${n.toLocaleString(locale ?? globalThis.panelLocale)} more ${n === 1 ? "sign-in" : "sign-ins"} by this login ${n === 1 ? "was" : "were"} not listed: too many in a short time.`;
   return n === 1
     ? "1 more change by this login was not listed: too many in a short time."
-    : `${n.toLocaleString(locale)} more changes by this login were not listed: too many in a short time.`;
+    : `${n.toLocaleString(locale ?? globalThis.panelLocale)} more changes by this login were not listed: too many in a short time.`;
 }
 
 // ---- Words for times -------------------------------------------------------------
@@ -492,14 +536,14 @@ export function skippedText(n: number, locale?: string, record: RecordKind = "ch
 export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
-  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (globalThis.panelDate ?? String)(d.toLocaleString(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short" }));
 }
 
 // The time of day only, for a row under its day's heading.
 export function timeOf(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
-  return d.toLocaleTimeString(locale, { timeStyle: "short" });
+  return d.toLocaleTimeString(locale ?? globalThis.panelLocale, { timeStyle: "short" });
 }
 
 // The local day an instant falls on, as YYYY-MM-DD; "" when unreadable.
@@ -517,7 +561,7 @@ export function dayHeading(iso: string, now: Date, locale?: string): string {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (key === dayKey(yesterday)) return "Yesterday";
-  return new Date(iso).toLocaleDateString(locale, { dateStyle: "full" });
+  return (globalThis.panelDate ?? String)(new Date(iso).toLocaleDateString(locale ?? globalThis.panelLocale, { dateStyle: "full" }));
 }
 
 // Entries under their day, in the order given (newest first).

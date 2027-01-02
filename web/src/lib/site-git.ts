@@ -1,4 +1,7 @@
 import { formatNumber, formatRelative } from "./format";
+import { parseGitPreviews } from "./git-previews";
+import type { GitPreviews } from "./git-previews";
+import { t } from "@/lib/i18n";
 import { validSession } from "./sites-api";
 import { validAccountId } from "./websites-api";
 import { hostLabel } from "./your-host";
@@ -27,11 +30,11 @@ export interface GitAutomatic {
   waiting?: { commit: string; taken: number; edited: number; since: string };
   problem?: { detail: string; technical: string; since: string };
 }
-export interface SiteGit { connected: boolean; source: GitSource; public_key: string; host_key: string; automatic: GitAutomatic; last?: GitDeploy }
+export interface SiteGit { connected: boolean; source: GitSource; public_key: string; host_key: string; automatic: GitAutomatic; previews: GitPreviews; last?: GitDeploy }
 export interface GitDeployed { git: SiteGit; run: GitRun }
 
 // The routes, as the server's customer table names them (customer-routes.json).
-export const gitRoute = (action: "connect" | "deploy" | "automatic" | "disconnect") => `POST /api/v1/websites/sites/{account_id}/git/${action}`;
+export const gitRoute = (action: "connect" | "deploy" | "automatic" | "previews" | "disconnect") => `POST /api/v1/websites/sites/{account_id}/git/${action}`;
 
 const object = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === "string";
@@ -65,8 +68,9 @@ export function parseSiteGit(v: unknown): SiteGit | undefined {
   if (!object(v) || typeof v.connected !== "boolean" || !text(v.public_key) || !text(v.host_key)) return undefined;
   const source = parseSource(v.source);
   const automatic = parseAutomatic(v.automatic);
-  if (!source || !automatic || (v.connected ? gitSourceProblems(source).any || !v.public_key.startsWith("ssh-") : automatic.on)) return undefined;
-  const git: SiteGit = { connected: v.connected, source, public_key: v.public_key, host_key: v.host_key, automatic };
+  const previews = parseGitPreviews(v.previews);
+  if (!source || !automatic || !previews || (v.connected ? gitSourceProblems(source).any || !v.public_key.startsWith("ssh-") : automatic.on)) return undefined;
+  const git: SiteGit = { connected: v.connected, source, public_key: v.public_key, host_key: v.host_key, automatic, previews };
   if (v.last === undefined) return git;
   const l = v.last;
   const from = object(l) ? parseSource(l.source) : undefined;
@@ -252,12 +256,13 @@ export function automaticWaits(w: NonNullable<GitAutomatic["waiting"]>): string 
 
 // ---- Requests -------------------------------------------------------------------------
 
-export type GitOperation = "read" | "connect" | "deploy" | "automatic" | "disconnect";
+export type GitOperation = "read" | "connect" | "deploy" | "automatic" | "previews" | "disconnect";
 const whatFailed: Record<GitOperation, string> = {
   read: "The Git settings could not be loaded.",
   connect: "The Git settings were not saved.",
   deploy: "The deploy did not finish.",
   automatic: "Automatic deploys were not changed.",
+  previews: "Previews were not changed.",
   disconnect: "Git was not disconnected.",
 };
 const notConfirmed = "The panel could not confirm the change.";
@@ -266,6 +271,7 @@ const seeItNow: Record<GitOperation, string> = {
   connect: "Reload the page to see the settings as they are now, then try again.",
   deploy: "The deploy may still be running. Wait some minutes, then reload the page: it shows the last deploy that finished.",
   automatic: "Reload the page to see whether they are on, then try again.",
+  get previews() { return t("Reload the page to see whether previews are on, then try again."); },
   disconnect: "Reload the page to see the settings as they are now, then try again.",
 };
 
@@ -377,6 +383,13 @@ export async function setGitAutomatic(accountId: string, on: boolean, options: {
   const { value, where } = await change("automatic", accountId, { on }, changeTimeoutMs, options.signal);
   const git = parseSiteGit(value);
   if (!git || git.automatic.on !== on) throw unexpected("automatic", where);
+  return git;
+}
+
+export async function setGitPreviews(accountId: string, on: boolean, options: { signal?: AbortSignal } = {}): Promise<SiteGit> {
+  const { value, where } = await change("previews", accountId, { on }, changeTimeoutMs, options.signal);
+  const git = parseSiteGit(value);
+  if (!git || git.previews.on !== on) throw unexpected("previews", where);
   return git;
 }
 

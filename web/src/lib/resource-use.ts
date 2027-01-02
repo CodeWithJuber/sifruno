@@ -123,7 +123,7 @@ export async function getResourceUse(accountId: string, options: { signal?: Abor
 
 // ---- Words -------------------------------------------------------------------
 
-const number = (n: number, digits: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(n);
+const number = (n: number, digits: number) => new Intl.NumberFormat(globalThis.panelLocale, { maximumFractionDigits: digits }).format(n);
 
 // CPUs from a percentage: 40 → "0.4", 125 → "1.25". Two decimals, as a
 // limit can be any whole percentage.

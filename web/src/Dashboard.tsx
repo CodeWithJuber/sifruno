@@ -35,7 +35,7 @@ export const percent = (value: number | null) => value === null ? "Unavailable" 
 export const bytes = (value: number | null) => value === null ? "Unavailable" : formatBytes(value);
 export const uptime = (value: number | null) => value === null ? "Unavailable" : formatDuration(value);
 const time = (timestamp: string | number, seconds = false) => seconds
-  ? new Intl.DateTimeFormat(undefined, { timeStyle: "medium" }).format(new Date(timestamp))
+  ? new Intl.DateTimeFormat(globalThis.panelLocale, { timeStyle: "medium" }).format(new Date(timestamp))
   : formatDateTime(new Date(timestamp), "time");
 
 // A one-of-a-few choice drawn as joined segments. It stays a radio group, as
@@ -150,7 +150,7 @@ function paths(samples: ServerSample[], key: "cpu_usage_percent" | "memory_used_
 }
 
 const sampleCount = new Intl.PluralRules();
-export const samples = (n: number) => `${n.toLocaleString()} ${sampleCount.select(n) === "one" ? "sample" : "samples"}`;
+export const samples = (n: number) => `${n.toLocaleString(globalThis.panelLocale)} ${sampleCount.select(n) === "one" ? "sample" : "samples"}`;
 
 export function ResourceChart({ report, range, setRange }: { report: ServerReport; range: string; setRange: (v: string) => void }) {
   const [box, width] = useChartWidth();
@@ -162,7 +162,7 @@ export function ResourceChart({ report, range, setRange }: { report: ServerRepor
   const x = (sample: ServerSample) => left + (end === start ? 0.5 : (Date.parse(sample.sampled_at) - start) / (end - start)) * (right - left);
   const chartTime = (timestamp: string | number) => time(timestamp, end - start < 120000);
   const hasValues = history.some((s) => s.cpu_usage_percent !== null || s.memory_used_percent !== null);
-  const axis = new Intl.NumberFormat(undefined, { style: "percent" });
+  const axis = new Intl.NumberFormat(globalThis.panelLocale, { style: "percent" });
   return <section className={`${panel} min-w-0`} aria-labelledby="activity-heading">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6">
       <h2 id="activity-heading">CPU and memory</h2>
@@ -283,7 +283,7 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
     <RestartDialog model={model} />
     <div aria-live="polite" className="sr-only">{model.change.notice}</div>
     <Disclosure open={searching || undefined} className={`${panel} overflow-hidden [&>summary]:ms-0 [&>summary]:px-4 [&>summary]:py-3 md:[&>summary]:px-6`} bodyClassName="mt-0 max-w-none gap-0 ps-0 text-foreground"
-      label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString()}</span></h2>}>
+      label={<h2 className="inline text-base text-foreground">Other services <span className="font-normal text-muted-foreground tabular-nums">{other.length.toLocaleString(globalThis.panelLocale)}</span></h2>}>
       <div className="flex flex-wrap items-center gap-3 border-t border-border p-4 md:px-6">
         <div className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
@@ -291,7 +291,7 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
         </div>
         <Segments label="Service state" value={filter} onChange={(v) => { setFilter(v); setPage(0); }} options={[{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Stopped" }]} />
       </div>
-      {report.truncated && <div className="px-4 pb-3 md:px-6 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString()} services.</div>}
+      {report.truncated && <div className="px-4 pb-3 md:px-6 text-sm text-muted-foreground">The service manager listed only its first {report.items.length.toLocaleString(globalThis.panelLocale)} services.</div>}
       {visible.length > 0 && <ul role="list" className="grid">
         {visible.map((s) => <ServiceRow key={s.id} item={s} title={s.display_name || s.name} hosting={false} open={open === s.id} onToggle={() => toggle(s.id)} sampledAt={report.sampled_at} manager={report.manager} />)}
       </ul>}
@@ -303,7 +303,7 @@ export function ServiceInventory({ report, query, setQuery, filter, setFilter }:
         {other.length > 0 && <EmptyContent><Button variant="outline" onClick={() => { setQuery(""); setFilter("all"); setPage(0); }}>Clear the search</Button></EmptyContent>}
       </Empty>}
       {pageCount > 1 && <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 md:px-6 text-xs text-muted-foreground" aria-label="Service pages">
-        <span className="tabular-nums">{(currentPage * pageSize + 1).toLocaleString()}–{Math.min((currentPage + 1) * pageSize, filtered.length).toLocaleString()} of {filtered.length.toLocaleString()}</span>
+        <span className="tabular-nums">{(currentPage * pageSize + 1).toLocaleString(globalThis.panelLocale)}–{Math.min((currentPage + 1) * pageSize, filtered.length).toLocaleString(globalThis.panelLocale)} of {filtered.length.toLocaleString(globalThis.panelLocale)}</span>
         <span className="flex items-center gap-2">
           <Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous<span className="sr-only"> services</span></Button>
           <span className="tabular-nums">{currentPage + 1} / {pageCount}</span>

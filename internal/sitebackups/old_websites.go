@@ -91,16 +91,25 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 	go func() {
 		defer m.jobs.Done()
 		result := BackupResult{Kind: "restore", StartedAt: started.StartedAt, Actor: actor, Snapshot: snap.ID, What: what, Old: true}
-		got, err := m.broker.RestoreOldWebsite(context.Background(), a.ID, in, actor)
+		var got hostaccounts.OldRestoreResult
+		err := m.inTurn(context.Background(), func() (err error) {
+			got, err = m.broker.RestoreOldWebsite(context.Background(), a.ID, in, actor)
+			return err
+		})
 		result.FinishedAt = m.now().UTC()
 		if err != nil {
 			result.Status = "failed"
-			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			result.Message, result.Step, result.Detail = Explain(err, m.kindThere("restore"))
 		} else {
 			result.Status = "succeeded"
 			result.Message = restoredOldMessage(what, got.Config)
 		}
-		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastRestore = &result })
+		live := m.liveAfterRestore(context.Background(), a.ID, result)
+		m.end(a.ID, func(st *state) {
+			s := m.site(st, a.ID)
+			s.LastRestore = &result
+			live(s)
+		})
 	}()
 	return started, nil
 }

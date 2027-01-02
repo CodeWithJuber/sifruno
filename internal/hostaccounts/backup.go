@@ -1,7 +1,9 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Website backups with restic, kept off the server on an SFTP storage
@@ -107,42 +110,52 @@ type BackupError struct {
 func (e *BackupError) Error() string        { return "backup " + e.Step + " failed" }
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
-// The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place"}
+// The steps a BackupError can name. The panel explains each one. "wait": other
+// backup operations had the lock, and nothing was begun (takeBackupLock).
+// "closed": the website answers 503, half filled from its test copy.
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place", "locked", "not_locked", "plain", "wait", "closed"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
 // "[host] type base64"; lines starting with # are skipped. There is no trust
 // on first use: ssh accepts only these keys.
+//
+// AppendOnly asks for storage this server can only add to (backup_lock.go):
+// it is refused when this server could delete there.
 type BackupTargetInput struct {
 	Host       string `json:"host"`
 	Port       int    `json:"port"`
 	User       string `json:"user"`
 	Path       string `json:"path"`
+	AppendOnly bool   `json:"append_only,omitempty"`
 	KnownHosts string `json:"known_hosts"`
 	Reason     string `json:"reason"`
 }
 
 // BackupTarget is the configured storage server. HostKeys are canonical
-// "type base64" lines.
+// "type base64" lines. AppendOnly is left out when false, so an SFTP
+// target reads and is written exactly as before there was a choice.
 type BackupTarget struct {
-	Host     string   `json:"host"`
-	Port     int      `json:"port"`
-	User     string   `json:"user"`
-	Path     string   `json:"path"`
-	HostKeys []string `json:"host_keys"`
+	Host       string   `json:"host"`
+	Port       int      `json:"port"`
+	User       string   `json:"user"`
+	Path       string   `json:"path"`
+	AppendOnly bool     `json:"append_only,omitempty"`
+	HostKeys   []string `json:"host_keys"`
 }
 
 // BackupStatus is what the Backup storage page shows. PublicKey is the
 // broker's own key, to install on the storage server; Ready says restic is
 // installed and matches its pin. PasswordSaved says the admin confirmed
-// saving the repository password; it never carries the password.
+// saving the repository password; it never carries the password. Lock is
+// what the last check of an append-only target found, nil for any other.
 type BackupStatus struct {
 	Ready         bool          `json:"ready"`
 	PublicKey     string        `json:"public_key"`
 	Configured    bool          `json:"configured"`
 	Target        *BackupTarget `json:"target,omitempty"`
 	PasswordSaved bool          `json:"password_saved"`
+	Lock          *BackupLock   `json:"lock,omitempty"`
 }
 
 // BackupTargetResult answers a target change. Password is the repository
@@ -175,6 +188,7 @@ type BackupOpenInput struct {
 	Port       int    `json:"port"`
 	User       string `json:"user"`
 	Path       string `json:"path"`
+	AppendOnly bool   `json:"append_only,omitempty"`
 	KnownHosts string `json:"known_hosts"`
 	Password   string `json:"password"`
 	Replace    bool   `json:"replace"`
@@ -182,7 +196,7 @@ type BackupOpenInput struct {
 }
 
 func (in BackupOpenInput) target() BackupTargetInput {
-	return BackupTargetInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, KnownHosts: in.KnownHosts, Reason: in.Reason}
+	return BackupTargetInput{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, AppendOnly: in.AppendOnly, KnownHosts: in.KnownHosts, Reason: in.Reason}
 }
 
 // BackupInput backs up an account's home and the databases the panel names.
@@ -212,6 +226,23 @@ type RestoreInput struct {
 	// beforeCopy is the broker's own: it ends what writes into the home, just
 	// before the files go there. After an error nothing goes there.
 	beforeCopy func() error
+	// clear, when set, runs after that: what a closed website has of its test
+	// copy goes before the first file is written, so both never have to fit.
+	clear func() error
+	// copied runs once the files are in the home, whatever comes after them.
+	copied func()
+	// back is the broker's own too: a website goes back to how it was before a
+	// test copy was put live (undoWordPressLive).
+	back *websiteBack
+}
+
+// websiteBack is a restore of public_html alone, over a website that answers
+// 503: nothing else of the home is unpacked, and public_html/wp-config.php, which
+// opens the website, is left to the caller. keep are folders of public_html that
+// stay as they are. need is what the staged files take.
+type websiteBack struct {
+	keep []string
+	need uint64
 }
 
 // RestoreResult says what was restored.
@@ -257,6 +288,7 @@ type BackupService interface {
 	BackupStatus(ctx context.Context) (BackupStatus, error)
 	SetBackupTarget(ctx context.Context, in BackupTargetInput, actor string) (BackupTargetResult, error)
 	OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor string) (BackupStatus, error)
+	CheckBackupLock(ctx context.Context, in BackupLockInput, actor string) (BackupStatus, error)
 	ShowBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupPassword, error)
 	ConfirmBackupPassword(ctx context.Context, in BackupPasswordInput, actor string) (BackupStatus, error)
 	BackupAccount(ctx context.Context, id string, in BackupInput, actor string) (Snapshot, error)
@@ -362,7 +394,7 @@ func validBackupTarget(in BackupTargetInput, actor string) (BackupTarget, bool) 
 	if !ok {
 		return BackupTarget{}, false
 	}
-	return BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: keys}, true
+	return BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, AppendOnly: in.AppendOnly, HostKeys: keys}, true
 }
 
 // validBackupOpen checks the form of an existing repository's address and
@@ -424,13 +456,12 @@ func accountDatabases(names []string, username string, others []string) ([]strin
 	return out, true
 }
 
-// sftpCommand is the ssh command restic starts for the SFTP connection. It
-// is one string because restic takes it as an option and splits it into
-// arguments itself, then starts the program directly: no shell runs it.
-// Every part is a fixed word or a value checked to hold no space, quote or
-// backslash, so the split gives back exactly sftpArgs.
-func sftpCommand(dir, knownHosts string, t BackupTarget) (string, bool) {
-	args := sftpArgs(dir, knownHosts, t)
+// sshCommand is the ssh command restic starts for its connection to the
+// storage. It is one string because restic takes it as an option and splits
+// it into arguments itself, then starts the program directly: no shell runs
+// it. Every part is a fixed word or a value checked to hold no space, quote
+// or backslash, so the split gives back exactly args.
+func sshCommand(args []string) (string, bool) {
 	for _, a := range args {
 		if !resticSafeArgumentSet.MatchString(a) {
 			return "", false
@@ -439,14 +470,14 @@ func sftpCommand(dir, knownHosts string, t BackupTarget) (string, bool) {
 	return strings.Join(args, " "), true
 }
 
-// sftpArgs is the exact argument list: no configuration file but these
-// options, only the broker's key, only the host keys in the broker's
-// known_hosts under a fixed alias, no agent, no password prompt, no
-// forwarding. "--" ends ssh's options before the host. knownHosts is the
-// file in dir that holds the target's keys: known_hosts, or the candidate
-// known_hosts.next while a new target is tried.
-func sftpArgs(dir, knownHosts string, t BackupTarget) []string {
-	return []string{sshPath,
+// sshArgs is the exact argument list up to the host: no configuration file
+// but these options, only the broker's key, only the host keys in the
+// broker's known_hosts under a fixed alias, no agent, no password prompt, no
+// forwarding. knownHosts is the file in dir that holds the target's keys:
+// known_hosts, or the candidate known_hosts.next while a new target is
+// tried. "--" ends ssh's options before the host.
+func sshArgs(dir, knownHosts string, t BackupTarget, more ...string) []string {
+	return append([]string{sshPath,
 		"-F", "/dev/null",
 		"-o", "BatchMode=yes",
 		"-o", "StrictHostKeyChecking=yes",
@@ -467,18 +498,37 @@ func sftpArgs(dir, knownHosts string, t BackupTarget) []string {
 		"-i", dir + "/ssh_key",
 		"-p", strconv.Itoa(t.Port),
 		"-l", t.User,
-		"-s", "--", t.Host, "sftp",
-	}
+	}, more...)
+}
+
+// sftpArgs asks the host for its SFTP service.
+func sftpArgs(dir, knownHosts string, t BackupTarget) []string {
+	return sshArgs(dir, knownHosts, t, "-s", "--", t.Host, "sftp")
 }
 
 // resticGlobal is what every restic run starts with: the repository, the
-// SFTP command, the broker's cache, and a wait for another run's lock.
+// ssh command, the broker's cache, and a wait for another run's lock.
+//
+// On an append-only target restic speaks its REST protocol over ssh with
+// the rclone that the key's own line on the storage server starts. restic
+// adds its repository's name to the command as the remote word; sshd puts
+// it aside for the line's command. It asks for no limit of its own: that
+// this server can only add has to come from the storage server.
 func resticGlobal(dir, knownHosts string, t BackupTarget) ([]string, bool) {
-	command, ok := sftpCommand(dir, knownHosts, t)
+	args, repo, option := sftpArgs(dir, knownHosts, t), "sftp::"+t.Path, "sftp.command="
+	if t.AppendOnly {
+		args, repo, option = sshArgs(dir, knownHosts, t, "--", t.Host), "rclone:"+lockRemoteWord, "rclone.program="
+	}
+	command, ok := sshCommand(args)
 	if !ok {
 		return nil, false
 	}
-	return []string{"--repo", "sftp::" + t.Path, "--option", "sftp.command=" + command, "--cache-dir", dir + "/cache", "--retry-lock", "10m"}, true
+	global := []string{"--repo", repo, "--option", option + command}
+	if t.AppendOnly {
+		// restic's own arguments for rclone: none.
+		global = append(global, "--option", "rclone.args=")
+	}
+	return append(global, "--cache-dir", dir+"/cache", "--retry-lock", "10m"), true
 }
 
 // resticEnv holds no secret: the password is a file in dir only root can
@@ -519,6 +569,37 @@ func backupArgs(a Account, dumps string, dbs []string) []string {
 
 func snapshotsArgs(id string) []string {
 	return []string{"snapshots", "--json", "--no-lock", "--host", backupHost, "--tag", accountTag(id)}
+}
+
+// forgetOneArgs removes snapshots by their full IDs, as forgetArgs would.
+func forgetOneArgs(ids []string) []string {
+	return append([]string{"forget", "--json", "--prune"}, ids...)
+}
+
+// pruneList is what restic answers that forgetArgs would remove, by full ID.
+func pruneList(out []byte) ([]string, bool) {
+	var groups []struct {
+		Remove []struct {
+			ID string `json:"id"`
+		} `json:"remove"`
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return nil, true // restic says nothing when there is no backup at all
+	}
+	start := strings.Index(string(out), "[")
+	if start < 0 || json.NewDecoder(strings.NewReader(string(out[start:]))).Decode(&groups) != nil {
+		return nil, false
+	}
+	var ids []string
+	for _, g := range groups {
+		for _, s := range g.Remove {
+			if !snapshotIDPattern.MatchString(s.ID) {
+				return nil, false
+			}
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids, true
 }
 
 func forgetArgs() []string {
@@ -616,6 +697,29 @@ func dbObjectsSQL(db string) string {
 		" UNION ALL SELECT 'trigger' FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=" + q +
 		" UNION ALL SELECT 'routine' FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=" + q +
 		" UNION ALL SELECT 'event' FROM information_schema.EVENTS WHERE EVENT_SCHEMA=" + q + ";\n"
+}
+
+// databaseContentsSQL lists a database's tables and views, the name in hex: it
+// may hold any character.
+func databaseContentsSQL(db string) string {
+	return "SELECT IF(TABLE_TYPE='VIEW','view','table'), HEX(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=" + sqlString(db) + " ORDER BY TABLE_NAME;\n"
+}
+
+// dropContentsSQL drops what databaseContentsSQL listed, for a client whose user
+// may change that one database only.
+func dropContentsSQL(listed string) (string, error) {
+	var out strings.Builder
+	out.WriteString("SET FOREIGN_KEY_CHECKS=0;\n")
+	for line := range strings.Lines(listed) {
+		kind, coded, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		name, err := hex.DecodeString(coded)
+		if err != nil || len(name) == 0 || !utf8.Valid(name) || bytes.IndexByte(name, 0) >= 0 || kind != "table" && kind != "view" {
+			return "", ErrUnavailable
+		}
+		out.WriteString("DROP " + strings.ToUpper(kind) + " IF EXISTS `" + strings.ReplaceAll(string(name), "`", "``") + "`;\n")
+	}
+	out.WriteString("SET FOREIGN_KEY_CHECKS=1;\n")
+	return out.String(), nil
 }
 
 // restoreArgs restores a snapshot, or one folder of it, into target. The
@@ -832,4 +936,20 @@ func backupDetail(out []byte, secrets ...string) string { return installDetail(o
 
 func backupFailed(step string, out []byte, secrets ...string) error {
 	return &BackupError{Step: step, Detail: backupDetail(out, secrets...)}
+}
+
+// errNotItsBackup: the storage answered, and has no such snapshot of the account.
+var errNotItsBackup = &BackupError{Step: "snapshot", Detail: "That backup is not one of this site's backups."}
+
+// alsoFailed is one error for two parts of a restore that may both have
+// failed: the first one's step, and what both say.
+func alsoFailed(first, second error) error {
+	if first == nil {
+		return second
+	}
+	var a, b *BackupError
+	if errors.As(first, &a) && errors.As(second, &b) {
+		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
+	}
+	return first
 }

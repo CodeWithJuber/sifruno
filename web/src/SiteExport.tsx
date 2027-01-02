@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatBytes } from "@/lib/format";
+import { isBranded } from "@/lib/product";
 import { exportDownloadURL, exportExpiryLine, exportFailure, exportHolds, exportLeaves, exportProgressLine } from "@/lib/site-backups-api";
 import { serverWordsForCustomer } from "@/lib/your-host";
 import { TechnicalDetails } from "@/BackupParts";
@@ -29,7 +30,7 @@ export function ExportDialog({ exp, open, onOpenChange }: { exp: Export; open: b
     <DialogContent className="sm:max-w-lg" data-testid="export-dialog">
       <DialogHeader>
         <DialogTitle>Download a copy</DialogTitle>
-        <DialogDescription>One file with the whole website, as a cPanel backup. cPanel or another Sifruno can open it.</DialogDescription>
+        <DialogDescription>One file with the whole website, as a cPanel backup. {isBranded() ? "cPanel can open it." : "cPanel or another Sifruno can open it."}</DialogDescription>
       </DialogHeader>
       {data && <Disclosure label="What the file holds" bodyClassName="grid gap-3 sm:grid-cols-2">
         <ul className="list-disc ps-5 text-foreground" data-testid="export-holds">{exportHolds(data, includeKey).map((line) => <li key={line}>{line}</li>)}</ul>

@@ -397,7 +397,7 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 	if _, _, err := was.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if made, err := was.SetTarget(ctx, target); err != nil || !made {
+	if made, _, err := was.SetTarget(ctx, target); err != nil || !made {
 		t.Fatalf("a new repository: %v %s", made, errorDetail(err))
 	}
 	if _, err := was.Backup(ctx, target, site, []string{"olduser_wp"}); err != nil {
@@ -413,13 +413,13 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	var failed *BackupError
-	if err := e.OpenTarget(ctx, target, strings.Repeat("A", 43)); !errors.As(err, &failed) || failed.Step != "password" {
+	if _, err := e.OpenTarget(ctx, target, strings.Repeat("A", 43)); !errors.As(err, &failed) || failed.Step != "password" {
 		t.Fatalf("a wrong password: %v", err)
 	}
-	if _, err := e.SetTarget(ctx, target); !errors.As(err, &failed) || failed.Step != "password" {
+	if _, _, err := e.SetTarget(ctx, target); !errors.As(err, &failed) || failed.Step != "password" {
 		t.Fatalf("the new server's own password: %v", err)
 	}
-	if err := e.OpenTarget(ctx, target, password); err != nil {
+	if _, err := e.OpenTarget(ctx, target, password); err != nil {
 		t.Fatal(errorDetail(err))
 	}
 	r := engineRecord(filepath.Dir(e.dir))
@@ -456,7 +456,7 @@ func TestAnotherServerBringsAWebsiteBack(t *testing.T) {
 	if got, err := e.Snapshots(ctx, target, r); err != nil || len(got) != 0 {
 		t.Fatalf("the account has backups of its own already: %+v %v", got, err)
 	}
-	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 0 {
+	if got, err := e.Prune(ctx, target, nil); err != nil || got.Removed != 0 {
 		t.Fatalf("prune: %+v %v", got, err)
 	}
 }

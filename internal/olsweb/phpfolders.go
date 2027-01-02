@@ -135,7 +135,8 @@ func ruledBy(s Site, path string) (at string, closed bool) {
 	if converted {
 		at, closed = f.Path, f.Hosts == HostsNone
 	}
-	if i, ok := protectedAt(s.Protected, path); ok && len(s.Protected[i].Path) > len(at) {
+	// A whole website's context is a plain one, which a folder's lies in.
+	if i, ok := protectedAt(s.Protected, path); ok && s.Protected[i].Path != WholeSite && len(s.Protected[i].Path) > len(at) {
 		at = s.Protected[i].Path // in a closed folder it stays closed
 	}
 	return at, closed

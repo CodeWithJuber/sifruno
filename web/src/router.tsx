@@ -1,13 +1,13 @@
 import { lazy } from "react";
 import type { ReactNode } from "react";
 import { createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
-import { AppShell } from "@/shell/AppShell";
-import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, CertificatesView, DnsView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
+import { StatusRoute } from "@/StatusRoute";
+import { AccountView, ActivityView, AdminsView, ApiTokensView, FirewallView, CustomerSetupView, CustomerSignInView, CustomersView, BackupStorageView, CertificatesView, DnsView, MailQueueView, EmailView, FilesView, HomeView, NetworkView, NewWebsiteView, NotFoundView, SecurityView, ServicesView, SettingsView, ShellRendered, StorageView, UpdatesView, PlansView, WebsiteJobView, WebsitesView, WebsiteView, ServerLogsView, MoveJobView, MoveWebsiteView, ServersView } from "@/shell/views";
 
 // Every page has its own URL, so back, reload and shared links work. The Go
 // server already answers unknown extension-less paths with index.html.
 
-const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundView });
+const rootRoute = createRootRoute({ component: StatusRoute, notFoundComponent: NotFoundView });
 
 const route = (path: string, component: () => ReactNode) =>
   createRoute({ getParentRoute: () => rootRoute, path, component });
@@ -128,6 +128,7 @@ const routeTree = rootRoute.addChildren([
   route("/server/backups", BackupStorageView),
   route("/server/dns", DnsView),
   route("/server/certificates", CertificatesView),
+  route("/server/mail-queue", MailQueueView),
   route("/security", SecurityView),
   route("/security/admins", AdminsView),
   route("/security/api-tokens", ApiTokensView),

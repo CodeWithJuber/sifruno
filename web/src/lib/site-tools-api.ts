@@ -204,7 +204,7 @@ export function serverClock(value: string, locale?: string): string {
   if (!m) return "Never: the schedule names no date that comes";
   const [, y, mo, d, h, mi] = m.map(Number);
   const wall = new Date(Date.UTC(y, mo - 1, d, h, mi));
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(wall);
+  return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(wall));
 }
 
 // From this share of a limit the panel warns that it is close: the disk
@@ -236,7 +236,7 @@ const english: Say = (text, params) => text.replace(/\{(\w+)\}/g, (whole, name: 
 export function monthLabel(month: string, locale?: string): string {
   const m = /^(\d{4})-(\d{2})$/.exec(month);
   if (!m) return month;
-  return new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1)));
+  return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))));
 }
 
 // A month's traffic, beside what the website's plan names for a month when it

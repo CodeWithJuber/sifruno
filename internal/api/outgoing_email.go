@@ -268,7 +268,7 @@ func registerOutgoingEmail(a huma.API, o Options) {
 			}
 			ctx, cancel := context.WithTimeout(ctx, outmail.SendTimeout)
 			defer cancel()
-			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: "Set up your website panel login", Text: setupLinkText(link)})
+			r := o.Outmail.Send(ctx, outmail.Message{To: in.Body.To, Subject: setupLinkSubject(o, link), Text: setupLinkText(link)})
 			noteEmailResult(ctx, r)
 			return &outgoingEmailTestOutput{Body: OutgoingEmailTest{At: time.Now().UTC(), Delivered: r.Delivered, Unknown: r.Kind == outmail.KindUnknown, Reason: r.Reason, Technical: r.Technical}}, nil
 		})

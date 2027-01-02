@@ -4373,6 +4373,9 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   fi
   [ "$CONTAINERS" = no ] || panel="$panel --containers"
   [ "$WAF" = no ] || panel="$panel --waf"
+  # With any --panel-host, an IP address too, the panel listens for other
+  # computers: sign-in blocking and the firewall must know.
+  [ -z "$PANEL_HOST" ] || panel="$panel --panel-public"
   # Sign-in blocking turns on at the broker's first start with it, once:
   # the broker keeps the choice, and a later run without it changes nothing.
   [ "$PROTECT_SIGNINS" = no ] || panel="$panel --protect-signins"
@@ -4699,13 +4702,17 @@ step_firewall() {
 # firewalld runs, firewall-offline-cmd's saved settings before it starts):
 # the default zone, which takes every interface bound to no other, each
 # zone firewalld calls active, and each one an interface or a source is
-# bound to. It fails when the client fails or names no default zone.
+# bound to. The default zone is the one CLIENT --get-default-zone names:
+# firewalld 1.3's offline client (AlmaLinux 9.9) marks none in its list.
+# It fails when the client fails, or the default zone is not in the list.
 firewall_zones_in_use() {
-  local listing zones
+  local listing default zones
   listing="$("$1" --list-all-zones)" || return 1
-  grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.+-]* \((.*, )?default(, .*)?\)$' <<< "$listing" || return 1
-  zones="$(awk '
-    /^[A-Za-z0-9]/ { zone = $1; if ($0 ~ /\((.*, )?(default|active)(, .*)?\)$/) print zone; next }
+  default="$("$1" --get-default-zone)" || return 1
+  [[ "$default" =~ ^[A-Za-z0-9][A-Za-z0-9_.+-]*$ ]] || return 1
+  awk -v want="$default" '/^[A-Za-z0-9]/ && $1 == want { found = 1 } END { exit !found }' <<< "$listing" || return 1
+  zones="$(awk -v default_zone="$default" '
+    /^[A-Za-z0-9]/ { zone = $1; if (zone == default_zone || $0 ~ /\((.*, )?(default|active)(, .*)?\)$/) print zone; next }
     /^  (interfaces|sources):/ && NF > 1 && zone != "" { print zone }' <<< "$listing" | sort -u)"
   ! grep -Eqv '^[A-Za-z0-9][A-Za-z0-9_.+-]*$' <<< "$zones" || return 1
   printf '%s\n' "$zones"
@@ -4734,7 +4741,7 @@ step_protect_signins() {
     "Run $SSHD_BIN -t and put right what it reports, then run this again; or run it without --protect-signins."
   if systemctl is-active --quiet firewalld; then
     zones="$(firewall_zones_in_use "$FIREWALL_CMD")" || die "firewalld did not list its zones." \
-      "The installer opens SSH's ports in every zone a network connection or a source is in; firewall-cmd --list-all-zones failed or named no default zone." \
+      "The installer opens SSH's ports in every zone a network connection or a source is in; firewall-cmd --list-all-zones or --get-default-zone failed, or the default zone is not in the list." \
       "Check firewall-cmd --state and firewall-cmd --list-all-zones, then run this again."
     while read -r zone; do
       while read -r port; do
@@ -4753,7 +4760,7 @@ step_protect_signins() {
     return 0
   fi
   zones="$(firewall_zones_in_use "$FIREWALL_OFFLINE_CMD")" || die "firewalld's offline client did not list its zones." \
-    "The installer opens the ports in every zone a network connection or a source is in before it starts firewalld; $FIREWALL_OFFLINE_CMD --list-all-zones failed or named no default zone." \
+    "The installer opens the ports in every zone a network connection or a source is in before it starts firewalld; $FIREWALL_OFFLINE_CMD --list-all-zones or --get-default-zone failed, or the default zone is not in the list." \
     "Check $FIREWALL_OFFLINE_CMD --list-all-zones, then run this again; or run it without --protect-signins."
   while read -r zone; do
     while read -r kind name; do

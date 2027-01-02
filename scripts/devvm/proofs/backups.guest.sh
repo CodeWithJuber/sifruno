@@ -7,7 +7,8 @@
 # restore of the database alone leaves no later page in the page cache; a
 # 1 GiB sparse file in the site comes back sparse; the repository password
 # is shown until it is confirmed saved, then never again; the drill passes; a
-# drill cut off by a stopped server leaves a lock that stops no later backup;
+# drill cut off by a stopped server leaves a lock that stops no later backup, and the
+# panel begins the week's one again the next night;
 # no password is in any process's arguments. Prints PASS/FAIL per check,
 # and SKIP for a part this broker state cannot show.
 set -uo pipefail
@@ -350,7 +351,60 @@ echo "  took $(( $(date +%s) - start )) s"
 check "the dead lock is gone" test -z "$(ls -A "$REPO/locks")"
 
 echo
-echo "## 12. No password in any process argument"
+echo "## 12. The week's restore test, asked for by the panel, runs again after it was cut off"
+# A panel of its own: no night has run yet, so it begins one as soon as it is up.
+# TZ sets its clock to noon, after 02:30, whatever the time is here.
+STATEFILE="$PANEL/panel/site-backups.json"
+hour="$(date -u +%-H)"
+start_panel() {
+  systemctl reset-failed sifruno-backups-panel 2>/dev/null
+  systemd-run --quiet --unit sifruno-backups-panel --collect --uid sifpanel --setenv=TZ="$(printf 'Etc/GMT%+d' "$((hour - 12))")" \
+    "$BIN/sifruno" --listen 127.0.0.1:18099 --sites-listen= --state "$PANEL/panel" --ui "$PANEL/ui" --accounts-socket "$SOCKET"
+}
+state() { python3 -c "import json; d=json.load(open('$STATEFILE')); print($1)" 2>/dev/null; }
+# until SECONDS EXPRESSION: the panel's record of its backups comes to say so.
+until_state() {
+  for _ in $(seq 1 "$1"); do [ "$(state "$2")" = True ] && return 0; sleep 1; done
+  return 1
+}
+next_night() {
+  python3 - "$STATEFILE" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["last_nightly"] = "2000-01-01"
+d["night_started"] = ""
+for s in d["sites"].values():
+    s.pop("nightly", None)
+json.dump(d, open(sys.argv[1], "w"))
+PY
+}
+install -d -o sifpanel -g sifpanel -m 0700 "$PANEL/panel" "$PANEL/ui"
+echo '<!doctype html>' > "$PANEL/ui/index.html"
+start_panel
+check "the first night cleans up and begins its restore test" until_state 600 "d['last_prune']['passed'] and d['drill_starts']['count']==1"
+sleep 1
+systemctl stop sifruno-backups-panel
+check "stopped in the middle of the test, the panel notes no result and leaves the week open" test "$(state "'last_drill' not in d and d['last_drill_week']==''")" = True
+next_night
+start_panel
+check "the next night begins it again, and no second clean-up" until_state 600 "d['drill_starts']['count']==2 and 'prune_starts' in d and d['prune_starts']['count']==1"
+sleep 1
+systemctl kill --signal=KILL sifruno-backups-panel
+systemctl kill --signal=KILL sifruno-broker-proof
+sleep 1
+check "after both programs were killed in the middle of it, the week is open still" test "$(state "'last_drill' not in d and d['last_drill_week']==''")" = True
+start_broker
+next_night
+start_panel
+check "the night after that, the test ends and passes" until_state 900 "d['last_drill']['passed'] and d['last_drill_week']==d['last_prune_week']"
+state "'  starts of the test: %d, of the clean-up: %d' % (d['drill_starts']['count'], d['prune_starts']['count'])"
+next_night
+systemctl restart sifruno-backups-panel 2>/dev/null || start_panel
+check "one more night of that week begins neither" until_state 600 "d['last_nightly']!='2000-01-01' and d['drill_starts']['count']==3 and d['prune_starts']['count']==1"
+systemctl stop sifruno-backups-panel 2>/dev/null
+
+echo
+echo "## 13. No password in any process argument"
 samples="$(grep -c '^--$' "$WORK/ps-samples.txt")"
 echo "  process-argument samples taken during the backup and the restore: $samples"
 check "no process argument held the repository, database or admin password" bash -c \
@@ -360,7 +414,7 @@ check "the broker's answers hold no password" bash -c \
   "! grep -qF -f <(for f in $STATE/backup/password $PANEL/db-password $PANEL/admin-password; do cat \$f; echo; done) $WORK/target.err $WORK/backup.err $WORK/restore.err $WORK/drill.err"
 
 echo
-echo "## 13. Clean up the proof site"
+echo "## 14. Clean up the proof site"
 drive delete --id "$id" --revision "$rev" --reason 'Remove the backup proof site' >/dev/null || fail "the broker deletes the account"
 check "the Linux user is gone" bash -c "! getent passwd $SITE_USER"
 sql "DROP DATABASE IF EXISTS \`$DB\`; DROP USER IF EXISTS '$DB'@'localhost'"

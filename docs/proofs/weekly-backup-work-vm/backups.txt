@@ -1,0 +1,132 @@
+# 2027-01-02 dev VM run: proof.sh backups, with a week's restore test that is cut off twice: 60 passed, 0 failed
+# The panel and the Panel helper of this change (b9d6367a). Part 12 is new. The nights follow each other at once: the proof marks the last night as long ago in the panel's record, then starts the panel again.
+# Not run: a clean-up that is cut off (Go tests cover it), a real week, a real power cut, and a storage server on another machine.
+# Skipped: the two-step password, because an earlier run on this VM had already confirmed it.
+# Website backups with restic over SFTP, restore of files and database, restore drill
+# 2027-01-02T11:03:20Z  openlitespeed-1.9.6-2.el9.x86_64 mariadb-server-10.11.19-1.module_el9.9.0+381+cccd967a.x86_64 openssh-server-9.9p1-16.el9_9.alma.1.x86_64
+# site user bk87800, domain bk87800.proof.test, storage sifbackup@127.0.0.1:/srv/sifruno-backup-target/restic-87800
+
+## 1. restic 0.20.0 is installed and pinned, and the tools the broker runs are in place
+PASS  restic is root 0755 and its sha256 is the broker's pin
+  restic 0.20.0 compiled with go1.27.4 on linux/amd64
+  /usr/bin/ssh: regular file, root, 755
+PASS  /usr/bin/ssh is a regular root-owned file (the broker refuses a link)
+  /usr/bin/mariadb: regular file, root, 755
+PASS  /usr/bin/mariadb is a regular root-owned file (the broker refuses a link)
+  /usr/bin/mariadb-dump: regular file, root, 755
+PASS  /usr/bin/mariadb-dump is a regular root-owned file (the broker refuses a link)
+  /usr/bin/cp: regular file, root, 755
+PASS  /usr/bin/cp is a regular root-owned file (the broker refuses a link)
+
+## 2. The broker runs with the web operation on
+PASS  the broker started with --web-user lswrkr
+  broker backup key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBjv...
+PASS  restic is ready as the broker sees it
+PASS  the broker made its own ed25519 key, root-only
+PASS  the repository password file is root-only
+
+## 3. An SFTP storage user on this VM stands in for the storage server
+PASS  sifbackup is not in wheel, so sshd holds it to SFTP
+PASS  the storage server's host key was read with ssh-keyscan
+  broker answered: broker refused: backup connect step failed: Fatal: unable to open repository at sftp::/srv/sifruno-backup-target/restic-87800: unable to start the sftp session, error: error receiving version packet from server: error reading packet length: 0 of 4: read |0: file already closed
+PASS  a target with the wrong host key is refused (no trust on first use)
+PASS  the refused target made nothing on the storage server
+PASS  the repository was made on the storage server
+PASS  the repository belongs to the storage user
+SKIP  the two-step password: an earlier run confirmed this broker's password saved; it needs a fresh broker state
+PASS  the repository password file stayed root-only throughout
+
+## 4. A WordPress site through the broker and dbhost
+  database bk87800_wp with user bk87800_wp@localhost
+PASS  the site serves its title before the backup
+  sparse.bin: 1073741824 bytes long, 4 KiB on disk
+PASS  the site holds a 1 GiB sparse file using under 64 MiB of disk
+
+## 5. Back it up
+  took 53 s
+PASS  the broker backed up the site and its database
+  snapshot 9c1893eee442, 1214523822 bytes
+PASS  the snapshot names the database
+PASS  the snapshot is stored on the storage server, as the storage user
+PASS  the database dump did not stay on this server
+PASS  the site's backup list shows the snapshot
+
+## 6. Break it: delete public_html's files and drop a table
+PASS  public_html is empty
+PASS  wp_options is gone
+PASS  the site no longer serves its title
+
+## 7. Restore the files and the database
+  staging disk: 20G free of 23G
+  took 48 s
+PASS  the broker restored the files and the database
+  {
+    "snapshot": "9c1893eee4421870a282d051808c325b334bedc943b6f959be1e8417cd7f8c44",
+    "files": true,
+    "databases": [
+      "bk87800_wp"
+    ]
+  }
+
+## 8. The site is back
+PASS  the site serves its title again
+PASS  wp_options is back
+PASS  the restored files belong to the site user
+PASS  wp-config.php is the site user's and mode 0600 again
+  restored sparse.bin: 1073741824 bytes long, 4 KiB on disk
+PASS  the sparse file came back sparse (restic restore --sparse, then cp): 1 GiB long, under 64 MiB on disk, its data in place
+PASS  the home kept mode 0750 and public_html is the same folder
+PASS  no temporary restore user is left in MariaDB
+PASS  the staging folder is gone and its parent is root 0711
+PASS  the account still verifies and is active after the restore
+
+## 9. The database alone: no page from before the restore stays in the page cache
+PASS  the page made after the backup comes from the page cache
+PASS  the broker restored the database alone
+  first answer: HTTP/1.1 200 OK x-litespeed-cache: miss, 5 line(s) with the backup's title, 0 with the later one
+PASS  the first answer after it has the backup's title
+PASS  and nothing of the later one
+PASS  the page cache kept its folders
+PASS  and keeps the backup's page from then on
+PASS  the broker logged no page cache it could not empty
+
+## 10. The restore drill
+  {
+    "account_id": "14d455635961549bbc611247f4fa3224",
+    "snapshot": "9c1893eee4421870a282d051808c325b334bedc943b6f959be1e8417cd7f8c44",
+    "snapshot_time": "2027-01-02T11:06:01.303240209Z",
+    "checked_at": "2027-01-02T11:08:17.830010272Z",
+    "passed": true,
+    "files": 5087,
+    "subset": "6/8"
+  }
+PASS  the drill passed
+PASS  the drill compared the restored files with the snapshot's list (5087 entries)
+PASS  the drill left no staging folder
+
+## 11. A restore test cut off by a stopped server stops no backup
+PASS  the lock of the killed test keeps every other restic out
+PASS  the backups are listed all the same, after 11 s
+PASS  and the next backup works
+  took 16 s
+PASS  the dead lock is gone
+
+## 12. The week's restore test, asked for by the panel, runs again after it was cut off
+PASS  the first night cleans up and begins its restore test
+PASS  stopped in the middle of the test, the panel notes no result and leaves the week open
+PASS  the next night begins it again, and no second clean-up
+PASS  after both programs were killed in the middle of it, the week is open still
+PASS  the night after that, the test ends and passes
+  starts of the test: 3, of the clean-up: 1
+PASS  one more night of that week begins neither
+
+## 13. No password in any process argument
+  process-argument samples taken during the backup and the restore: 121
+PASS  no process argument held the repository, database or admin password
+PASS  restic and ssh ran during the samples
+PASS  the broker's answers hold no password
+
+## 14. Clean up the proof site
+PASS  the Linux user is gone
+
+RESULT: all checks passed

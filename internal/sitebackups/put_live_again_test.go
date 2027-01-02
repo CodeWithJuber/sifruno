@@ -228,7 +228,7 @@ func TestACustomerRestoresAClosedWebsite(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 	// Asked for by itself it fails, and says why.
-	if _, err := m.BackUpNow(live, "admin"); err != nil {
+	if _, err := m.BackUpNow(t.Context(), live, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
@@ -313,7 +313,7 @@ func (*packed) Remove() error { return nil }
 func TestJobsWaitForTheirTurn(t *testing.T) {
 	_, m, live := turnManager(t, map[string]int{"backup": 3, "restore": 3, "drill": 3, "server": 3})
 	for name, start := range map[string]func() error{
-		"a backup": func() error { _, err := m.BackUpNow(live, "admin"); return err },
+		"a backup": func() error { _, err := m.BackUpNow(t.Context(), live, "admin"); return err },
 		"a restore": func() error {
 			_, err := m.Restore(context.Background(), live, hostaccounts.Snapshot{ID: snapE}, "files", "admin", false)
 			return err

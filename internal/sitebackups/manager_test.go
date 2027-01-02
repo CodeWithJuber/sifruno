@@ -364,13 +364,13 @@ func TestJobsOnePerSiteAndFailuresExplained(t *testing.T) {
 	m.mu.Lock()
 	m.running[a.ID] = BackupJob{Kind: "drill"}
 	m.mu.Unlock()
-	if _, err := m.BackUpNow(a, "local-operator"); !errors.Is(err, ErrBusy) {
+	if _, err := m.BackUpNow(t.Context(), a, "local-operator"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a second job: %v", err)
 	}
 	m.mu.Lock()
 	delete(m.running, a.ID)
 	m.mu.Unlock()
-	if _, err := m.BackUpNow(a, "local-operator"); err != nil {
+	if _, err := m.BackUpNow(t.Context(), a, "local-operator"); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
@@ -760,7 +760,7 @@ func TestWaitsFirstNightly(t *testing.T) {
 	// A backup that ended, even a failed Back up now, is a record: the
 	// panel says how it ended, not that one is to come.
 	b.backupErr = errors.New("connection refused")
-	if _, err := m.BackUpNow(paused, "admin"); err != nil {
+	if _, err := m.BackUpNow(t.Context(), paused, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()

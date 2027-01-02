@@ -71,7 +71,7 @@ func TestWordPressUpdateBacksUpFirst(t *testing.T) {
 	home, asked := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	started, err := m.UpdateWordPress(a, parts, "admin", 0)
+	started, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0)
 	if err != nil || started.Kind != "update" {
 		t.Fatalf("start: %+v %v", started, err)
 	}
@@ -117,7 +117,7 @@ func TestWordPressUpdateStopsWithoutABackup(t *testing.T) {
 	home, _ := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
+	if _, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
@@ -159,7 +159,7 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		home, asked := homes(tc.homes...)
 		m := updateManager(t, b, home)
 		a := site("a", "alpha", true)
-		if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
+		if _, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0); err != nil {
 			t.Fatal(err)
 		}
 		m.Wait()
@@ -195,7 +195,7 @@ func TestWordPressUpdateCutOffMayHaveChangedTheSite(t *testing.T) {
 	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
 	m.now = func() time.Time { now = now.Add(refusedWithin); return now }
 	a := site("a", "alpha", true)
-	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
+	if _, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
@@ -215,7 +215,7 @@ func TestWordPressUpdatesADay(t *testing.T) {
 	m.now = clock
 	a := site("a", "alpha", true)
 	start := func(aDay int) error {
-		_, err := m.UpdateWordPress(a, parts, "customer:alice", aDay)
+		_, err := m.UpdateWordPress(t.Context(), a, parts, "customer:alice", aDay)
 		m.Wait()
 		return err
 	}
@@ -275,7 +275,7 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 	home, _ := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
+	if _, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	// Wait until the update itself has started, after its backup.
@@ -288,10 +288,10 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if _, err := m.BackUpNow(a, "admin"); !errors.Is(err, ErrBusy) {
+	if _, err := m.BackUpNow(t.Context(), a, "admin"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("backup beside an update: %v", err)
 	}
-	if _, err := m.UpdateWordPress(a, parts, "admin", 0); !errors.Is(err, ErrBusy) {
+	if _, err := m.UpdateWordPress(t.Context(), a, parts, "admin", 0); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a second update: %v", err)
 	}
 	close(b.hold)
@@ -303,7 +303,7 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 
 func TestWordPressUpdateNeedsANewerBroker(t *testing.T) {
 	m, _ := testManager(t, &fakeBroker{configured: true})
-	if _, err := m.UpdateWordPress(site("a", "alpha", true), parts, "admin", 0); !errors.Is(err, ErrNoWordPressUpdate) {
+	if _, err := m.UpdateWordPress(t.Context(), site("a", "alpha", true), parts, "admin", 0); !errors.Is(err, ErrNoWordPressUpdate) {
 		t.Fatalf("an old broker: %v", err)
 	}
 }

@@ -215,6 +215,8 @@ type Manager struct {
 	homeWait time.Duration
 	// leftOut says which accounts the nights leave out (LeaveOut).
 	leftOut func(hostaccounts.Account) bool
+	// ended is told how a backup or restore ended (EndedWith).
+	ended func(context.Context, hostaccounts.Account, BackupResult)
 	// liveWaits replaces the package's in a test, and turnWait is turnWait.
 	liveWaits []time.Duration
 	turnWait  time.Duration
@@ -229,6 +231,26 @@ type Manager struct {
 // previews of pull requests, which hold nothing but a commit of a repository.
 // It is set before the first night.
 func (m *Manager) LeaveOut(is func(hostaccounts.Account) bool) { m.leftOut = is }
+
+// EndedWith sets who is told how each backup and restore ended, the backup
+// before a restore, an update or a test copy that goes live among them. ctx
+// has the values of the request that asked for it, where that matters. It is
+// set before the first job.
+func (m *Manager) EndedWith(ended func(ctx context.Context, a hostaccounts.Account, r BackupResult)) {
+	m.mu.Lock()
+	m.ended = ended
+	m.mu.Unlock()
+}
+
+// tell is called without the lock, when the result is saved.
+func (m *Manager) tell(ctx context.Context, a hostaccounts.Account, r BackupResult) {
+	m.mu.Lock()
+	ended := m.ended
+	m.mu.Unlock()
+	if ended != nil {
+		ended(context.WithoutCancel(ctx), a, r)
+	}
+}
 
 // Open reads the state file (0600) or starts an empty one.
 func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
@@ -556,8 +578,9 @@ func (m *Manager) tryBackup(ctx context.Context, a hostaccounts.Account, actor, 
 	return result, err
 }
 
-// BackUpNow starts a backup of one site in the background.
-func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, error) {
+// BackUpNow starts a backup of one site in the background. It does not stop
+// with ctx.
+func (m *Manager) BackUpNow(ctx context.Context, a hostaccounts.Account, actor string) (BackupJob, error) {
 	started, err := m.begin(a.ID, "backup", actor)
 	if err != nil {
 		return BackupJob{}, err
@@ -567,6 +590,7 @@ func (m *Manager) BackUpNow(a hostaccounts.Account, actor string) (BackupJob, er
 		defer m.jobs.Done()
 		result := m.runBackup(context.Background(), a, actor, "Back up now on the website's page", started)
 		m.end(a.ID, func(st *state) { m.site(st, a.ID).LastBackup = &result })
+		m.tell(ctx, a, result)
 	}()
 	return started, nil
 }
@@ -649,6 +673,10 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 					s.LastBackup = before
 				}
 			})
+			if before != nil {
+				m.tell(context.Background(), a, *before)
+			}
+			m.tell(context.Background(), a, result)
 		}
 		if first {
 			made := m.runBackup(context.Background(), a, actor, "Backup before a restore", started)
@@ -924,6 +952,7 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 			// site is tried again when the panel is back.
 			return
 		}
+		m.tell(ctx, a, result)
 		m.mu.Lock()
 		s := m.site(&m.st, a.ID)
 		s.Nightly, s.NightlyEnded = today, m.now().UTC()

@@ -289,7 +289,7 @@ func registerWebsiteWordPressUpdates(a huma.API, o Options) {
 				return nil, huma.Error422UnprocessableEntity(wordPressUpdateNotListed)
 			}
 		}
-		started, err := o.Backups.UpdateWordPress(account, parts, siteActor(ctx), aDay)
+		started, err := o.Backups.UpdateWordPress(ctx, account, parts, siteActor(ctx), aDay)
 		var often *sitebackups.TooManyUpdatesError
 		switch {
 		case errors.As(err, &often):

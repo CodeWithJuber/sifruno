@@ -124,7 +124,7 @@ func TestAJobThatDidNotReachAddOnlyStorage(t *testing.T) {
 		b.target.AppendOnly = addOnly
 		b.backupErr = &hostaccounts.BackupError{Step: "connect", Detail: "Connection refused"}
 		m, _ := testManager(t, b)
-		if _, err := m.BackUpNow(b.accounts[0], "admin"); err != nil {
+		if _, err := m.BackUpNow(t.Context(), b.accounts[0], "admin"); err != nil {
 			t.Fatal(err)
 		}
 		m.Wait()

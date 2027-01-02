@@ -133,7 +133,7 @@ func adviceFixture(t *testing.T) *adviceRig {
 		}}}
 	sites.change(site.AccountID, func(a *hostaccounts.Account) { a.Certificate.NotAfter = time.Now().Add(60 * 24 * time.Hour).Unix() })
 	account := sites.accounts[slices.IndexFunc(sites.accounts, func(a hostaccounts.Account) bool { return a.ID == site.AccountID })]
-	if _, err := backups.BackUpNow(account, "local-operator"); err != nil {
+	if _, err := backups.BackUpNow(t.Context(), account, "local-operator"); err != nil {
 		t.Fatal(err)
 	}
 	backups.Wait()

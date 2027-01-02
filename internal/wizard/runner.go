@@ -111,6 +111,8 @@ type Runner struct {
 	// with give (reseller.go), which is nil until GiveWith.
 	giving sync.Mutex
 	give   Give
+	// made is told of a website that is ready (MadeWith); nil: nobody.
+	made func(context.Context, Job)
 
 	digits func() string // two digits for a username retry
 	limit  time.Duration
@@ -456,6 +458,25 @@ func (j *run) execute(ctx context.Context) {
 	j.touch()
 	if j.job.ungiven() {
 		j.runner.giveFinished()
+	}
+	j.runner.tellMade(ctx, j.job)
+}
+
+// MadeWith sets who is told of each website that is ready from here on, made
+// or moved here, once it is on the lists of whom it is for. ctx has the values
+// of the request that asked for it. It is set before the first job.
+func (r *Runner) MadeWith(made func(ctx context.Context, j Job)) {
+	r.mu.Lock()
+	r.made = made
+	r.mu.Unlock()
+}
+
+func (r *Runner) tellMade(ctx context.Context, j Job) {
+	r.mu.Lock()
+	made := r.made
+	r.mu.Unlock()
+	if made != nil {
+		made(ctx, j.clone())
 	}
 }
 

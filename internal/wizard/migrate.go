@@ -514,6 +514,7 @@ func (j *run) executeMigration(ctx context.Context) {
 			j.job.Result.Database = j.job.Migration.Databases[0]
 		}
 		j.touch()
+		j.runner.tellMade(ctx, j.job)
 		j.verifyStep(ctx)
 	}
 	j.removeKey()

@@ -110,6 +110,7 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 			s.LastRestore = &result
 			live(s)
 		})
+		m.tell(context.Background(), a, result)
 	}()
 	return started, nil
 }

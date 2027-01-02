@@ -146,8 +146,8 @@ func (s *store) adoptReady(ctx context.Context, id string) ([]record, error) {
 	if ctx.Err() != nil || s.healthy() != nil {
 		return nil, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return nil, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return nil, err
 	}
 	items, err := s.records()
 	if err != nil {

@@ -678,6 +678,8 @@ func websiteDNSError(err error, taken, invalid string) error {
 		return huma.Error422UnprocessableEntity(dnsSetTooLarge, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity(invalid, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, websiteRecoveryNote)
 	default:

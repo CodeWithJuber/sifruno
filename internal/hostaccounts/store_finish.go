@@ -30,8 +30,8 @@ func (s *store) finishDelete(ctx context.Context, id string, in FinishDeleteInpu
 	if ctx.Err() != nil || s.healthy() != nil {
 		return Account{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return Account{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return Account{}, err
 	}
 	items, err := s.records()
 	if err != nil {

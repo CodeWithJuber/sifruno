@@ -43,6 +43,13 @@ var ErrBackupListBusy = errors.New("too many listings of backups' files are runn
 // unavailable answer too: errors.Is(err, ErrUnavailable) holds.
 var ErrDeleteStopped = fmt.Errorf("%w: delete stopped before anything was removed", ErrUnavailable)
 
+// ErrBusy is a request the broker gave up before it began: other work held
+// the accounts until the request's time ran out, or a check's program was
+// stopped at its time limit. Nothing changed and nothing needs a check, so the
+// same request can be made again. It is an unavailable answer too:
+// errors.Is(err, ErrUnavailable) holds.
+var ErrBusy = fmt.Errorf("%w: busy with other work, nothing was changed", ErrUnavailable)
+
 // MaxAccounts bounds one broker's inventory. Every request reads all records
 // and checks each account's files, so the bound is a cost limit, not a
 // product limit: BenchmarkStoreScale records what a list and a create cost at

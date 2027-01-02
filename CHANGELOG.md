@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A busy server says that it is busy.** While a long job held the websites, a
+  page that had waited too long said that the hosting accounts wait for a check,
+  or that somebody changed them outside Sifruno, and sent you to a log that named
+  no fault. It now says that the server was busy, that nothing was changed, and
+  to try again in a minute.
+
 ## [0.9.12] - 2027-01-02
 
 A customer who forgot the password can choose a new one, a database can be

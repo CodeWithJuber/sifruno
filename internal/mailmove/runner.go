@@ -580,7 +580,7 @@ func judge(m hostaccounts.MailMove, state, name string, err error) (verdict, str
 		return nextRetry, ProblemOldService
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return nextRetry, ProblemRecovery
-	case errors.Is(err, hostaccounts.ErrConflict):
+	case errors.Is(err, hostaccounts.ErrConflict), errors.Is(err, hostaccounts.ErrBusy):
 		return nextRetry, ProblemChanging
 	}
 	// No answer: the copy may run or be done. Asking again goes on with it.

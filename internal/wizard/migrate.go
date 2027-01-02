@@ -832,7 +832,7 @@ func (j *run) migrateAccount(ctx context.Context) (string, *stepError) {
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			return "", &stepError{why: "This server already has an account named " + j.job.Username + " or one for " + j.job.Domain + ".", next: "Remove it first, or move another website.", technical: j.technical(err)}
 		}
-		if errors.Is(err, hostaccounts.ErrUnavailable) {
+		if errors.Is(err, hostaccounts.ErrUnavailable) && !errors.Is(err, hostaccounts.ErrBusy) {
 			return "", &stepError{why: "The Panel helper did not answer, so the panel cannot tell whether the account was made.", next: checkAccounts(j.job.Domain, j.again()), technical: j.technical(err)}
 		}
 		return "", j.brokerFailure(err)

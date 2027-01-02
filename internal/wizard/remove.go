@@ -357,6 +357,8 @@ func accountNotDeleted(err error) (why string, unsure bool, reason error) {
 		return "The web server's configuration test failed without this site, so the server kept its old configuration and the hosting account was not deleted. " + checkWebServer + ", then delete the website again.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return "The Panel helper refused the delete as invalid.", false, ErrInvalid
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to the hosting account in time, so it was not deleted. Try the delete again in a few minutes.", false, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "The Panel helper stopped part-way through deleting the hosting account and needs a check before anything else changes.", true, ErrUnavailable
 	case errors.Is(err, hostaccounts.ErrDeleteStopped):

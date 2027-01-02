@@ -247,6 +247,14 @@ The step and the error class are fixed words, a fixed program's exit status or
 an errno's name; a line never carries an error's own text, a path in a
 tenant's home, file content, a key or a password.
 
+A request that found nothing wrong but ran out of time is not one of these. It
+waited for the accounts behind a longer operation, or a check's program was
+stopped at its time limit. It is answered 503 `busy` (the client's `ErrBusy`,
+which is also an unavailable answer) before it changed anything, so the same
+request can be made again:
+
+    sifruno broker: busy: a request's time ran out before every account was checked; nothing was changed: error="unavailable"
+
 Active means no account-expiry restriction, while passwords stay locked and shell
 stays nologin. Suspended sets account expiry to 1970-01-02. It restricts PAM-aware
 account admission, a live site stops serving (see Websites), and the account's

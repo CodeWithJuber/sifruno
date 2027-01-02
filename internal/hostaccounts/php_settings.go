@@ -403,8 +403,8 @@ func (s *store) phpSettings(ctx context.Context, id string) (PHPSettingsView, er
 	if s.healthy() != nil {
 		return PHPSettingsView{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return PHPSettingsView{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return PHPSettingsView{}, err
 	}
 	items, err := s.records()
 	if err != nil {

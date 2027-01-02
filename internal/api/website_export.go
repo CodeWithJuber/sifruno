@@ -122,6 +122,8 @@ func exportProblem(err error) Problem {
 		return p
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return Problem{Message: exportBusy, Next: "Wait a few minutes for it to finish, then make the file again."}
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return Problem{Message: websiteServerBusy, Next: exportAgainLater, Detail: "account service: " + err.Error()}
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return Problem{Message: websiteRecovery, Next: "Ask whoever runs this server to check the hosting account.", adminNext: "Check the hosting account under Hosting accounts; the service log says what stopped the last change (journalctl -u sifruno-broker).", Detail: websiteRecoveryNote.Error()}
 	case errors.Is(err, hostaccounts.ErrNotFound):

@@ -38,6 +38,9 @@
   "Your websites could not be loaded", which is meant for a customer.
 - **Put this copy live** no longer shows its button before both websites are read.
   Pressed that early, it did nothing and said nothing.
+- **Putting a test copy live, files only, names the link that stops it.** When the
+  uploads folder, or something in it, is a link that leads elsewhere, nothing is
+  changed, as before; the page now says which link.
 
 ## [0.9.9] - 2027-01-02
 

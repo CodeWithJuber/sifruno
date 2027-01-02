@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { createDatabaseUser, createSiteDatabase, deleteDatabaseUser, deleteSiteDatabase, listSiteDatabases, openPhpMyAdmin, setDatabaseUserPassword } from "@/lib/databases-api";
+import { createDatabaseUser, createSiteDatabase, deleteDatabaseUser, deleteSiteDatabase, listSiteDatabases, openPhpMyAdmin, setDatabaseUserPassword, startDatabaseDownload } from "@/lib/databases-api";
 import type { MadeFor, NameKind, NewDatabaseUser, PhpMyAdminLink, SiteDatabases } from "@/lib/databases-api";
 import { openWaitingTab } from "@/lib/new-tab";
+import { saveFile } from "@/lib/save-file";
 import { getWebsite } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { useAnnouncer, useChange, useRead } from "./state";
@@ -11,7 +12,7 @@ import { useAnnouncer, useChange, useRead } from "./state";
 // A password lives only in a form until its request is sent; it is never
 // read back, shown again or stored. Each change reads the lists again.
 
-export type DatabaseChange = "database" | "user" | `password:${string}` | "delete" | "phpmyadmin";
+export type DatabaseChange = "database" | "user" | `password:${string}` | "delete" | "phpmyadmin" | "download";
 export interface DeleteTarget { kind: NameKind; name: string; made?: MadeFor }
 
 export function useSiteDatabases(accountId: string) {
@@ -50,5 +51,11 @@ export function useSiteDatabases(accountId: string) {
       () => (target.kind === "database" ? deleteSiteDatabase : deleteDatabaseUser)(accountId, target.name, typed),
       () => target.kind === "database" ? `Deleted the database ${target.name}. Its users were kept.` : `Deleted the database user ${target.name}.`),
     openPhpMyAdmin: openPma,
+    download: (name: string) => change.run("download", "The download did not start.", () => startDatabaseDownload(accountId, name), ({ url, leftOut }) => {
+      saveFile(url, "");
+      const started = `The download of ${name} started. Your browser shows when it is complete.`;
+      if (leftOut.length === 0) return started;
+      return `${started} Views the database server cannot read are not in it: ${leftOut.join(", ")}.`;
+    }),
   };
 }

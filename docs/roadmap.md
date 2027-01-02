@@ -66,6 +66,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A customer restores its own website, a file or a folder | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | A customer changes PHP settings, as far as the admin allows | Done: [run](proofs/README.md#a-customer-restores-a-website-and-changes-its-php-settings-on-the-dev-vm) |
 | One-click phpMyAdmin | Done: [run](proofs/README.md#phpmyadmin-for-customers-on-the-dev-vm) |
+| Download a database as one SQL file, from the website's Databases page | Done: [run](proofs/database-download-vm/phpmyadmin.txt) |
 | WordPress admin opens signed in, in one press | Done: [run](proofs/release-0.9.7-vm/wordpress-login.txt) |
 | The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Done: [run](proofs/release-0.9.7-vm/translations.txt) |
 | The same screens in Arabic, and the whole panel laid out from right to left ([translations](translations.md#a-right-to-left-language)) | Built, not yet run on the dev VM (`proof.sh translations`) |

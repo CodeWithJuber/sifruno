@@ -134,7 +134,7 @@ var (
 	databaseUserCreateKeys = []string{"name_suffix", "password", "database", "max_user_connections"}
 	databasePasswordKeys   = []string{"password"}
 	databaseConfirmKeys    = []string{"confirm_name"}
-	// Opening phpMyAdmin takes an empty object.
+	// Opening phpMyAdmin and starting a download take an empty object.
 	databaseOpenKeys = []string{}
 )
 
@@ -163,6 +163,8 @@ func databaseMutationKeys(r *http.Request) (keys []string, ok bool) {
 		return databaseConfirmKeys, true
 	case len(p) == 2 && p[1] == "delete":
 		return databaseConfirmKeys, true
+	case len(p) == 2 && p[1] == "download":
+		return databaseOpenKeys, true
 	}
 	return nil, false
 }

@@ -148,9 +148,20 @@ export function parsePhpMyAdminLink(v: unknown, panelOrigin = globalThis.locatio
   return { url: v.url, linkExpiresAt, loginExpiresAt };
 }
 
+// Where the browser gets one database's file. leftOut: views the database
+// server cannot read, which the file does not have.
+export interface DatabaseDownload { url: string; leftOut: string[] }
+
+// Only the panel's own address for this very database, with its code.
+export function parseDatabaseDownload(v: unknown, address: string): DatabaseDownload | undefined {
+  if (!object(v) || !text(v.url) || !Array.isArray(v.left_out) || !v.left_out.every(text)) return undefined;
+  const code = v.url.startsWith(`${address}?code=`) ? v.url.slice(address.length + 6) : "";
+  return /^[A-Za-z0-9_-]{32}$/.test(code) ? { url: v.url, leftOut: v.left_out } : undefined;
+}
+
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "list" | "createDatabase" | "createUser" | "setPassword" | "deleteDatabase" | "deleteUser" | "openPhpMyAdmin";
+export type Operation = "list" | "createDatabase" | "createUser" | "setPassword" | "deleteDatabase" | "deleteUser" | "openPhpMyAdmin" | "download";
 
 export const whatFailed: Record<Operation, string> = {
   list: "The databases could not be loaded.",
@@ -160,6 +171,7 @@ export const whatFailed: Record<Operation, string> = {
   deleteDatabase: "The database was not deleted.",
   deleteUser: "The database user was not deleted.",
   openPhpMyAdmin: "phpMyAdmin did not open.",
+  download: "The download did not start.",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -216,6 +228,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
       case 502: return { why: detail || "The database server refused to make phpMyAdmin's temporary user.", next: "Try again. If it keeps failing, check the database server's log.", customerNext: "Try again." };
     }
   }
+  if (operation === "download" && status === 429) return { why: detail || "Another database is being downloaded.", next: "Wait a few minutes, then choose Download database again." };
   switch (status) {
     case 400: return { why: detail || "The server could not read the request.", next: versions, customerNext: reload };
     case 401: return { why: "Your sign-in has ended.", next: operation === "list" ? "Sign in again to see the databases." : "Sign in again, then try again." };
@@ -236,7 +249,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
 }
 
 const unexpected = (operation: Operation, where: string) => {
-  const read = operation === "list" || operation === "openPhpMyAdmin";
+  const read = operation === "list" || operation === "openPhpMyAdmin" || operation === "download";
   const refresh = "Refresh the list to see whether the change was made before you try again.";
   return new DatabasesApiError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", read ? "Reload the page and try again. If it happens again, the panel and the server may be different versions." : refresh, `${where}: response did not match the databases contract`, read ? "Reload the page and try again." : refresh);
 };
@@ -278,8 +291,8 @@ async function request(operation: Operation, url: string, options: RequestOption
     } catch {
       const seconds = Math.round(options.timeoutMs / 1000);
       if (timedOut) {
-        // Opening phpMyAdmin changes nothing the page shows.
-        const written = method === "POST" && Boolean(options.csrf) && operation !== "openPhpMyAdmin";
+        // Opening phpMyAdmin or a download changes nothing the page shows.
+        const written = method === "POST" && Boolean(options.csrf) && operation !== "openPhpMyAdmin" && operation !== "download";
         const own = written ? "Refresh the list to see whether the change was made before you try again." : "Try again.";
         throw new DatabasesApiError(0, written ? "The panel could not confirm the change." : whatFailed[operation], `The server did not answer within ${seconds} seconds.`, written ? own : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`, own);
       }
@@ -402,4 +415,16 @@ export async function openPhpMyAdmin(accountId: string, options: { signal?: Abor
   const link = parsePhpMyAdminLink(await request("openPhpMyAdmin", url, { method: "POST", body: {}, csrf, timeoutMs: writeTimeoutMs, signal: options.signal }));
   if (!link) throw unexpected("openPhpMyAdmin", `POST ${url}`);
   return link;
+}
+
+// Asks for one database's file. What comes back is an address the browser
+// opens as a download; it works once, within a minute.
+export async function startDatabaseDownload(accountId: string, name: string, options: { signal?: AbortSignal } = {}): Promise<DatabaseDownload> {
+  if (!validAccountId(accountId)) throw notAWebsite("download");
+  if (!validName(name, databaseNameLimit)) throw notListed("download");
+  const url = `${base(accountId)}/${name}/download`;
+  const csrf = await csrfToken("download", options.signal);
+  const download = parseDatabaseDownload(await request("download", url, { method: "POST", body: {}, csrf, timeoutMs: writeTimeoutMs, signal: options.signal }), url);
+  if (!download) throw unexpected("download", `POST ${url}`);
+  return download;
 }

@@ -93,6 +93,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Databases and their users** on MariaDB: make one, see its size, give a user a new password, delete. **Connect an app** shows what to type into a program. | Website, Databases | Everyone | On |
+| **Download a database** as one compressed SQL file (`NAME-DATE.sql.gz`), with its views, triggers, procedures and events. It goes straight to the browser, and no copy stays on the server. A view that MariaDB cannot read is left out, and the page names it. Three at a time on a server, one for each website. | Website, Databases, the menu beside a database | Everyone | On |
 | **phpMyAdmin**, signed in with one press, with this website's databases only. | Website, Databases | Everyone | `--panel-host`, and TCP port 8444 open in the firewall |
 
 ## Domains and certificates

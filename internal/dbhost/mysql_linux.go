@@ -66,6 +66,11 @@ type LocalService struct {
 	Registry *Registry
 	// Host is the grant host; cPanel 138 grants 'localhost' by default.
 	Host string
+	// Dumper writes a database for its download (DumpDatabase). Nil means
+	// this server makes none.
+	Dumper Dumper
+
+	dumps dumpUsers
 }
 
 func (s *LocalService) host() string {

@@ -18,10 +18,12 @@ import (
 // What a customer asks its host for about one of its websites
 // (internal/customerrequests), and what an admin answers. A customer's own
 // login and the people it added send, read and withdraw that customer's
-// requests on a website's page; a reseller does for the websites it has. A
-// reseller's customer cannot: its host is the reseller, and the admin is not
-// told of it nor it of the admin. Every admin reads all requests and answers
-// them; an answer changes nothing on the website. An admin viewing as a
+// requests on a website's page; a reseller does for the websites it has.
+// Every admin reads all requests and answers them; an answer changes nothing
+// on the website. A reseller's customer asks the reseller, in a store of its
+// own (Options.ResellerRequests): the admin's page has none of them, the
+// reseller's own login reads and answers those of its customers
+// (reseller_requests.go), and the customer is told of neither. An admin viewing as a
 // customer sees what that customer sees and sends nothing in its name. An API
 // token reaches none of it (tokenRefusedRequests, and for the admin's page
 // tokenArea in sites.go). The record of changes names the request and the
@@ -118,11 +120,11 @@ type customerRequestOutput struct{ Body CustomerRequest }
 var customerRequestAnswerPath = regexp.MustCompile(`^` + customerRequestsPath + `/[a-f0-9]{32}/answer$`)
 
 func isCustomerRequestsPath(p string) bool {
-	return p == customerRequestsPath || strings.HasPrefix(p, customerRequestsPath+"/")
+	return p == customerRequestsPath || strings.HasPrefix(p, customerRequestsPath+"/") || p == myRequestsPath || strings.HasPrefix(p, myRequestsPath+"/")
 }
 
 func allowedCustomerRequestsMutation(r *http.Request) bool {
-	return r.Method == http.MethodPost && customerRequestAnswerPath.MatchString(r.URL.Path)
+	return r.Method == http.MethodPost && (customerRequestAnswerPath.MatchString(r.URL.Path) || myRequestAnswerPath.MatchString(r.URL.Path))
 }
 
 // customerRequestAnswerFields are the answer's keys for
@@ -196,30 +198,46 @@ func requestsOf(ctx context.Context, o Options) (operator.Principal, operator.Cu
 	if !found {
 		return p, c, huma.Error403Forbidden(requestsOtherHost)
 	}
-	if o.Requests == nil {
-		log.Print("customer requests: the state folder customer-requests is not open")
+	if requestsStore(o, c) == nil {
+		log.Print("customer requests: the state folder customer-requests or reseller-requests is not open")
 		return p, c, huma.Error503ServiceUnavailable(requestsNotNow)
 	}
 	return p, c, nil
 }
 
+// requestsStore is where the customer's requests are: its reseller's, or the
+// admins'.
+func requestsStore(o Options, c operator.CustomerHost) *customerrequests.Store {
+	if c.Reseller {
+		return o.ResellerRequests
+	}
+	return o.Requests
+}
+
+// canAsk: a customer whose reseller is not there has nobody who reads it.
+func canAsk(c operator.CustomerHost) bool { return !c.Reseller || c.Under != "" }
+
 // requestsToChange is requestsOf for a change: an admin viewing as the
-// customer and a reseller's customer make none.
-func requestsToChange(ctx context.Context, o Options) (operator.Principal, customerrequests.Customer, error) {
+// customer makes none.
+func requestsToChange(ctx context.Context, o Options) (operator.Principal, operator.CustomerHost, error) {
 	p, c, err := requestsOf(ctx, o)
 	switch {
 	case err != nil:
 	case p.Viewing():
 		err = huma.Error403Forbidden(requestsViewing)
-	case c.Reseller:
+	case !canAsk(c):
 		err = huma.Error403Forbidden(requestsOtherHost)
 	}
-	return p, customerrequests.Customer{Username: c.Username, Since: c.Since}, err
+	return p, c, err
+}
+
+func requester(c operator.CustomerHost) customerrequests.Customer {
+	return customerrequests.Customer{Username: c.Username, Since: c.Since}
 }
 
 // websiteRequests answers the customer's requests about the website.
-func websiteRequests(ctx context.Context, o Options, accountID string, who customerrequests.Customer) (*websiteRequestsOutput, error) {
-	all, err := o.Requests.Of(accountID, who, time.Now())
+func websiteRequests(ctx context.Context, o Options, accountID string, c operator.CustomerHost) (*websiteRequestsOutput, error) {
+	all, err := requestsStore(o, c).Of(accountID, requester(c), time.Now())
 	if err != nil {
 		return nil, customerRequestError(ctx, o, err)
 	}
@@ -262,6 +280,7 @@ func RequestReader(m *operator.Manager, website string, who customerrequests.Cus
 	return customerrequests.Reader{}, false
 }
 
+// customerRequestOf is the request for who answers it.
 func customerRequestOf(o Options, r customerrequests.Request) CustomerRequest {
 	c, found := o.Operator.CustomerHost(r.Customer.Username)
 	there := found && c.Since.Equal(r.Customer.Since)
@@ -276,23 +295,23 @@ func customerRequestOf(o Options, r customerrequests.Request) CustomerRequest {
 func registerCustomerRequests(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-website-requests", Method: http.MethodGet, Path: "/api/v1/websites/sites/{account_id}/requests", SkipValidateParams: true,
 		Summary:     "What the customer asked its host about a website",
-		Description: "A customer's session, and an admin's viewing as one: that customer's own requests about one of its websites, never another customer's (an admin's own session: 403; an API token: 403). A reseller's customer gets none and cannot ask here."},
+		Description: "A customer's session, and an admin's viewing as one: that customer's own requests about one of its websites, never another customer's (an admin's own session: 403; an API token: 403). A reseller's customer asks its reseller here the same way, and is not told that it is one."},
 		func(ctx context.Context, in *websiteRequestsInput) (*websiteRequestsOutput, error) {
 			_, c, err := requestsOf(ctx, o)
 			if err != nil {
 				return nil, err
 			}
-			if c.Reseller {
+			if !canAsk(c) {
 				return &websiteRequestsOutput{Body: WebsiteRequests{Items: []WebsiteRequest{}}}, nil
 			}
-			return websiteRequests(ctx, o, in.AccountID, customerrequests.Customer{Username: c.Username, Since: c.Since})
+			return websiteRequests(ctx, o, in.AccountID, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "send-website-request", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/request-send", MaxBodyBytes: maxRequestBody, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Ask the host for something about a website",
-		Description: "A customer's own session, with Origin and the CSRF header (an admin's, one viewing as a customer, and a reseller's customer's: 403; an API token: 403). At most 3 open ones for a website and 10 in 24 hours (409). The same request again while the first is open changes nothing. Answers the customer's requests about the website."},
+		Description: "A customer's own session, with Origin and the CSRF header (an admin's, and one viewing as a customer: 403; an API token: 403). At most 3 open ones for a website and 10 in 24 hours (409). The same request again while the first is open changes nothing. Answers the customer's requests about the website."},
 		func(ctx context.Context, in *websiteRequestSendInput) (*websiteRequestsOutput, error) {
-			p, who, err := requestsToChange(ctx, o)
+			p, c, err := requestsToChange(ctx, o)
 			if err != nil {
 				return nil, err
 			}
@@ -300,19 +319,23 @@ func registerCustomerRequests(a huma.API, o Options) {
 			if err != nil {
 				return nil, err
 			}
-			sent, err := o.Requests.Send(customerrequests.Request{Website: site.AccountID, Domain: site.Domain, Customer: who, By: p.Login, Kind: in.Body.Kind, Text: in.Body.Text}, time.Now())
+			var host customerrequests.Customer
+			if c.Reseller {
+				host = customerrequests.Customer{Username: c.Under, Since: c.UnderSince}
+			}
+			sent, err := requestsStore(o, c).Send(customerrequests.Request{Website: site.AccountID, Domain: site.Domain, Customer: requester(c), Host: host, By: p.Login, Kind: in.Body.Kind, Text: in.Body.Text}, time.Now())
 			if err != nil {
 				return nil, customerRequestError(ctx, o, err)
 			}
 			noteActivityID(ctx, "request_id", sent.ID)
-			return websiteRequests(ctx, o, site.AccountID, who)
+			return websiteRequests(ctx, o, site.AccountID, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "withdraw-website-request", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/request-withdraw", BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Withdraw a request the host has not answered",
 		Description: "As sending one. Its text is removed at once; a request the host answered stays (409). Answers the customer's requests about the website."},
 		func(ctx context.Context, in *websiteRequestWithdrawInput) (*websiteRequestsOutput, error) {
-			_, who, err := requestsToChange(ctx, o)
+			_, c, err := requestsToChange(ctx, o)
 			if err != nil {
 				return nil, err
 			}
@@ -320,16 +343,16 @@ func registerCustomerRequests(a huma.API, o Options) {
 			if err != nil {
 				return nil, err
 			}
-			if err := o.Requests.Withdraw(in.Body.RequestID, site.AccountID, who, time.Now()); err != nil {
+			if err := requestsStore(o, c).Withdraw(in.Body.RequestID, site.AccountID, requester(c), time.Now()); err != nil {
 				return nil, customerRequestError(ctx, o, err)
 			}
 			noteActivityID(ctx, "request_id", in.Body.RequestID)
-			return websiteRequests(ctx, o, site.AccountID, who)
+			return websiteRequests(ctx, o, site.AccountID, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "list-customer-requests", Method: http.MethodGet, Path: customerRequestsPath, SkipValidateParams: true,
 		Summary:     "What every customer asked for",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403). Answered requests stay for 90 days, at most 500 of them; withdrawn ones are left out."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403). What a reseller's customers asked the reseller is not among them. Answered requests stay for 90 days, at most 500 of them; withdrawn ones are left out."},
 		func(ctx context.Context, _ *struct{}) (*customerRequestsOutput, error) {
 			if err := customerRequestsAdmin(ctx, o); err != nil {
 				return nil, err
@@ -390,10 +413,12 @@ func customerRequestsAdmin(ctx context.Context, o Options) error {
 // forgetRequests drops a deleted website's requests. The delete already
 // happened, so a failure is logged only.
 func forgetRequests(o Options, accountID string) {
-	if o.Requests == nil {
-		return
-	}
-	if err := o.Requests.Forget(accountID); err != nil {
-		log.Printf("customer requests: website %s was deleted but its requests could not be removed: %v", accountID, err)
+	for _, store := range []*customerrequests.Store{o.Requests, o.ResellerRequests} {
+		if store == nil {
+			continue
+		}
+		if err := store.Forget(accountID); err != nil {
+			log.Printf("customer requests: website %s was deleted but its requests could not be removed: %v", accountID, err)
+		}
 	}
 }

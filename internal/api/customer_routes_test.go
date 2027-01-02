@@ -228,7 +228,7 @@ func customerRouteRequest(pattern, site string) (method, path string) {
 	if strings.HasSuffix(path, "/") {
 		path += "x"
 	}
-	return method, strings.NewReplacer("{account_id}", site, "{id}", strings.Repeat("e", 32), "{username}", "alice", "{name}", "alice_db", "{user}", "alice_u", "{kind}", "access", "{backupID}", "b1").Replace(path)
+	return method, strings.NewReplacer("{account_id}", site, "{id}", strings.Repeat("e", 32), "{request_id}", strings.Repeat("e", 32), "{username}", "alice", "{name}", "alice_db", "{user}", "alice_u", "{kind}", "access", "{backupID}", "b1").Replace(path)
 }
 
 // A customer's session, on every registered route: refused where the table

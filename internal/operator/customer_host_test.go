@@ -11,7 +11,12 @@ func TestCustomerHost(t *testing.T) {
 		customers := f.m.customers.Load()
 		i, _ := customers.find(username)
 		c := customers.Customers[i]
-		if got, found := f.m.CustomerHost(username); !found || got != (CustomerHost{Username: username, Name: c.Name, Since: c.CreatedAt, Reseller: reseller}) || got.Since.IsZero() {
+		want := CustomerHost{Username: username, Name: c.Name, Since: c.CreatedAt, Reseller: reseller}
+		if reseller {
+			j, _ := customers.find("agency")
+			want.Under, want.UnderSince = "agency", customers.Customers[j].CreatedAt
+		}
+		if got, found := f.m.CustomerHost(username); !found || got != want || got.Since.IsZero() {
 			t.Errorf("%s: %+v %v", username, got, found)
 		}
 	}
@@ -36,6 +41,26 @@ func TestCustomerHasWebsite(t *testing.T) {
 	for _, other := range [][2]string{{"cafe", "nothing"}, {"cafe", ""}, {"nobody", site}, {"Cafe", site}, {f.admin.name, site}} {
 		if f.m.CustomerHasWebsite(other[0], other[1]) {
 			t.Errorf("%q has %q", other[0], other[1])
+		}
+	}
+}
+
+// A reseller is the login an admin gave customers to: not its customer, not a
+// person it added and not another customer.
+func TestResellerLogin(t *testing.T) {
+	f := resellerFixture(t)
+	if w := f.act(t, f.bakery, "bakery.helper", "add", "Helper"); w.Code != 200 {
+		t.Fatalf("add a person: %d %s", w.Code, w.Body.String())
+	}
+	customers := f.m.customers.Load()
+	i, _ := customers.find("agency")
+	c := customers.Customers[i]
+	if got, found := f.m.ResellerLogin("agency"); !found || got != (ResellerLogin{Username: "agency", Name: c.Name, Since: c.CreatedAt, Email: c.Email, SignsIn: c.ready()}) || got.Since.IsZero() {
+		t.Errorf("%+v %v", got, found)
+	}
+	for _, other := range []string{"", "nobody", "bakery", "bakery.helper", "cafe", "Agency", f.admin.name} {
+		if got, found := f.m.ResellerLogin(other); found {
+			t.Errorf("%q: %+v", other, got)
 		}
 	}
 }

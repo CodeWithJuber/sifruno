@@ -3,17 +3,19 @@ package operator
 import "time"
 
 // CustomerHost says whose customer a customer is: the server's admin's, or a
-// reseller's. What a customer asks its host from the panel reaches the admin
-// only, so a reseller's customer cannot ask there (internal/api's
-// customer_requests.go).
+// reseller's. What a customer asks its host from the panel goes to that one
+// only (internal/api's customer_requests.go).
 type CustomerHost struct {
 	Username, Name string
 	// Since is when the login was made: one with the same username before
 	// that was somebody else's.
 	Since time.Time
-	// Reseller: the host is a reseller. The customer is never told so; its
-	// own panel only leaves the form out.
+	// Reseller: the host is a reseller. The customer is never told so.
 	Reseller bool
+	// Under is that reseller's username and UnderSince when its login was
+	// made. Under is empty when the reseller is not there.
+	Under      string
+	UnderSince time.Time
 }
 
 // CustomerHost answers for the customer with exactly this username. It is not
@@ -28,7 +30,39 @@ func (m *Manager) CustomerHost(username string) (CustomerHost, bool) {
 	}
 	c := logins.Customers[i]
 	// Under alone decides, whether or not that reseller is still there.
-	return CustomerHost{Username: c.Username, Name: c.Name, Since: c.CreatedAt, Reseller: c.Under != ""}, true
+	host := CustomerHost{Username: c.Username, Name: c.Name, Since: c.CreatedAt, Reseller: c.Under != ""}
+	if j, found := logins.find(c.Under); host.Reseller && found && logins.Customers[j].Reseller != nil {
+		host.Under, host.UnderSince = c.Under, logins.Customers[j].CreatedAt
+	}
+	return host, true
+}
+
+// ResellerLogin is a reseller's own login, to write to about its customers
+// and to say that it is one.
+type ResellerLogin struct {
+	Username, Name string
+	Since          time.Time
+	// Email is empty when the login has none or is turned off.
+	Email string
+	// SignsIn: setup is done, so the panel's address is of use to it.
+	SignsIn bool
+}
+
+// ResellerLogin answers for the reseller with exactly this username: a
+// customer that an admin gave customers of its own, and neither a person it
+// added nor a customer it has. Like CustomerHost it only reads.
+func (m *Manager) ResellerLogin(username string) (ResellerLogin, bool) {
+	logins := m.customers.Load()
+	i, found := logins.find(username)
+	if !found || logins.Customers[i].Of != "" || logins.Customers[i].Reseller == nil {
+		return ResellerLogin{}, false
+	}
+	c := logins.Customers[i]
+	out := ResellerLogin{Username: c.Username, Name: c.Name, Since: c.CreatedAt, SignsIn: c.ready()}
+	if !c.Disabled {
+		out.Email = c.Email
+	}
+	return out, true
 }
 
 // CustomerHasWebsite says whether the customer with exactly this username has

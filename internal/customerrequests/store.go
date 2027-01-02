@@ -1,8 +1,9 @@
 // Package customerrequests keeps what customers ask their host for about one
 // of their websites: more disk space, more mailboxes, another PHP version or
-// something else, and what the host answered. The panel keeps them in one
-// private JSON file in its own state folder; the Panel helper has no part in
-// it, and an answer changes nothing on the website.
+// something else, and what the host answered. The host is the admin, or the
+// reseller of the customer: each has a store of its own, one private JSON file
+// in a folder of the panel's state. The Panel helper has no part in it, and an
+// answer changes nothing on the website.
 package customerrequests
 
 import (
@@ -79,6 +80,12 @@ const (
 	// maxAllOpen bounds the open ones of all customers together. Past it a
 	// new one is refused; an open one is never dropped to make room.
 	maxAllOpen = 1000
+	// What one reseller's customers can have open together, and how many
+	// answered ones it keeps, so that no reseller fills the file for the
+	// others; maxResellersAnswered is of all resellers together.
+	maxResellerOpen      = 100
+	MaxResellerAnswered  = 100
+	maxResellersAnswered = 1000
 )
 
 // fileName is the record's file in the store's folder; maxFileBytes bounds
@@ -108,6 +115,9 @@ type Request struct {
 	Website  string   `json:"website"`
 	Domain   string   `json:"domain"`
 	Customer Customer `json:"customer"`
+	// Host is the reseller the request is for, in the resellers' store only
+	// (OpenResellers); the admin's store has none.
+	Host Customer `json:"host,omitzero"`
 	// By is the login that sent it: the customer's own, or a person's it added.
 	By     string    `json:"by"`
 	Kind   string    `json:"kind"`
@@ -125,6 +135,9 @@ type Request struct {
 	Revision uint64 `json:"revision"`
 	// Mailed says that an email to the admins named or counted it.
 	Mailed bool `json:"mailed,omitempty"`
+	// MailedAt is when an email to the reseller that counted it was last
+	// tried. In the admin's store file.LastMail says it for all.
+	MailedAt time.Time `json:"mailed_at,omitzero"`
 	// Told is how the email to the customer about the answer went, one of the
 	// Told words; empty when the admin asked for none. ToldWhy is why it did
 	// not go out, or has not yet, in words an admin reads.
@@ -216,7 +229,9 @@ func CleanNote(note string) (string, error) { return clean("note", "The note", n
 // folder: its mutex orders reads and changes within the panel.
 type Store struct {
 	dir string
-	mu  sync.Mutex
+	// resellers: every request has a Host, and each host's are its own.
+	resellers bool
+	mu        sync.Mutex
 	// wake tells the email loop (mail.go) that there is a new request, or an
 	// answer to email.
 	wake chan struct{}
@@ -225,12 +240,20 @@ type Store struct {
 // Open makes or opens the store's private folder (0700). The file itself is
 // read on each call, so a file that cannot be read does not stop the panel
 // from starting.
-func Open(dir string) (*Store, error) {
+func Open(dir string) (*Store, error) { return open(dir, false) }
+
+// OpenResellers opens the store for what the customers of resellers ask their
+// reseller for. It is a folder of its own: the admin's list has none of them,
+// whatever is read from it, and a Sifruno from before them, to which the
+// server went back, still reads the admin's file.
+func OpenResellers(dir string) (*Store, error) { return open(dir, true) }
+
+func open(dir string, resellers bool) (*Store, error) {
 	dir, err := securestate.Dir(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, wake: make(chan struct{}, 1)}, nil
+	return &Store{dir: dir, resellers: resellers, wake: make(chan struct{}, 1)}, nil
 }
 
 // Path is the record's file, for an admin's Technical details.
@@ -240,6 +263,11 @@ func (s *Store) Path() string { return filepath.Join(s.dir, fileName) }
 // are left out.
 func (s *Store) All(now time.Time) ([]Request, error) {
 	return s.list(now, func(Request) bool { return true })
+}
+
+// For returns what the customers of this reseller asked it for, as All does.
+func (s *Store) For(host Customer, now time.Time) ([]Request, error) {
+	return s.list(now, func(r Request) bool { return r.Host.same(host) })
 }
 
 // Of returns this customer's requests about one website, newest first. Nobody
@@ -255,7 +283,7 @@ func (s *Store) list(now time.Time, want func(Request) bool) ([]Request, error) 
 	if err != nil {
 		return nil, err
 	}
-	v.tidy(now)
+	s.tidy(&v, now)
 	out := []Request{}
 	for _, r := range v.Requests {
 		if r.State != StateWithdrawn && want(r) {
@@ -268,15 +296,16 @@ func (s *Store) list(now time.Time, want func(Request) bool) ([]Request, error) 
 }
 
 // Send keeps a new request and returns it. ask has the website, its domain,
-// the customer, the login, the kind and the text. The same request again,
-// while the first is open, is the first one: two presses never make two.
+// the customer, the login, the kind and the text, and in the resellers' store
+// the host. The same request again, while the first is open, is the first
+// one: two presses never make two.
 func (s *Store) Send(ask Request, now time.Time) (Request, error) {
 	text, err := CleanText(ask.Kind, ask.Text)
 	if err != nil {
 		return Request{}, err
 	}
-	if !hexID.MatchString(ask.Website) || ask.Domain == "" || ask.Customer.Username == "" || ask.By == "" {
-		return Request{}, errors.New("customerrequests: the website or the sender is missing")
+	if !hexID.MatchString(ask.Website) || ask.Domain == "" || ask.Customer.Username == "" || ask.By == "" || s.resellers != (ask.Host.Username != "") {
+		return Request{}, errors.New("customerrequests: the website, the sender or the host is missing")
 	}
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
@@ -288,12 +317,15 @@ func (s *Store) Send(ask Request, now time.Time) (Request, error) {
 	if err != nil {
 		return Request{}, err
 	}
-	v.tidy(now)
-	here, today, all := 0, 0, 0
+	s.tidy(&v, now)
+	here, today, all, hosts := 0, 0, 0, 0
 	for _, r := range v.Requests {
 		own := r.Customer.same(ask.Customer)
 		if r.State == StateOpen {
 			all++
+			if r.Host.same(ask.Host) {
+				hosts++
+			}
 		}
 		if own && r.State == StateOpen && r.Website == ask.Website {
 			if r.Kind == ask.Kind && r.Text == text {
@@ -311,10 +343,10 @@ func (s *Store) Send(ask Request, now time.Time) (Request, error) {
 		return Request{}, ErrOpen
 	case today >= MaxDay:
 		return Request{}, ErrDay
-	case all >= maxAllOpen:
+	case all >= maxAllOpen, s.resellers && hosts >= maxResellerOpen:
 		return Request{}, ErrFull
 	}
-	r := Request{ID: hex.EncodeToString(id), Website: ask.Website, Domain: ask.Domain, Customer: ask.Customer, By: ask.By,
+	r := Request{ID: hex.EncodeToString(id), Website: ask.Website, Domain: ask.Domain, Customer: ask.Customer, Host: ask.Host, By: ask.By,
 		Kind: ask.Kind, Text: text, State: StateOpen, SentAt: now.UTC().Truncate(time.Second), Revision: 1}
 	v.Requests = append(v.Requests, r)
 	if err := s.write(v); err != nil {
@@ -347,6 +379,17 @@ func (s *Store) Withdraw(id, website string, who Customer, now time.Time) error 
 // (mail.go). expected is the revision the admin saw; ErrStale returns the
 // request as another admin answered it.
 func (s *Store) Answer(id, state, note, by string, tell bool, expected uint64, now time.Time) (Request, error) {
+	return s.answer(Customer{}, id, state, note, by, tell, expected, now)
+}
+
+// AnswerAs is a reseller's answer, to a request for it only: another
+// reseller's is none. The panel emails nobody for it: this server does not
+// write to a reseller's customers.
+func (s *Store) AnswerAs(host Customer, id, state, note, by string, expected uint64, now time.Time) (Request, error) {
+	return s.answer(host, id, state, note, by, false, expected, now)
+}
+
+func (s *Store) answer(host Customer, id, state, note, by string, tell bool, expected uint64, now time.Time) (Request, error) {
 	if state != StateDone && state != StateDeclined {
 		return Request{}, &FieldError{"state", "Choose whether it is done or declined."}
 	}
@@ -356,6 +399,8 @@ func (s *Store) Answer(id, state, note, by string, tell bool, expected uint64, n
 	}
 	answered, err := s.change(id, now, func(r *Request) (bool, error) {
 		switch {
+		case !r.Host.same(host):
+			return false, ErrNotFound
 		case r.State == StateWithdrawn:
 			return false, ErrWithdrawn
 		case r.State == state && r.Note == note && r.AnsweredBy == by && (r.Told != "") == tell && r.Revision == expected+1:
@@ -372,6 +417,9 @@ func (s *Store) Answer(id, state, note, by string, tell bool, expected uint64, n
 	})
 	if err == nil && answered.Told == ToldWaiting {
 		s.wakeMail()
+	}
+	if errors.Is(err, ErrNotFound) {
+		return Request{}, err
 	}
 	return answered.shown(), err
 }
@@ -400,7 +448,7 @@ func (s *Store) change(id string, now time.Time, edit func(*Request) (bool, erro
 	if err != nil {
 		return Request{}, err
 	}
-	v.tidy(now)
+	s.tidy(&v, now)
 	i := slices.IndexFunc(v.Requests, func(r Request) bool { return r.ID == id })
 	if i < 0 {
 		return Request{}, ErrNotFound
@@ -413,12 +461,22 @@ func (s *Store) change(id string, now time.Time, edit func(*Request) (bool, erro
 	r.ClosedAt = now.UTC().Truncate(time.Second)
 	r.Revision++
 	out := *r
-	v.tidy(now)
+	s.tidy(&v, now)
 	return out, s.write(v)
 }
 
 // Forget drops the requests about a website that was deleted.
 func (s *Store) Forget(website string) error {
+	return s.drop(func(r Request) bool { return r.Website == website })
+}
+
+// Keep drops the requests for a reseller that is no longer one of hosts: its
+// login was removed, so nobody can read or answer them.
+func (s *Store) Keep(is func(host Customer) bool) error {
+	return s.drop(func(r Request) bool { return s.resellers && !is(r.Host) })
+}
+
+func (s *Store) drop(gone func(Request) bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, err := s.read()
@@ -426,7 +484,7 @@ func (s *Store) Forget(website string) error {
 		return err
 	}
 	before := len(v.Requests)
-	v.Requests = slices.DeleteFunc(v.Requests, func(r Request) bool { return r.Website == website })
+	v.Requests = slices.DeleteFunc(v.Requests, gone)
 	if len(v.Requests) == before {
 		return nil
 	}
@@ -434,10 +492,9 @@ func (s *Store) Forget(website string) error {
 }
 
 // tidy drops what is kept no longer: withdrawn requests after a day, answered
-// ones after Kept, and the ones answered first past MaxAnswered. An open
-// request always stays.
-func (v *file) tidy(now time.Time) {
-	var closed []time.Time
+// ones after Kept, and the ones answered first past MaxAnswered (of a reseller
+// past MaxResellerAnswered). An open request always stays.
+func (s *Store) tidy(v *file, now time.Time) {
 	v.Requests = slices.DeleteFunc(v.Requests, func(r Request) bool {
 		switch r.State {
 		case StateOpen:
@@ -445,20 +502,42 @@ func (v *file) tidy(now time.Time) {
 		case StateWithdrawn:
 			return now.Sub(r.SentAt) >= Day
 		}
-		if now.Sub(r.ClosedAt) >= Kept {
-			return true
-		}
-		closed = append(closed, r.ClosedAt)
-		return false
+		return now.Sub(r.ClosedAt) >= Kept
 	})
-	over := len(closed) - MaxAnswered
+	if !s.resellers {
+		v.dropFirst(MaxAnswered, func(Request) bool { return true })
+		return
+	}
+	var hosts []Customer
+	for _, r := range v.Requests {
+		if !slices.ContainsFunc(hosts, r.Host.same) {
+			hosts = append(hosts, r.Host)
+		}
+	}
+	for _, host := range hosts {
+		v.dropFirst(MaxResellerAnswered, func(r Request) bool { return r.Host.same(host) })
+	}
+	v.dropFirst(maxResellersAnswered, func(Request) bool { return true })
+}
+
+// dropFirst keeps at most most answered requests of those that count, and
+// drops the ones answered first.
+func (v *file) dropFirst(most int, counts func(Request) bool) {
+	answered := func(r Request) bool { return r.State != StateOpen && r.State != StateWithdrawn && counts(r) }
+	var closed []time.Time
+	for _, r := range v.Requests {
+		if answered(r) {
+			closed = append(closed, r.ClosedAt)
+		}
+	}
+	over := len(closed) - most
 	if over <= 0 {
 		return
 	}
 	slices.SortFunc(closed, time.Time.Compare)
 	last := closed[over-1]
 	v.Requests = slices.DeleteFunc(v.Requests, func(r Request) bool {
-		if over == 0 || r.State == StateOpen || r.State == StateWithdrawn || r.ClosedAt.After(last) {
+		if over == 0 || !answered(r) || r.ClosedAt.After(last) {
 			return false
 		}
 		over--
@@ -503,7 +582,7 @@ func (s *Store) read() (file, error) {
 	}
 	seen := map[string]bool{}
 	for i, r := range v.Requests {
-		if !hexID.MatchString(r.ID) || seen[r.ID] || !r.sound() {
+		if !hexID.MatchString(r.ID) || seen[r.ID] || !r.sound() || s.resellers != (r.Host.Username != "") {
 			return bad("request %d is not one the panel writes", i+1)
 		}
 		seen[r.ID] = true

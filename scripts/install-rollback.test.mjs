@@ -96,6 +96,7 @@ keep_previous_release`], ok);
 for file in ${[ui, options, ...units].map(path => `"${root}${path}"`).join(" ")}; do printf v2.0.0 > "$file"; done`);
     const result = cleanBash(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
 systemctl() { "${root}/systemctl" "$@"; }
+runs_installed() { :; }
 DRY_RUN=no START=${start}
 ${before}
 keep_previous_release
@@ -551,8 +552,8 @@ linux("an update that fails goes back to the release from before it, by itself",
   assert.match(read(`${root}${bin}/sifruno`), /v1\.0\.0/);
   // systemd would refuse the start after the failed ones of the new release.
   assert.match(read(root + "/calls"), /daemon-reload\nreset-failed sifruno-broker\.service sifruno\.service\nstart sifruno-broker\.service\n/);
-  // The release that failed is kept too, to look at.
-  assert.equal(names().length, 2);
+  // The release that failed can be downloaded again: no copy of it stays.
+  assert.equal(names().length, 1);
 });
 
 linux("any error after the new programs are in place goes back, not only a refusal the installer words", t => {
@@ -596,6 +597,65 @@ linux("when going back fails too, the run keeps its own exit status and says bot
   install("v1.0.0");
   const out = update("exit 3", { before: `printf '1 damaged\\n' > "${root}/state-answer"` });
   assert.equal(out.status, 3, out.text);
-  assert.match(out.text, /damaged[^]*The update failed, and so did going back to Sifruno v1\.0\.0/);
+  assert.match(out.text, /damaged[^]*The update failed, and so did going back to Sifruno v1\.0\.0[^]*--restore-state/);
   assert.equal(read(root + ui), "v2.0.0");
+  // 20 says that it went back.
+  assert.equal(update("exit 20").status, 1);
+});
+
+linux("after a run that was stopped half way the files on disk are not taken for a release that works", t => {
+  const { root, install, update, names } = fixture(t);
+  install("v1.0.0");
+  assert.equal(update("kill -TERM $$; sleep 1").status, 143);
+  const first = names()[0];
+  for (let i = 0; i < 4; i++) {
+    const out = update("false", { before: "runs_installed() { return 1; }" });
+    assert.equal(out.status, 1, out.text);
+    assert.doesNotMatch(out.text, /Going back/);
+  }
+  // The only copy that ran here outlives the later ones.
+  assert.equal(names().length, 3);
+  assert.ok(names().includes(first));
+  assert.match(read(`${root}/var/lib/sifruno-rollback/${first}/manifest`), /^worked=yes$/m);
+});
+
+linux("a service counts as running the installed release only when its process is that program", t => {
+  const { root, install } = fixture(t);
+  install("v1.0.0");
+  const out = cleanBash(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
+systemctl() { echo "$main"; }
+cp /usr/bin/sleep "$BIN_DIR/hostbroker"
+"$BIN_DIR/hostbroker" 20 & main=$!
+/usr/bin/sleep 0.2
+runs_installed unit hostbroker && echo same
+install -m 0755 /usr/bin/true "$BIN_DIR/hostbroker"
+runs_installed unit hostbroker || echo replaced
+kill "$main"; main=0
+runs_installed unit hostbroker || echo stopped`], { bash: "/bin/bash", cwd: root, encoding: "utf8", timeout: 15000 });
+  assert.equal(out.stdout, "same\nreplaced\nstopped\n", out.stderr);
+});
+
+linux("the release put back is left to go on starting when it only is slow", t => {
+  const { root, install, update, tool } = fixture(t);
+  install("v1.0.0");
+  // The new release's services are down when the way back begins, and the panel does not answer in time.
+  tool("curl", "exit 7");
+  const out = update(`"${root}/systemctl" stop sifruno-broker.service sifruno.service; exit 3`);
+  assert.equal(out.status, 3, out.text);
+  assert.equal(read(root + ui), "v1.0.0");
+  const calls = read(root + "/calls").trim().split("\n").filter(line => /^(start|stop) /.test(line));
+  assert.deepEqual(calls.slice(-2), ["start sifruno-broker.service", "start sifruno.service"]);
+  assert.doesNotMatch(out.text, /Retry with/);
+});
+
+linux("without room for the programs the installer refuses before it replaces one", t => {
+  const { root, install } = fixture(t);
+  install("v1.0.0");
+  const out = cleanBash(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
+mkdir -p ui; df() { printf 'Filesystem\\n/dev/x 1 1 40 1%% /\\n'; }
+KEPT_WORKED=yes START=yes
+step_programs`], { bash: "/bin/bash", cwd: root, encoding: "utf8", timeout: 15000 });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /Only 40 MiB are free[^]*Nothing was replaced/);
+  assert.doesNotMatch(out.stdout + out.stderr, /Going back/);
 });

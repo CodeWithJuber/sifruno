@@ -4260,12 +4260,37 @@ step_keep_release() {
   target="$("$HERE/bin/sifruno" --version 2>/dev/null)" || target=unknown
   rb_lock
   if systemctl is-active --quiet "$BROKER_UNIT" && [ -S "$BROKER_SOCKET" ] &&
-    systemctl is-active --quiet "$PANEL_UNIT"; then
+    systemctl is-active --quiet "$PANEL_UNIT" &&
+    runs_installed "$BROKER_UNIT" hostbroker && runs_installed "$PANEL_UNIT" sifruno; then
     KEPT_WORKED=yes
   fi
+  # shellcheck disable=SC2034 # read by the sourced rb_copy
+  rb_worked=$KEPT_WORKED
   rb_snapshot "$target" update
   KEPT_RELEASE="$RB_STORE/${rb_name:?}"
   rb_prune
+}
+
+# runs_installed UNIT PROGRAM: whether UNIT runs the PROGRAM that is on disk.
+# After a run that was stopped half way, or one with --no-start, the services
+# still run the release from before while the files are the new one's, which
+# has not shown that it starts.
+runs_installed() {
+  local pid
+  pid="$(systemctl show -p MainPID --value "$1")" || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ ]] && cmp -s "/proc/$pid/exe" "$BIN_DIR/$2"
+}
+
+# room_for_programs refuses while nothing has changed when the disk cannot
+# hold the new programs beside the old ones, and the old ones once more
+# should this run have to put them back.
+room_for_programs() {
+  local need free
+  need="$(du -scm -- "$HERE/bin" "$HERE/ui" | awk 'END { print $1 * 2 + 50 }')"
+  free="$(df -Pm -- "$(dirname "$PREFIX")" | awk 'NR == 2 { print $4 }')"
+  [ "$free" -ge "$need" ] || die "Only $free MiB are free where the programs go; this needs $need." \
+    "The new programs stand beside the old ones for a moment, and the old ones must fit again if the new release does not start. Nothing was replaced." \
+    "Free some space (df -h $(dirname "$PREFIX")), then run this again."
 }
 
 # go_back_when_it_fails: from here to the end of step_start the server has
@@ -4290,6 +4315,8 @@ update_failed() {
   # Nothing ends the way back half way, and it does not need the terminal.
   trap '' HUP INT TERM PIPE
   if [ "$INTERRUPTED" = yes ]; then
+    # step_start may have stopped it for the broker's restart.
+    if [ "$PANEL_WAITS" = yes ]; then systemctl start --no-block "$PANEL_UNIT" || true; fi
     printf '\ninstall.sh: %s\n  Why: %s\n  What to do: %s\n' "The update was stopped before it finished." \
       "A signal ended it, so the server has parts of two releases." \
       "Run this again to finish the update, or go back with $BIN_DIR/sifruno-rollback $name." >&2
@@ -4302,19 +4329,22 @@ update_failed() {
   if words="$(/usr/bin/bash "$HERE/bin/sifruno-rollback" --after-failed-update "$name" 2>&1)"; then
     printf '%s\n' "$words"
     printf '\ninstall.sh: %s\n  Why: %s\n  What to do: %s\n' "The update failed, and this server is back on ${old:-the release from before it}." \
-      "The new release did not start here; the messages above say what stopped it. Websites kept running, and the panel's records stayed." \
+      "The new release could not be put in place or did not start; the messages above say what stopped it. Websites kept running, and the panel's records stayed." \
       "Nothing now. Report the messages above at https://github.com/CodeWithJuber/sifruno/issues, and update again once their cause is put right." >&2
     exit "$WENT_BACK"
   fi
   printf '%s\n' "$words" >&2
   printf '\ninstall.sh: %s\n  Why: %s\n  What to do: %s\n' "The update failed, and so did going back to ${old:-the release from before it}." \
     "The messages above say what stopped each. Websites keep running without the panel." \
-    "Put the cause right, then run this again, or go back with $BIN_DIR/sifruno-rollback $name." >&2
+    "Put the cause right, then go back with $BIN_DIR/sifruno-rollback $name. If that release cannot read the records the new one wrote, add --restore-state before the name: it also puts back the records from just before this update." >&2
+  # A command that ended with the same status does not mean that it went back.
+  [ "$status" -ne "$WENT_BACK" ] || status=1
   exit "$status"
 }
 
 step_programs() {
   local name
+  room_for_programs
   go_back_when_it_fails
   ensure_dir root root 0755 "$PREFIX"
   ensure_dir root root 0755 "$BIN_DIR"
@@ -4666,9 +4696,10 @@ step_start() {
     PANEL_WAITS=yes
   fi
 
-  # A unit that gave up (five failed starts) ends the wait early.
+  # A unit that gave up (five failed starts) ends the wait early. With many
+  # websites the broker has minutes of work before it listens.
   start_unit "$BROKER_UNIT"
-  for _ in $(seq 1 120); do
+  for _ in $(seq 1 300); do
     [ -S "$BROKER_SOCKET" ] && break
     systemctl is-failed --quiet "$BROKER_UNIT" && break
     sleep 1

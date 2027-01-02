@@ -17,6 +17,8 @@ readonly RB_QUARANTINE=/home/.sifruno-quarantine
 # yes when install.sh goes back by itself after an update that failed
 # (--after-failed-update): the update that still runs is then the caller's own.
 rb_undo=no
+# yes when install.sh saw both services run on the release it keeps.
+rb_worked=no
 
 rb_fail() {
   printf 'sifruno-rollback: %s\n  Why: %s\n  What to do: %s\n' "$@" >&2
@@ -46,13 +48,17 @@ rb_names() {
 }
 
 rb_prune() {
-  local names=() name count
+  local names=() name count good=""
   mapfile -t names < <(rb_names)
   count=${#names[@]}
   for name in "${names[@]}"; do
+    if /usr/bin/grep -qx worked=yes "$RB_STORE/$name/manifest"; then good=$name; fi
+  done
+  for name in "${names[@]}"; do
     (( count > 3 )) || break
-    # A clock adjustment must not discard the copy just made.
-    [[ $name != "$rb_name" ]] || continue
+    # A clock adjustment must not discard the copy just made, nor may updates
+    # that fail one after another discard the last release that ran here.
+    [[ $name != "$rb_name" && $name != "$good" ]] || continue
     /usr/bin/rm -rf -- "${RB_STORE:?}/${name:?}"
     count=$((count - 1))
   done
@@ -97,7 +103,11 @@ rb_record_services() {
 rb_snapshot() {
   local path version sources=()
   rb_name="$(/usr/bin/date -u +%Y%m%d-%H%M%S-%N)"
+  if [[ $rb_undo == yes ]]; then rb_name="partial-$rb_name"; fi
   for path in "${RB_FILES[@]}" "${RB_STATE[@]}"; do
+    # The release that failed can be downloaded again, and a full disk may be
+    # why it failed: only the records are copied then.
+    if [[ $rb_undo == yes && " ${RB_STATE[*]} " != *" $path "* ]]; then continue; fi
     # Older installations predate the updater's options file.
     [[ $path == "$RB_OPTIONS" && ! -e $path && ! -L $path ]] && continue
     # step_programs can be interrupted between the two UI renames. Keep
@@ -113,6 +123,7 @@ rb_snapshot() {
   version="$("$RB_BIN/sifruno" --version)" || version=unknown
   rb_record_services
   rb_copy "$1" "$2" "$version" "${sources[@]}"
+  if [[ $rb_undo == yes ]]; then return 0; fi
   echo "Kept $version in $RB_STORE/$rb_name"
   if [[ $rb_name == partial-* ]]; then echo "Missing UI: this partial copy is for manual recovery only."; fi
 }
@@ -132,6 +143,7 @@ rb_copy() (
   {
     printf 'version=%s\ntarget=%s\nutc=%s\n' "$version" "$target" "$(/usr/bin/date -u +%FT%TZ)"
     printf 'kept=%s\n' "$@"
+    if [[ $action == update && $rb_worked == yes ]]; then echo worked=yes; fi
     if [[ $rb_name == partial-* ]]; then printf 'absent=%s\n' "$RB_UI"; fi
     if [[ ! -e "$pending/install-options" ]]; then printf 'absent=%s\n' "$RB_OPTIONS"; fi
   } > "$pending/manifest"
@@ -263,7 +275,9 @@ rb_restore_error() {
   echo "Rollback failed during restore or startup. Check the error and journalctl -u $RB_PANEL -u $RB_BROKER. Recovery copy: $RB_STORE/$rb_name." >&2
   # Once a writer starts it may already have committed new state.
   if [[ $phase == running ]]; then
-    if (( ${#rb_inactive[@]} )); then /usr/bin/systemctl stop "${rb_inactive[@]}"; fi
+    # After a failed update they were down because of the release that failed:
+    # the one put back may only be slow, so it goes on starting.
+    if (( ${#rb_inactive[@]} )) && [[ $rb_undo == no ]]; then /usr/bin/systemctl stop "${rb_inactive[@]}"; fi
     if [[ $rb_name != partial-* ]]; then
       if [[ $state == yes ]]; then echo "Retry with --restore-state $rb_name to go back." >&2; else echo "Retry with $rb_name to go back." >&2; fi
     fi
@@ -291,14 +305,14 @@ rb_start() {
   /usr/bin/systemctl start "$RB_BROKER"
   phase=running
   /usr/bin/rm -rf -- "${stages[@]}"
-  for ((attempt=0; attempt<120; attempt++)); do
+  for ((attempt=0; attempt<300; attempt++)); do
     if [[ -S /run/sifruno-broker/control.sock ]] && /usr/bin/systemctl is-active --quiet "$RB_BROKER"; then
       break
     fi
     if /usr/bin/systemctl is-failed --quiet "$RB_BROKER"; then return 1; fi
     /usr/bin/sleep 1
   done
-  (( attempt < 120 )) || return 1
+  (( attempt < 300 )) || return 1
   /usr/bin/systemctl start "$RB_PANEL"
   for ((attempt=0; attempt<90; attempt++)); do
     if /usr/bin/systemctl is-active --quiet "$RB_BROKER" &&
@@ -327,6 +341,7 @@ rb_restore() (
   trap - EXIT
   # The target may be the oldest of three: prune only after using it.
   rb_prune
+  if [[ $rb_undo == yes ]]; then /usr/bin/rm -rf -- "${RB_STORE:?}/${rb_name:?}"; fi
   echo "Restored ${selected##*/}. Both services are active and the panel answers on http://127.0.0.1:8080/."
 )
 

@@ -166,6 +166,12 @@ type BrokerOptions struct {
 	// chosen yet (security.go): the installer's --protect-signins. An admin's
 	// choice on the Security page wins over it from then on.
 	ProtectSignins bool
+	// PanelPublic says the panel listens on panelPublicPort for other
+	// computers: sign-in blocking covers it, and turning the firewall on
+	// opens it. The installer says so for every --panel-host, also an IP
+	// address or a name without a Let's Encrypt certificate, which
+	// WebOptions.PanelHosts leaves out.
+	PanelPublic bool
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)

@@ -1,0 +1,104 @@
+# 2027-01-02 dev VM run: proof.sh several-websites, with a website on a PHP version that gets no more security fixes: 80 passed, 0 failed
+# The panel and the Panel helper of branch claude/feat-php-end-of-support (ab539805, on main ac5cc86d).
+# The VM's clock is today's, so which versions have ended is what php.net said on that day.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:48921 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Three websites and two plans
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  one-cl01192.proof.test is made
+PASS  two-cl01192.proof.test is made
+PASS  three-cl01192.proof.test is made
+PASS  a visitor gets each website's own page
+
+## 2. Two are ticked and suspended with one reason
+PASS  the list shows the three
+PASS  there is no bar before a website is ticked
+PASS  the bar counts them
+PASS  two-ticked fits at 390 px
+PASS  two-ticked fits at 1440 px
+PASS  a search hides them and keeps them ticked
+PASS  suspend-question fits at 390 px
+PASS  suspend-question fits at 1440 px
+PASS  suspend-report fits at 390 px
+PASS  suspend-report fits at 1440 px
+PASS  the page says both are suspended
+PASS  the ticks are gone, and the focus is over the list
+PASS  the server has two suspended and one live
+PASS  each keeps the reason
+PASS  a visitor no longer gets the two, and still gets the third
+
+## 3. A plan for all three while two are suspended
+PASS  the box over the list ticks all three
+PASS  the suspended ones are left out, with why: the plan has another disk limit
+PASS  the button names the one that changes
+PASS  plan-left-out fits at 390 px
+PASS  plan-left-out fits at 1440 px
+
+## 4. Both are resumed
+PASS  the server has all three live
+PASS  a visitor gets each website's own page again
+
+## 5. All three go on a plan
+PASS  plan-question fits at 390 px
+PASS  plan-question fits at 1440 px
+PASS  plan-report fits at 390 px
+PASS  plan-report fits at 1440 px
+PASS  the report says all three are on it
+PASS  one-cl01192.proof.test: the server enforces the plan's processes, memory and CPU
+PASS  one-cl01192.proof.test: its disk limit is 6 GB, and it is on the plan
+PASS  two-cl01192.proof.test: the server enforces the plan's processes, memory and CPU
+PASS  two-cl01192.proof.test: its disk limit is 6 GB, and it is on the plan
+PASS  three-cl01192.proof.test: the server enforces the plan's processes, memory and CPU
+PASS  three-cl01192.proof.test: its disk limit is 6 GB, and it is on the plan
+PASS  the list shows the plan on each row
+
+## 6. Two of the three get another PHP version
+PASS  the server has a PHP version beside 8.3 to change to
+PASS  each website runs PHP 8.3
+PASS  only the versions the server has are offered
+PASS  the button names the two that are still ticked
+PASS  php-question fits at 390 px
+PASS  php-question fits at 1440 px
+PASS  php-report fits at 390 px
+PASS  php-report fits at 1440 px
+PASS  the report says both run it, and that one was left out
+PASS  the two answer with the new version, and the third with its own
+PASS  their plan and disk limit are as they were
+PASS  the order Oldest PHP version puts 8.3 where it belongs
+PASS  by-php fits at 390 px
+PASS  by-php fits at 1440 px
+
+## 7. A PHP version without security fixes is marked
+PASS  New website marks 8.1 and 8.2, and not 8.3 and 8.4
+PASS  it starts with one that still gets them
+PASS  choosing 8.1 says since when, and it stays a choice
+PASS  new-website-old-php fits at 390 px
+PASS  new-website-old-php fits at 1440 px
+PASS  the third website runs PHP 8.1
+PASS  its Overview says it under what needs attention
+PASS  overview-old-php fits at 390 px
+PASS  overview-old-php fits at 1440 px
+PASS  and so do its Settings
+PASS  settings-old-php fits at 390 px
+PASS  settings-old-php fits at 1440 px
+
+## 8. The order, and the list as a file
+PASS  by name
+PASS  a reload keeps the order
+PASS  the file has a line for each, in the list's order, with its plan
+PASS  by-name fits at 390 px
+PASS  by-name fits at 1440 px
+PASS  no page error and no unexpected message in the browser
+
+## 9. The three websites are deleted
+PASS  three-cl01192.proof.test is deleted
+PASS  two-cl01192.proof.test is deleted
+PASS  one-cl01192.proof.test is deleted
+PASS  none is left in the list
+
+76 passed, 0 failed

@@ -903,6 +903,8 @@ func (n liveNames) why(err error) (why, next, detail string) {
 		return "One of the two websites was not found on this server.", "Reload the page to see the websites there are.", "account service: " + technical(err.Error())
 	case errors.Is(err, errOldHelper):
 		return "The Panel helper on the server is older than the panel and cannot put a test copy live.", "Run the installer again on the server, then put the copy live again.", technical(err.Error())
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to this in time.", "Wait a few minutes, then put the copy live again.", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "The server has an unfinished change that must be checked first.", "Whoever runs this server can see it in the Panel helper's log (journalctl -u sifruno-broker).", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrUnavailable):

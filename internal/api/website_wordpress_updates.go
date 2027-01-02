@@ -409,6 +409,8 @@ func wordPressUpdatesError(err error) error {
 		return huma.Error404NotFound(websiteNotFound, technical)
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return huma.Error409Conflict(wordPressUpdatesBusy, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(websiteRecovery, technical, websiteRecoveryNote)
 	default:

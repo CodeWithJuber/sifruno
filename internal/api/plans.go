@@ -508,6 +508,8 @@ func planHalfDone(err error, plan string, quota int) error {
 		return huma.Error422UnprocessableEntity(disk+", but the rest of the plan was not applied: the server refused the plan's limits as invalid."+again, technical(err))
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return huma.Error404NotFound(disk+", but the rest of the plan was not applied: the website is no longer on the server. Reload the page.", technical(err))
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return huma.Error503ServiceUnavailable(disk+", but the rest of the plan was not applied: the server was busy with other work and did not get to it in time."+again, technical(err))
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(disk+". The hosting account has an unfinished change, "+unknown+" The server refuses every other change until someone has checked it. Reload the page to see the website as it is now.", technical(err))
 	default:

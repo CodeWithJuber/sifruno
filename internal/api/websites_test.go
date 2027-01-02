@@ -592,6 +592,16 @@ func TestWebsitesListNotAvailable(t *testing.T) {
 			t.Fatalf("broker refusing %s: %d %s", path, w.Code, w.Body.String())
 		}
 	}
+	// One that was at other work until the time was over has no fault to look for.
+	broker.mu.Lock()
+	broker.listErr = hostaccounts.ErrBusy
+	broker.mu.Unlock()
+	for _, path := range paths {
+		w := websiteRequest(f.handler, "GET", path, nil, cookie, "")
+		if w.Code != 503 || problemDetail(t, w) != websiteServerBusy || strings.Contains(w.Body.String(), "journalctl") {
+			t.Fatalf("busy broker %s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
 	broker.mu.Lock()
 	broker.listErr = nil
 	broker.mu.Unlock()
@@ -689,7 +699,7 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 		sentences["fileErrorText "+code] = known.detail
 	}
 	// What the shared mappings answer for each of the account service's errors.
-	for _, err := range []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("no answer")} {
+	for _, err := range []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrBusy, hostaccounts.ErrUnavailable, errors.New("no answer")} {
 		sentences["websiteChangeError "+err.Error()] = detail(websiteChangeError(err, ""))
 		sentences["websiteFileError read "+err.Error()] = detail(websiteFileError(err, false))
 		sentences["websiteFileError write "+err.Error()] = detail(websiteFileError(err, true))
@@ -701,7 +711,7 @@ func TestCustomerProblemSentencesUsePlainWords(t *testing.T) {
 	}
 	// Why a website's backups could not be listed: the reason both readers
 	// see on its Backups page, for each answer the broker can give.
-	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
+	listErrors := []error{hostaccounts.ErrConflict, hostaccounts.ErrNotFound, hostaccounts.ErrInvalid, hostaccounts.ErrRecovery, hostaccounts.ErrBusy, hostaccounts.ErrUnavailable, errors.New("context deadline exceeded")}
 	for _, step := range []string{"target", "connect", "password", "repository", "space", "snapshot", "database", "backup", "check", ""} {
 		listErrors = append(listErrors, &hostaccounts.BackupError{Step: step, Detail: "restic: Fatal: unable to open repository at sftp:backup@backup.example.com:/srv/backups"})
 	}

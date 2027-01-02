@@ -569,6 +569,8 @@ func (j *run) account(ctx context.Context) (string, *stepError) {
 	switch {
 	case errors.Is(last, hostaccounts.ErrConflict) || errors.Is(last, errNameInUse):
 		return "", &stepError{why: fmt.Sprintf("The %d account names tried (starting with %s) are already in use on this server.", usernameTries, base), next: "Try again; the panel picks new names each time.", technical: j.technical(last)}
+	case errors.Is(last, hostaccounts.ErrBusy):
+		return "", j.brokerFailure(last)
 	case errors.Is(last, hostaccounts.ErrRecovery):
 		return "", &stepError{why: "The Panel helper stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(last)}
 	case errors.Is(last, hostaccounts.ErrUnavailable) && !j.copying():
@@ -977,6 +979,8 @@ func (j *run) brokerFailure(err error) *stepError {
 		return &stepError{why: "The hosting account was removed while the website was being set up.", next: strings.ToUpper(j.again()[:1]) + j.again()[1:] + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return &stepError{why: "The Panel helper refused the request as invalid.", next: "Check the details you entered, then " + j.again() + ".", technical: j.technical(err)}
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return &stepError{why: "The server was busy with other work and did not get to this step in time.", next: "Wait a few minutes, then " + j.again() + ".", technical: j.technical(err)}
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return &stepError{why: "The Panel helper stopped part-way and needs a check before anything else changes.", next: recoveryNext(j.again()), technical: j.technical(err)}
 	default:

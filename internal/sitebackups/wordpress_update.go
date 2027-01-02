@@ -317,7 +317,7 @@ const beforeUpdateFailed = "Nothing was updated, because the backup before the u
 // updatedNothing says whether an update that failed after took left the website
 // as it was: the account service refused it before WP-CLI wrote anything.
 func updatedNothing(err error, took time.Duration) bool {
-	return errors.Is(err, hostaccounts.ErrNotWordPress) || errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) ||
+	return errors.Is(err, hostaccounts.ErrBusy) || errors.Is(err, hostaccounts.ErrNotWordPress) || errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) ||
 		errors.Is(err, hostaccounts.ErrUnavailable) && took < refusedWithin
 }
 
@@ -337,6 +337,8 @@ func explainUpdate(err error, unchanged bool) (message, step, detail string) {
 		return "The update stopped while updating " + part + ". Anything listed before it was updated. If the website does not work, restore the backup taken just before the update.", failed.Step, failed.Detail
 	case errors.Is(err, hostaccounts.ErrNotWordPress):
 		return "WP-CLI found no WordPress in this website, so nothing was updated. If WordPress is in a folder of its own, update it in WordPress itself.", "", "account service: " + err.Error()
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to the update in time, so nothing was updated. Try again in a few minutes.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The website was busy or changed since the page was loaded, so nothing was updated. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrInvalid):

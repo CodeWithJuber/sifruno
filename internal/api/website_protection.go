@@ -244,6 +244,8 @@ func registerWebsiteProtection(a huma.API, o Options) {
 		switch {
 		case errors.Is(err, hostaccounts.ErrNotFound):
 			return nil, huma.Error404NotFound(websiteNotFound)
+		case errors.Is(err, hostaccounts.ErrBusy):
+			return nil, serverBusy(err)
 		case errors.Is(err, hostaccounts.ErrRecovery):
 			return nil, huma.Error503ServiceUnavailable(protectionRecovery, websiteRecoveryNote)
 		case err != nil:

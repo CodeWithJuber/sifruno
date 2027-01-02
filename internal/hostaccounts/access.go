@@ -560,8 +560,8 @@ func (s *store) siteAccessRules(ctx context.Context, id string) (SiteAccessRules
 	if s.healthy() != nil {
 		return SiteAccessRules{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return SiteAccessRules{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return SiteAccessRules{}, err
 	}
 	items, err := s.records()
 	if err != nil {

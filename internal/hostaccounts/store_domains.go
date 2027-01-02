@@ -21,8 +21,8 @@ func (s *store) siteDomains(ctx context.Context, id string) (SiteDomainsResult, 
 	if s.healthy() != nil {
 		return SiteDomainsResult{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return SiteDomainsResult{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return SiteDomainsResult{}, err
 	}
 	items, err := s.records()
 	if err != nil {

@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, LoaderCircle, Search } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
@@ -13,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getActivity, readRoute, whatFailed } from "@/lib/activity-api";
 import {
-  ago, byDay, countLine, emptyText, endText, how, keptText, matches, noFailuresText, noMatchText, noSignInMatchText, noSignInsText, outcome, repeatText,
+  aboutCustomerText, ago, byDay, countLine, emptyWords, endOfCustomerText, endText, how, keptText, matches, noMatchText, noSignInMatchText, outcome, repeatText, signInsOfCustomerText,
   signInsEndText, signInsKeptText, skippedText, targets, targetText, technical, timeOf, what, when, whereFrom, who,
 } from "@/lib/activity-words";
 import type { ActivityEntry, RecordKind, Target } from "@/lib/activity-words";
@@ -25,7 +26,9 @@ import { useProblemFrom } from "@/websites/state";
 // The Activity page shows them above the recovery checkpoints. Only an admin
 // reads it (the route is admin-only); for anyone else nothing is drawn and
 // nothing is asked. The words are lib/activity-words.ts, the request
-// lib/activity-api.ts; this file is layout.
+// lib/activity-api.ts; this file is layout. With a customer, only what is about
+// it is read; its own page (customers/CustomerActivity.tsx) draws the newest
+// of that with the same rows (EntryDays).
 
 const websitesRoute = "GET /api/v1/websites/sites";
 
@@ -87,20 +90,47 @@ function Entry({ record, entry, domains, now, focusRef }: { record: RecordKind; 
   </li>;
 }
 
-export function ActivityLog() {
+// Entries under their day, newest first. framed puts each day's in a box of
+// its own, for a page that has none around it.
+export function EntryDays({ record, entries, domains, now, framed = false, focusId }: { record: RecordKind; entries: readonly ActivityEntry[]; domains: ReadonlyMap<string, string> | undefined; now: Date; framed?: boolean; focusId?: RefObject<number | undefined> }) {
+  const ids = useId();
+  return <div className="flex min-w-0 flex-col gap-4" data-testid="activity-list">
+    {byDay(entries, now).map((day) => <section key={day.key} aria-labelledby={`${ids}-day-${day.key}`} className="flex min-w-0 flex-col gap-2">
+      <h3 id={`${ids}-day-${day.key}`} className="text-sm font-semibold text-foreground" data-testid="activity-day">{day.heading}</h3>
+      <ul role="list" className={`flex min-w-0 flex-col ${framed ? "rounded-lg border border-border bg-card px-4 py-3 md:px-6" : ""}`} aria-label={`${record === "signIns" ? "Sign-ins" : "Changes"} on ${day.heading}, newest first`}>
+        {day.items.map((entry) => <Entry key={entry.id} record={record} entry={entry} domains={domains} now={now}
+          focusRef={focusId && focusId.current === entry.id ? (el) => { if (el && focusId.current === entry.id) { focusId.current = undefined; el.focus(); } } : undefined} />)}
+      </ul>
+    </section>)}
+  </div>;
+}
+
+// customer, when the page's address names one: only what is about it, and
+// onEveryone takes that out of the address.
+export function ActivityLog({ customer = "", onEveryone }: { customer?: string; onEveryone: () => void }) {
   const { viewer } = useShell();
+  const tabs = useRef<HTMLDivElement>(null);
   if (!viewer.can(readRoute)) return null;
-  return <Tabs defaultValue="changes">
+  const showEveryone = () => {
+    onEveryone();
+    // The button goes away with the filter: on to what it was above.
+    tabs.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+  };
+  return <Tabs ref={tabs} defaultValue="changes">
+    {customer && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pb-2 text-sm" data-testid="activity-customer">
+      <div className="min-w-0 wrap-anywhere text-foreground">Only what is about the customer <Link to="/customers/logins/$username" params={{ username: customer }} className="text-primary underline underline-offset-4 hover:decoration-2"><bdi translate="no">{customer}</bdi></Link></div>
+      <Button type="button" variant="outline" size="sm" onClick={showEveryone} data-testid="activity-everyone">Show everyone</Button>
+    </div>}
     <TabsList aria-label="What to show">
       <TabsTrigger value="changes" data-testid="activity-tab-changes">Changes</TabsTrigger>
       <TabsTrigger value="signIns" data-testid="activity-tab-sign-ins">Sign-ins</TabsTrigger>
     </TabsList>
-    <TabsContent value="changes" className="pt-4"><ActivityRecord record="changes" /></TabsContent>
-    <TabsContent value="signIns" className="pt-4"><ActivityRecord record="signIns" /></TabsContent>
+    <TabsContent value="changes" className="pt-4"><ActivityRecord key={customer} record="changes" customer={customer} /></TabsContent>
+    <TabsContent value="signIns" className="pt-4"><ActivityRecord key={customer} record="signIns" customer={customer} /></TabsContent>
   </Tabs>;
 }
 
-function ActivityRecord({ record }: { record: RecordKind }) {
+function ActivityRecord({ record, customer }: { record: RecordKind; customer: string }) {
   const signIns = record === "signIns";
   const ids = useId();
   const { viewer, revision } = useShell();
@@ -128,12 +158,12 @@ function ActivityRecord({ record }: { record: RecordKind }) {
     olderController.current?.abort();
     setLoading(true);
     setOlder({ busy: false });
-    getActivity({ failed: failedOnly, signIns, signal: controller.signal }).then(
+    getActivity({ failed: failedOnly, signIns, customer, signal: controller.signal }).then(
       (page) => { if (live) { setItems(page.items); setCursor(page.next_cursor); setProblem(undefined); setLoading(false); } },
       (error: unknown) => { if (live) { setProblem(problemFrom(error, signIns ? whatFailed.readSignIns : whatFailed.read)); setLoading(false); } },
     );
     return () => { live = false; controller.abort(); };
-  }, [signIns, failedOnly, revision, attempt, problemFrom]);
+  }, [signIns, customer, failedOnly, revision, attempt, problemFrom]);
 
   // The websites list, read once, so a website shows by its domain. When
   // it cannot be read, a website shows as "a website" with its id under
@@ -155,7 +185,7 @@ function ActivityRecord({ record }: { record: RecordKind }) {
     const controller = new AbortController();
     olderController.current = controller;
     setOlder({ busy: true });
-    getActivity({ cursor, failed: failedOnly, signIns, signal: controller.signal }).then(
+    getActivity({ cursor, failed: failedOnly, signIns, customer, signal: controller.signal }).then(
       (page) => {
         if (controller.signal.aborted) return;
         if (!page.next_cursor && page.items.length > 0) focusId.current = page.items[0].id;
@@ -172,10 +202,12 @@ function ActivityRecord({ record }: { record: RecordKind }) {
 
   const now = new Date();
   const searching = typed.trim() !== "";
+  const [emptyTitle, emptyLine] = emptyWords(record, failedOnly, customer !== "");
   return <section aria-labelledby={`${ids}-heading`} className="flex min-w-0 flex-col gap-4" data-testid={signIns ? "activity-sign-ins" : "activity-log"}>
     <div>
       <h2 id={`${ids}-heading`}>{signIns ? "Who signed in" : "Who changed what"}</h2>
       <Disclosure label="What this record keeps" testId="activity-kept">
+        {customer && <p>{signIns ? signInsOfCustomerText : aboutCustomerText}</p>}
         {(signIns ? signInsKeptText : keptText).map((line) => <p key={line}>{line}</p>)}
       </Disclosure>
     </div>
@@ -198,20 +230,12 @@ function ActivityRecord({ record }: { record: RecordKind }) {
       <div className="text-sm text-muted-foreground" role="status" data-testid="activity-count">{loading ? "Loading…" : countLine(shown.length, items.length, searching, record)}</div>
       {items.length === 0 ? <Empty className="py-6" data-testid="activity-empty">
         <EmptyHeader>
-          <EmptyTitle><h3>{failedOnly ? "Nothing failed" : signIns ? "No sign-ins yet" : "No changes yet"}</h3></EmptyTitle>
-          <EmptyDescription>{failedOnly ? noFailuresText : signIns ? noSignInsText : emptyText}</EmptyDescription>
+          <EmptyTitle><h3>{emptyTitle}</h3></EmptyTitle>
+          <EmptyDescription>{emptyLine}</EmptyDescription>
         </EmptyHeader>
       </Empty> : shown.length === 0 ? <p className="text-sm text-foreground" data-testid="activity-no-match">{signIns ? noSignInMatchText : noMatchText}</p>
-        : <div className="flex min-w-0 flex-col gap-4" data-testid="activity-list">
-          {byDay(shown, now).map((day) => <section key={day.key} aria-labelledby={`${ids}-day-${day.key}`} className="flex min-w-0 flex-col gap-2">
-            <h3 id={`${ids}-day-${day.key}`} className="text-sm font-semibold text-foreground" data-testid="activity-day">{day.heading}</h3>
-            <ul role="list" className="flex min-w-0 flex-col rounded-lg border border-border bg-card px-4 py-3 md:px-6" aria-label={`${signIns ? "Sign-ins" : "Changes"} on ${day.heading}, newest first`}>
-              {day.items.map((entry) => <Entry key={entry.id} record={record} entry={entry} domains={domains} now={now}
-                focusRef={focusId.current === entry.id ? (el) => { if (el && focusId.current === entry.id) { focusId.current = undefined; el.focus(); } } : undefined} />)}
-            </ul>
-          </section>)}
-        </div>}
-      {!cursor && items.length > 0 && !loading && <p className="text-sm text-muted-foreground" data-testid="activity-end">{signIns ? signInsEndText : endText}</p>}
+        : <EntryDays record={record} entries={shown} domains={domains} now={now} framed focusId={focusId} />}
+      {!cursor && items.length > 0 && !loading && <p className="text-sm text-muted-foreground" data-testid="activity-end">{customer ? endOfCustomerText : signIns ? signInsEndText : endText}</p>}
       {older.problem && <ProblemAlert problem={older.problem} onRetry={showOlder} retrying={older.busy} testId="activity-older-problem" />}
       {cursor && <Button variant="outline" className="w-fit" disabled={older.busy} focusableWhenDisabled onClick={showOlder} data-testid="activity-older">
         {older.busy && <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />}Show older

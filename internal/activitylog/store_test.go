@@ -130,6 +130,63 @@ func TestBoundAndRotation(t *testing.T) {
 	}
 }
 
+// Match picks entries beside Before and Failed. The pages of what it finds are
+// full while there is more, and it is asked once for each line that is kept,
+// however few it says yes to.
+func TestMatchPages(t *testing.T) {
+	s, _ := openTest(t)
+	s.perFile = 60
+	for i := 1; i <= 75; i++ {
+		status := 200
+		if i%2 == 0 {
+			status = 409
+		}
+		id := "other"
+		if i%5 == 0 {
+			id = "mine"
+		}
+		// The actor makes each its own line: a repeat would fold.
+		e := change(status, id)
+		e.Actor = fmt.Sprintf("admin%d", i)
+		s.Record(e)
+	}
+	s.Sync()
+	asked := 0
+	mine := func(e Entry) bool { asked++; return e.IDs["account_id"] == "mine" }
+	read := func(q Query) (out []uint64, pages []int) {
+		t.Helper()
+		for q.Match = mine; ; {
+			asked = 0
+			page, err := s.List(q)
+			if err != nil || asked > 2*s.perFile {
+				t.Fatalf("asked %d times: %v", asked, err)
+			}
+			out, pages = append(out, seqs(page.Items)...), append(pages, len(page.Items))
+			if q.Before = page.Next; page.Next == 0 {
+				return out, pages
+			}
+			// What is recorded meanwhile changes no older page.
+			s.Record(change(200, "mine"))
+			s.Record(change(200, "other"))
+			s.Sync()
+		}
+	}
+	// 75 lines over two files, all kept: every fifth is mine.
+	if got, pages := read(Query{Limit: 4}); fmt.Sprint(got) != "[75 70 65 60 55 50 45 40 35 30 25 20 15 10 5]" || fmt.Sprint(pages) != "[4 4 4 3]" {
+		t.Fatalf("%v in pages of %v", got, pages)
+	}
+	if got, _ := read(Query{Limit: 3, Failed: true, Before: 76}); fmt.Sprint(got) != "[70 60 50 40 30 20 10]" {
+		t.Fatalf("failed: %v", got)
+	}
+	// Exactly a page, and no more: no cursor to an empty one.
+	if page, _ := s.List(Query{Limit: 2, Before: 11, Match: mine}); fmt.Sprint(seqs(page.Items)) != "[10 5]" || page.Next != 0 {
+		t.Fatalf("the last page: %v next %d", seqs(page.Items), page.Next)
+	}
+	if page, _ := s.List(Query{Match: func(Entry) bool { return false }}); page.Items == nil || len(page.Items) != 0 || page.Next != 0 {
+		t.Fatalf("nothing matches: %+v", page)
+	}
+}
+
 func TestManyAtOnce(t *testing.T) {
 	s, reports := openTest(t)
 	var wg sync.WaitGroup

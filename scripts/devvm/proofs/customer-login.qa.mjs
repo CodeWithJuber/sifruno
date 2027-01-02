@@ -730,6 +730,60 @@ try {
   await admin.goto(origin + "/customers");
   await shows(admin, "customers");
 
+  console.log("## Admin: one customer's own page");
+  {
+    const part = (id) => admin.getByTestId(id);
+    const words = async (id) => (await part(id).innerText()).replace(/\s+/g, " ").trim();
+    await row.getByTestId("login-name").click();
+    await shows(admin, "customer-details");
+    check("the customer's name in the list opens its page", path(admin) === `/customers/logins/${customer}` && (await admin.locator("#page-title").innerText()).trim() === customer, path(admin));
+    const site = part("customer-website");
+    await shows(admin, site);
+    check("it has the customer's one website, active, and not the other", (await site.count()) === 1 && (await site.getAttribute("data-domain")) === siteA.domain && (await site.getByTestId("website-status").getAttribute("data-state")) === "active" && !(await words("customer-page")).includes(siteB.domain), await words("customer-websites"));
+    check("its sign-in and two-step sign-in are as they are", (await words("customer-two-step")).includes("Set up"), await words("customer-details"));
+    // The customer signed in by the setup link, then with its password.
+    const signIns = JSON.parse((await call(admin, "GET", `/api/v1/activity?customer=${customer}&sign_ins=true&limit=1`)).text).items ?? [];
+    await admin.locator('[data-testid="customer-last-sign-in"] time').waitFor({ timeout: 60_000 }).catch(() => {});
+    const lastSeen = await admin.locator('[data-testid="customer-last-sign-in"] time').getAttribute("datetime").catch(() => "");
+    check("the last sign-in is the newest one the server has of this customer", signIns.length === 1 && lastSeen === signIns[0].at && Date.now() - Date.parse(lastSeen) < 3 * 3600_000, `${lastSeen} / ${JSON.stringify(signIns)}`);
+    await shows(admin, part("customer-activity").getByTestId("activity-entry"));
+    const entries = await part("customer-activity").getByTestId("activity-entry").count();
+    check("its newest changes are there, ten at most", entries > 0 && entries <= 10, String(entries));
+    for (const [width, height] of [[390, 844], [1440, 900]]) {
+      await admin.setViewportSize({ width, height });
+      await sleep(600);
+      check(`the page fits at ${width} px`, await noOverflow(admin));
+      await admin.screenshot({ path: join(outDir, `${width}-admin-customer-page.png`), fullPage: true });
+    }
+
+    // What an admin does on the other website is not this customer's.
+    const settingsOf = async (id) => JSON.parse((await call(admin, "GET", `/api/v1/websites/sites/${id}`)).text).revision;
+    const paused = await call(admin, "POST", `/api/v1/websites/sites/${siteB.account_id}/state`, { state: "suspended", expected_revision: await settingsOf(siteB.account_id) });
+    const back = await call(admin, "POST", `/api/v1/websites/sites/${siteB.account_id}/state`, { state: "active", expected_revision: await settingsOf(siteB.account_id) });
+    check("the admin suspends the other website and resumes it", paused.status === 200 && back.status === 200, `HTTP ${paused.status} ${back.status}`);
+    const everyone = (await call(admin, "GET", "/api/v1/activity?limit=100")).text, only = (await call(admin, "GET", `/api/v1/activity?customer=${customer}&limit=100`)).text;
+    check("the record of everyone has that, and the customer's does not", everyone.includes(siteB.account_id) && !only.includes(siteB.account_id) && only.includes(siteA.account_id));
+    await part("customer-all-activity").click();
+    await shows(admin, "activity-customer");
+    await shows(admin, "activity-entry");
+    check("All activity opens Activity for this customer alone", path(admin) === "/activity" && new URL(admin.url()).searchParams.get("customer") === customer && !(await words("activity-log")).includes(siteB.domain), admin.url());
+    await admin.screenshot({ path: join(outDir, "1440-admin-customer-activity.png"), fullPage: true });
+    await part("activity-tab-sign-ins").click();
+    await shows(admin, part("activity-sign-ins").getByTestId("activity-entry"));
+    const who = await part("activity-sign-ins").getByTestId("activity-who").allInnerTexts();
+    check("its sign-ins are the customer's alone", who.length > 0 && who.every((name) => name.includes(customer)), who.join(", "));
+    await part("activity-everyone").click();
+    await admin.waitForURL((url) => !url.searchParams.has("customer"), { timeout: 60_000 });
+    check("Show everyone goes back to the whole list", (await part("activity-customer").count()) === 0);
+    const asked = await call(cust, "GET", `/api/v1/activity?customer=${customer}`);
+    check("the customer may not read the record of itself", asked.status === 403, `HTTP ${asked.status}`);
+    await admin.goto(origin + `/customers/logins/nobody-${run}`);
+    await shows(admin, "customer-unknown");
+    check("a name no customer has says so and leads back", (await words("customer-unknown")).includes("There is no customer login called") && (await part("back-to-customers").count()) === 1);
+    await part("back-to-customers").click();
+    await shows(admin, "customers");
+  }
+
   // Turning a login off is in the row's menu and asks first since 5bdd20d.
   console.log("## Admin: turn the login off");
   await row.getByTestId("login-actions").click();

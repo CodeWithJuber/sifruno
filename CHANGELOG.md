@@ -8,6 +8,13 @@
   them from its Overview, after a backup. Plans have a new entry, **WordPress
   updates**, which is on for every plan, also existing ones. Before going back to
   an older release, tick it on each plan.
+- **A page for one customer.** On **Customers**, a customer's username opens a page
+  of its own: details, last sign-in, websites with their state, plan and disk, the
+  people who sign in for it, a reseller's customers, and the last ten changes.
+  Every action of the customer's row is in the menu at the top.
+- **Activity for one customer.** **All activity** on that page opens **Activity**
+  with that customer's changes and sign-ins alone. In the API,
+  `GET /api/v1/activity` takes `customer=USERNAME`.
 - **A website's cron jobs say how their last run went.** The **Cron jobs** page
   shows when each job last ran and whether it worked, failed (with its exit
   code and the last lines it printed), was stopped or still runs, and the
@@ -17,6 +24,15 @@
   printed can hold a password, and everyone who can open the page can read it.
   Going back to an earlier release keeps the jobs running and keeps no results.
   It is tested, but it has not run on a whole server yet.
+
+### Changed
+
+- Choosing a customer in the search opens its page, no longer the filtered list.
+
+### Fixed
+
+- When the websites cannot be read on **Customers**, an admin no longer reads
+  "Your websites could not be loaded", which is meant for a customer.
 
 ## [0.9.9] - 2027-01-02
 

@@ -657,6 +657,20 @@ With a second token an admin of this panel can, on a server of the list: suspend
 
 This server keeps the second tokens in `servers/manage.json`, beside the list and with the same protection. Each is sent only to the address it was saved for: after a change of the address you save it again. Only an admin's own session can use it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
+### One customer's page
+
+On **Customers**, a customer's username opens that customer's own page, at `/customers/logins/USERNAME`. It shows the name and contact email you keep, whether sign-in is on, whether two-step sign-in is set up, the customer's websites with their state, plan and disk, the people who sign in for it and, for a reseller, its customers. The actions of the customer's row are there too, in the menu at the top. It is the admin's: a customer or reseller who opens the address is told so.
+
+**Last sign-in** is the newest sign-in of the customer's own login or of one of its people, and names the person. The panel reads it from its record of sign-ins, which keeps the newest ones of everyone; "Not in the record" means that no sign-in of this customer is among them, not that nobody ever signed in.
+
+**Recent activity** has the last ten changes about the customer, in the words of **Activity**. **All activity** opens that page for this customer alone, changes and sign-ins; the address keeps the customer, and **Show everyone** goes back to the whole list. A customer's part is:
+
+- what its own login and its people changed, and what an admin did while viewing the panel as the customer;
+- what an admin, a reseller, an API token or the panel itself changed on those logins;
+- what anyone changed on a website the customer has now, also from before it was this customer's.
+
+Changes on a website it no longer has are not in it. Neither is a change that the record keeps without the customer's name, such as making the login, making a website for it or starting to view the panel as it. If an earlier login with the same username was removed, what it did is left out, except on a website the customer has now. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
+
 ### How a website's cron jobs went
 
 A website's **Cron jobs** page says for each job when it last ran and how that ended: it worked (exit code 0), it failed (any other code, with the last lines it printed), it was stopped before it finished, it still runs, or it is not known yet. The website's Overview names a job whose last run failed. Nobody is emailed.

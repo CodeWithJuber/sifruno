@@ -398,7 +398,7 @@ func build(o Options) (http.Handler, *routeMux) {
 		}
 		info, err := fs.Stat(o.UI, name)
 		if err != nil {
-			if strings.HasPrefix(name, "assets/") || strings.Contains(name, ".") {
+			if strings.HasPrefix(name, "assets/") || strings.Contains(name, ".") && !customerPage(name) {
 				http.NotFound(w, r)
 				return
 			}
@@ -976,4 +976,12 @@ func crossSiteNavigation(r *http.Request) bool {
 	}
 	p := r.URL.Path
 	return !strings.HasPrefix(p, "/api/") && !strings.HasPrefix(p, "/json-api") && !strings.HasPrefix(p, "/execute")
+}
+
+// customerPage says whether name is the address of one customer's page,
+// /customers/logins/USERNAME: a username may have dots, which every other
+// address of the panel lacks, so that a missing file answers 404.
+func customerPage(name string) bool {
+	username, ok := strings.CutPrefix(name, "customers/logins/")
+	return ok && username != "" && !strings.Contains(username, "/")
 }

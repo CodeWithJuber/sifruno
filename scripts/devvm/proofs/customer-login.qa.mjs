@@ -79,7 +79,7 @@ async function backupsUntil(page, accountId, what, fn) {
 }
 
 // The menu of a website's panel, for a customer.
-const websiteMenu = "Overview,Files,Databases,Domains and SSL,Email,Backups,Cron jobs,Logs,Settings";
+const websiteMenu = "Overview,Files,Databases,Domains and SSL,Protection,Email,Backups,Cron jobs,Logs,Settings";
 // The controls only an admin may use, counted on the pages that carry them:
 // Websites (with Move a website here since eb09a4b), one website's
 // Settings page and its Backups page.

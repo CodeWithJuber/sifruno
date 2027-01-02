@@ -23,6 +23,11 @@
   A helper that ended a moment later left the server without one. Now both have
   to stay up for 10 seconds, or the version from before comes back.
   `sifruno-rollback` checks the same before it says that it worked.
+- **A busy server says that it is busy.** While a long job held the websites, a
+  page that had waited too long said that the hosting accounts wait for a check,
+  or that somebody changed them outside Sifruno, and sent you to a log that named
+  no fault. It now says that the server was busy, that nothing was changed, and
+  to try again in a minute.
 - **A restart of the panel no longer delays an alert.** An alert that was on its
   way by email or to the webhook when the panel stopped was noted as the mail
   server's or the receiver's fault, and the email waited at least 5 minutes. The

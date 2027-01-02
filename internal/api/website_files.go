@@ -527,6 +527,8 @@ func accountFileError(err error, write bool, technical error) error {
 		return huma.Error404NotFound(websiteNotFound, technical)
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return huma.Error422UnprocessableEntity(filesRefusedByAcct, technical)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(filesNeedsCheck, technical)
 	case write:

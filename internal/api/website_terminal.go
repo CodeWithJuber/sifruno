@@ -378,6 +378,8 @@ func terminalOpenError(o Options, err error) error {
 		return huma.Error409Conflict(terminalBusy, technical)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return huma.Error404NotFound(websiteNotFound)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return serverBusy(err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return huma.Error503ServiceUnavailable(filesNeedsCheck, technical)
 	}

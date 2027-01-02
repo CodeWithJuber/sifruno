@@ -56,6 +56,8 @@ func Explain(err error, kind string) (message, step, detail string) {
 		return "The Panel helper refused the request as invalid, so nothing changed. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return "The site's hosting account was not found, so nothing changed. It may have been deleted: reload the page to see the websites as they are now.", "", "account service: " + err.Error()
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to this in time, so nothing changed. Try again in a few minutes.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "The Panel helper has an unfinished change and refuses every other change until someone has checked it. Nothing changed. Check its log (journalctl -u sifruno-broker), put it right, then try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrUnavailable):
@@ -150,6 +152,8 @@ func explainList(err error) (reason, step, detail string) {
 		return "The server refused the request as invalid" + cannot, "", lines("account service: "+technical(err.Error()), adminInvalid)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return "This website's hosting account was not found, so its backups cannot be listed. It may have been deleted.", "", "account service: " + technical(err.Error())
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to this in time" + cannot, "", "account service: " + technical(err.Error())
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "This website's hosting account has an unfinished change that must be checked first" + cannot, "", lines("account service: "+technical(err.Error()), adminRecovery)
 	case errors.Is(err, hostaccounts.ErrUnavailable):
@@ -366,6 +370,8 @@ func jobFailure(err error, kind string) (reason, details string) {
 		return "The server refused the " + noun + " as invalid" + end, lines(service(), adminInvalid)
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		return "This website's hosting account was not found" + end + " It may have been deleted.", service()
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return "The server was busy with other work and did not get to this in time" + end, lines(service(), "other work held the hosting accounts for longer than this request could wait: try again in a few minutes")
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return "This website's hosting account has an unfinished change that must be checked first" + end, lines(service(), adminRecovery)
 	case errors.Is(err, hostaccounts.ErrUnavailable):

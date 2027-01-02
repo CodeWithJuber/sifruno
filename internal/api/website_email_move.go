@@ -171,6 +171,8 @@ func emailMoveError(err error, domain string, bring bool) error {
 	case errors.Is(err, hostaccounts.ErrNotFound):
 		// The website was found, so the broker does not know the route.
 		return emailMoveProblem(http.StatusServiceUnavailable, "", "The Panel helper on this server is older than this panel and cannot bring mailboxes yet.", "Restart it as root (systemctl restart sifruno-broker). If that does not help, update Sifruno.", err)
+	case errors.Is(err, hostaccounts.ErrBusy):
+		return emailMoveProblem(http.StatusServiceUnavailable, "", websiteServerBusy, emailMoveAnswer, err)
 	case errors.Is(err, hostaccounts.ErrRecovery):
 		return emailMoveProblem(http.StatusServiceUnavailable, "", websiteRecovery, "Check the Panel helper's log on the server (journalctl -u sifruno-broker).", err)
 	case errors.Is(err, hostaccounts.ErrConflict):

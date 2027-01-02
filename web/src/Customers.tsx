@@ -344,17 +344,21 @@ export function Customers({ mine }: { mine: boolean }) {
   const rows = useMemo(() => found.map((login) => ({ login, info: loginWebsites(login.websites, model.siteOf), reseller: mine ? "" : resellerLine(login, list?.items ?? []) })), [found, model.siteOf, mine, list]);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const actionsButton = useCallback((username: string) => document.querySelector<HTMLElement>(`[data-testid="login-row"][data-username="${CSS.escape(username)}"] [data-testid="login-actions"]`), []);
+  const navigate = useNavigate();
+  // "Make a new website for this customer": New website, which carries the
+  // username through its setup and back to this job. Made before the actions:
+  // they draw the open dialog while they are being made.
+  const makeWebsite = (username: string) => void navigate({ to: "/websites/new", search: { customer: username } });
   const actions = useLoginActions(model, {
     mine, home: listHeading, actionsButton,
     onShowCustomers: (username) => setQuery(`under ${username}`),
     listDialog: (dialog, { open, close, showLink }) => dialog.view === "new"
       ? <NewLoginForm route={model.api.base} sites={sites} sitesRead={sitesRead} logins={list?.items ?? []} capacity={list?.capacity} preset={dialog.preset}
-        create={model.create} fresh={model.fresh} relink={model.relink} onCreated={showLink} onCancel={close} onMakeWebsite={makeWebsite} onWebsitesChanged={model.reload} />
+        create={model.create} fresh={model.fresh} relink={model.relink} onCreated={showLink} onCancel={close} onMakeWebsite={(username) => { close(); makeWebsite(username); }} onWebsitesChanged={model.reload} />
       : <GiveWebsite domain={dialog.domain} customers={dialog.customers} onCancel={close}
         onPick={(login) => open({ view: "change", change: { kind: "websites", login, add: dialog.website } })} onNew={full ? undefined : () => open({ view: "new", preset: { website: dialog.website } })} />,
   });
   const { open, close, canCreate, readOnly, offered } = actions;
-  const navigate = useNavigate();
   // /customers?new=1&website=<id>&username=<name> opens the job, from New
   // website or its ready page. The values leave the address once the job is
   // open, so a reload or Back does not open it again; a value that is not a
@@ -388,12 +392,6 @@ export function Customers({ mine }: { mine: boolean }) {
     // As above: the address alone decides, once the lists are there.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [give, giveReady, navigate]);
-  // "Make a new website for this customer": New website, which carries the
-  // username through its setup and back to this job.
-  const makeWebsite = (username: string) => {
-    close();
-    void navigate({ to: "/websites/new", search: { customer: username } });
-  };
 
   const empty = list?.items.length === 0;
   const newButton = canCreate && <Button onClick={() => open({ view: "new", preset: {} })} disabled={full} data-testid="new-login"><Plus aria-hidden="true" data-icon="inline-start" />New customer</Button>;

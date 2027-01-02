@@ -77,7 +77,7 @@ test("Ctrl+K finds a login by its name and shows the name in the result", () => 
   assert.deepEqual(found("customer okafor"), ["customer-zoe"]);
   const [alice] = customersOf(groups("Alice Baker"));
   assert.equal(alice.label, "alice (⁨Alice Baker⁩) · bakery.example.com");
-  assert.deepEqual(alice.toSearch, { q: "alice" });
+  assert.equal(alice.to, "/customers/logins/alice");
   // The list filters again on the entry's words (paletteMatch): they hold the name.
   assert.ok(palette.paletteMatch(alice.search, "alice baker"));
   // A right-to-left name is isolated, so the label keeps its order.

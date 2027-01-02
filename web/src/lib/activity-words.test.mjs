@@ -262,3 +262,21 @@ test("a limit AI help raised by itself names no person, and says which limit", (
   assert.equal(aw.what(on), "Let AI help raise a website's PHP limits by itself");
   assert.deepEqual(aw.targets(on, domains).map(aw.targetText), ["bakery.example.com", "AI service api.anthropic.com"]);
 });
+
+test("one customer's part of the record: who signed in, and what an empty one says", () => {
+  assert.equal(aw.signedIn(entry({ actor: "customer:bakery.ali" })), "bakery.ali");
+  assert.equal(aw.signedIn(entry()), "");
+  // The record has an end, so nothing found is not "never".
+  for (const record of ["changes", "signIns"]) {
+    const [title, line] = aw.emptyWords(record, false, true);
+    assert.match(title, /in the record$/);
+    assert.match(line, /this customer.*are not kept\.$/);
+  }
+  assert.deepEqual(aw.emptyWords("changes", true, true), ["Nothing failed", "Nothing recorded for this customer failed or was refused."]);
+  // Without a customer the words are what they were.
+  assert.deepEqual(aw.emptyWords("changes", false, false), ["No changes yet", aw.emptyText]);
+  assert.deepEqual(aw.emptyWords("signIns", false, false), ["No sign-ins yet", aw.noSignInsText]);
+  assert.deepEqual(aw.emptyWords("changes", true, false), ["Nothing failed", aw.noFailuresText]);
+  assert.match(aw.aboutCustomerText, /websites it has now/);
+  assert.match(aw.aboutCustomerText, /Not shown: websites it no longer has/);
+});

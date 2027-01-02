@@ -1,0 +1,90 @@
+# 2027-01-02 dev VM run: proof.sh git-previews OLD-HOSTBROKER: 51 passed, 0 failed
+# The code of release 0.9.11 with the fixes after it up to 17ece377; the older Panel helper is the published 0.9.7's.
+# Not run: a repository on GitHub or GitLab (the Git server is the VM's own), and a certificate for a preview's address.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:36041 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. A Git server, and a website with a customer that takes its files from it
+Creating mailbox file: File exists
+git-core-2.52.1-1.el9_9.x86_64
+openssh-clients-9.9p1-16.el9_9.alma.1.x86_64
+PASS  a Git server of its own answers on 127.0.0.1:2222, OpenSSH_9.9p1, git version 2.52.1
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website is made
+PASS  the admin makes a login for the customer
+PASS  the website takes its files from the repository
+PASS  and serves them
+
+## 2. Pull requests: one of a branch, and one of a fork
+PASS  the admin signs in
+PASS  the page says what previews are, and that forks get none
+PASS  off: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the branch's pull request has a preview with its newest commit
+PASS  ready: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  its address holds the server's own, so nobody made a DNS record
+
+## 3. What a visitor gets
+PASS  without the password / is refused
+PASS  without the password /index.php is refused
+PASS  without the password /nothing-here is refused
+PASS  with a wrong one too
+PASS  with the password the branch's page is shown
+PASS  the website itself is as it was, and asks for no password
+
+## 4. What a preview can reach, and where it is listed
+reads its own page: yes
+reads the website's page: no
+reads the website's key: no
+has a Git folder: no
+packed branch left behind: 0
+PASS  the preview's user reads its own page, and neither the website's page nor its key
+PASS  it has no Git folder, and no packed branch is left behind
+PASS  nothing of the fork is on the server's previews
+PASS  Websites does not list it, Hosting accounts does
+older helper: refused
+sifruno broker: recovery: operation=read account=7ceb4cc7e58dfc2170b59e30ab589716 user=pvb8137cd8 step="stored account" error="differs from what the broker recorded"
+The saved broker state could not be read or changed: native account recovery required
+sifruno-rollback: That release cannot read this server's records, so nothing changed.
+  Why: Its Panel helper would not start with them. A release from before previews of pull requests does not know the password that closes a whole preview.
+  What to do: Turn previews of pull requests off on every website, wait until they are gone, and retry. Delete any hosting account that is left whose name is pv and eight letters or digits. If there are none of either, keep this release.
+this helper: accepted
+PASS  going back to a release from before previews is refused, in plain words, and to this one is not
+
+## 5. A new commit, and a second pull request
+PASS  the first preview has the new commit, and the second pull request has one of its own
+PASS  each shows its own branch
+
+## 6. The customer
+PASS  sees the previews and the password, and no switch
+PASS  customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  and may not turn them off
+
+## 7. Suspend and resume
+PASS  the admin suspends the website
+PASS  its previews are suspended with it
+PASS  the admin resumes it
+PASS  and they are back
+
+## 8. A branch is deleted, and its pull request's ref stays
+PASS  after two looks without it the preview is gone, and the other stays
+PASS  so is its account
+PASS  its address shows nothing of it
+
+## 9. Off, on again, and Disconnect
+PASS  turned off, the previews are removed
+PASS  then going back to the older release is no longer refused
+PASS  turned on, the open pull request has one again
+PASS  Git is disconnected
+PASS  and the previews go with it, while the website's files stay
+PASS  Activity has who turned them on and off
+PASS  and not the password
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

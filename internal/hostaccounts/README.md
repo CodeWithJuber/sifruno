@@ -2168,7 +2168,8 @@ Two rules hold for all of this:
   only a closed website goes back that was not open since. With `closed` a person
   saw it closed, and it goes back if it still is. With `open` a person saw it open.
   With `fail` the copy has just gone live and its home page does not answer: that
-  is for the first undo of it, within ten minutes of its going live. Anything else
+  is for the first undo of it, and only if the website is closed for that within ten
+  minutes of its going live, the unpacking of its backup included. Anything else
   is refused (step `open`).
 - The first undo of a live copy, done or refused, makes its record that of an open
   website that stopped halfway, before anything else. So one that fails is not

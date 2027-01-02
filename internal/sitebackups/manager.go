@@ -333,7 +333,11 @@ func (m *Manager) ConfirmPasswordSaved(ctx context.Context, actor string) (hosta
 
 // Snapshots lists one site's backups, newest first.
 func (m *Manager) Snapshots(ctx context.Context, id string) ([]hostaccounts.Snapshot, error) {
-	return m.broker.ListBackups(ctx, id)
+	list, err := m.broker.ListBackups(ctx, id)
+	if err == nil {
+		m.backupSeen(ctx, id, list)
+	}
+	return list, err
 }
 
 // Schedule names when the nightly backup runs, and the server's timezone.

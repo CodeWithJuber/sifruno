@@ -22,9 +22,11 @@ import (
 // brings it back is there.
 
 // byItself is what the panel asks without a person.
-func (b *liveBench) byItself() error {
+func (b *liveBench) byItself() error { return b.undoSeen(UndoUnseen) }
+
+func (b *liveBench) undoSeen(seen string) error {
 	in := b.undoInput()
-	in.OnlyIfClosed = true
+	in.Seen = seen
 	_, err := b.s.undoWordPressLive(context.Background(), b.live.ID, in, "panel")
 	return err
 }
@@ -187,6 +189,173 @@ func TestOpenedWhileItIsPutBack(t *testing.T) {
 	}
 }
 
+// unpackFails is a storage that is away as the backup is unpacked.
+func unpackFails(_ record, path string, args []string) bool {
+	return path == resticPath && slices.Contains(args, "restore")
+}
+
+// order is work on an open website. It answers the website with that.
+func (b *liveBench) order(t *testing.T) map[string]string {
+	t.Helper()
+	putTree(t, b.live.PublicHTML, map[string]string{"order.txt": "a customer's"})
+	return tree(t, b.live.PublicHTML)
+}
+
+// A copy that is live and open goes back without a person in the first try after
+// its home page failed, and in no other, whatever the panel says later.
+func TestALiveCopyHasOneTryByItself(t *testing.T) {
+	live := func() *liveBench {
+		b := newLiveBench(t)
+		if _, err := b.put(t); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	b := live()
+	if err := b.undoSeen(UndoSawFail); err != nil {
+		t.Fatal(err)
+	}
+	b.wantTree(t, b.was)
+
+	for name, first := range map[string]func(*testing.T, *liveBench){
+		"the first try failed": func(t *testing.T, b *liveBench) {
+			b.breaks = unpackFails
+			if err := b.undoSeen(UndoSawFail); backupStep(err) != "restore" {
+				t.Fatal(err)
+			}
+			b.breaks = nil
+		},
+		"the panel was restarted": func(t *testing.T, b *liveBench) {
+			if err := b.byItself(); backupStep(err) != "open" {
+				t.Fatal(err)
+			}
+			b.lockFree(t)
+		},
+		"it went live a while ago": func(t *testing.T, b *liveBench) {
+			was := b.record(t)
+			was.Opened = was.Opened.Add(-liveLockKept)
+			if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), was); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		b := live()
+		first(t, b)
+		want, loads := b.order(t), len(b.loads())
+		for _, seen := range []string{UndoSawFail, UndoUnseen, UndoSawClosed} {
+			if err := b.undoSeen(seen); backupStep(err) != "open" {
+				t.Errorf("%s, %q: %v", name, seen, err)
+			}
+		}
+		b.wantTree(t, want)
+		if state := b.liveState(t, false); state.State != LiveFilling || state.Closed || !state.SeenOpen || state.Result == nil || !b.wayBack() || len(b.loads()) != loads {
+			t.Errorf("%s: %+v", name, state)
+		}
+		// It waits for a person, longer than the backup lock is kept.
+		b.s.leaveWordPressLive(b.live.ID)
+		if got := b.undo(t); got.DatabaseFrom == nil || got.FilesFrom == nil {
+			t.Errorf("%s: lost %+v", name, got)
+		}
+		b.wantTree(t, b.was)
+	}
+	// Closed by the first try, nobody uses it, so later ones go on.
+	b = live()
+	b.tools.failLoad = true
+	if err := b.undoSeen(UndoSawFail); err == nil {
+		t.Fatal("it ended well")
+	}
+	b.tools.failLoad = false
+	if state := b.liveState(t, false); !state.Closed || state.SeenOpen || state.Result != nil {
+		t.Errorf("closed: %+v", state)
+	}
+	if err := b.byItself(); err != nil {
+		t.Fatal(err)
+	}
+	b.wantTree(t, b.was)
+	// Or stays, with all of the copy.
+	b = live()
+	_ = b.byItself()
+	if state := b.liveState(t, true); state.State != LiveKept || state.Result == nil || b.wayBack() {
+		t.Errorf("kept: %+v", state)
+	}
+}
+
+// A press for a closed website is not one for the website that somebody opened
+// before the press, or its next try, acts.
+func TestAPressForAClosedWebsite(t *testing.T) {
+	b := newLiveBench(t)
+	b.stopped(t, true)
+	b.breaks = unpackFails
+	if err := b.undoSeen(UndoSawClosed); backupStep(err) != "restore" {
+		t.Fatal(err)
+	}
+	b.breaks = nil
+	putTree(t, b.live.PublicHTML, map[string]string{"wp-config.php": shopConfig})
+	want := b.order(t)
+	if err := b.undoSeen(UndoSawClosed); backupStep(err) != "open" {
+		t.Errorf("open by then: %v", err)
+	}
+	b.wantTree(t, want)
+	// Closed by hand after that, it goes back for a person who saw it so.
+	putTree(t, b.live.PublicHTML, map[string]string{"wp-config.php": string(sitesource.WPConfigFilling)})
+	if err := b.byItself(); backupStep(err) != "open" {
+		t.Errorf("by itself: %v", err)
+	}
+	if err := b.undoSeen(UndoSawClosed); err != nil {
+		t.Fatal(err)
+	}
+	b.wantTree(t, b.was)
+	if err := b.undoSeen("live"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("another word: %v", err)
+	}
+}
+
+// A website that was open and is closed again would stay closed for good without
+// its way back: nobody keeps it, and the 30 days do not.
+func TestAClosedWebsiteIsNotKept(t *testing.T) {
+	b := newLiveBench(t)
+	b.stopped(t, true)
+	putTree(t, b.live.PublicHTML, map[string]string{"wp-config.php": shopConfig})
+	b.liveState(t, false)
+	putTree(t, b.live.PublicHTML, map[string]string{"wp-config.php": string(sitesource.WPConfigFilling)})
+	if state := b.liveState(t, true); state.State != LiveFilling || !state.Closed || !b.wayBack() {
+		t.Errorf("asked: %+v, way back %v", state, b.wayBack())
+	}
+	was := b.record(t)
+	was.SeenOpen = time.Now().Add(-wordPressLiveOld - time.Hour)
+	if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), was); err != nil {
+		t.Fatal(err)
+	}
+	b.s.sweepWordPressLive()
+	if state := b.liveState(t, false); state.State != LiveFilling || !b.wayBack() {
+		t.Errorf("after 30 days: %+v, way back %v", state, b.wayBack())
+	}
+	b.undo(t)
+	b.wantTree(t, b.was)
+}
+
+// With the files only, a full restore that stops at the database has put back all
+// that was the copy's.
+func TestARestoreOfFilesOnlyThatStopsAtTheDatabase(t *testing.T) {
+	b := newLiveBench(t)
+	b.breaks = func(_ record, path string, args []string) bool {
+		return path == tarPath && slices.Contains(args, "--extract")
+	}
+	in := b.input()
+	in.FilesOnly = true
+	if _, err := b.s.putWordPressLive(context.Background(), b.live.ID, in, "test operator"); err == nil || !b.closed(t) {
+		t.Fatalf("it did not stop: %v", err)
+	}
+	b.breaks = nil
+	b.tools.failLoad = true
+	if _, err := b.s.restoreAccount(context.Background(), b.live.ID, RestoreInput{ExpectedRevision: b.live.Revision, Snapshot: liveBackup, Files: true, Databases: []string{"fixtureacct_wp"}, Reason: "By hand"}, "test operator"); err == nil {
+		t.Fatal("it ended well")
+	}
+	if state := b.liveState(t, false); state.State != LiveUndone || state.Undone == nil || state.Undone.ByRestore != restoredFiles || state.Undone.FilesFrom != nil {
+		t.Errorf("%+v %+v", state, state.Undone)
+	}
+}
+
 // What brings an open website back is not there, or not now: it stays open, with
 // every file, also when its disk limit is full.
 func TestAnOpenWebsiteIsNotClosedForNothing(t *testing.T) {
@@ -233,11 +402,11 @@ func TestAnOpenWebsiteIsNotClosedForNothing(t *testing.T) {
 					t.Errorf("%s: %v", name, err)
 				}
 				b.wantTree(t, want)
-				state := LiveDone
-				if half {
-					state = LiveFilling
+				state := LiveFilling
+				if !half && tc.step == "kept" {
+					state = LiveDone
 				}
-				if got := b.liveState(t, false); got.State != state || got.Closed || !b.watched(t) {
+				if got := b.liveState(t, false); got.State != state || got.Closed || !b.watched(t) || (got.Result != nil) == half {
 					t.Errorf("%s: %+v, watched %v", name, got, b.watched(t))
 				}
 			}
@@ -393,6 +562,10 @@ func TestPruneLeavesTheWayBack(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 	if got = forgets(list); len(got) != 1 || !slices.Equal(got[0], forgetArgs()) {
+		t.Errorf("%q", got)
+	}
+	// restic says nothing when there is no backup at all.
+	if got = forgets("\n", liveBackup); len(got) != 2 || !slices.Equal(got[1], forgetArgs()) {
 		t.Errorf("%q", got)
 	}
 	// An answer that cannot be read removes nothing.

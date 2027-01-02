@@ -868,8 +868,10 @@ func (s *store) leaveWordPressLive(id string) {
 // keepWordPressLive makes a copy that is live stay, whatever backup it had, or
 // backup. With backup a person, or the panel, says so, and then it is for a
 // website too that stopped halfway and was seen open. It answers the record as it
-// is then.
+// is then. One that stopped halfway and is closed at this moment is not kept,
+// because it would stay closed with nothing to put it back.
 func (s *store) keepWordPressLive(id, backup string) (wordPressLiveRecord, error) {
+	open := s.opensToVisitors(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var was wordPressLiveRecord
@@ -877,7 +879,7 @@ func (s *store) keepWordPressLive(id, backup string) (wordPressLiveRecord, error
 		return was, err
 	}
 	asked := backup != "" && was.State == LiveFilling && !was.SeenOpen.IsZero()
-	if backup != "" && was.Backup != backup || was.State != LiveDone && !was.left() && !asked {
+	if backup != "" && was.Backup != backup || was.State != LiveDone && !was.left() && !asked || was.State == LiveFilling && !open {
 		return was, nil
 	}
 	// It is being put back, or filled again.
@@ -890,6 +892,22 @@ func (s *store) keepWordPressLive(id, backup string) (wordPressLiveRecord, error
 	}
 	s.dropWayBack(id)
 	return was, nil
+}
+
+// opensToVisitors: the website of an account that exists does not answer 503 as
+// one that stopped halfway does.
+func (s *store) opensToVisitors(id string) bool {
+	s.mu.Lock()
+	items, err := s.records()
+	s.mu.Unlock()
+	r, there := accountRecord(items, id)
+	if err != nil || !there {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	closed, err := s.websiteClosed(ctx, r)
+	return err == nil && !closed
 }
 
 // wordPressLiveState says how far putWordPressLive came with a backup, and with
@@ -1014,7 +1032,7 @@ func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool,
 		return
 	}
 	database := slices.Contains(dbs, was.Database)
-	if !files && !database || failed && (was.State != LiveFilling || !was.Tables) {
+	if !files && !database || failed && was.State != LiveFilling {
 		return
 	}
 	work, cancel := backupContext(ctx, 2*time.Minute)
@@ -1039,6 +1057,7 @@ func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool,
 		note(err)
 		return
 	}
+	was.Result = nil // it has not the whole copy any more
 	if files {
 		was.Files, was.ByRestore = false, restoredFiles
 		s.restartPHP(work, r)
@@ -1049,6 +1068,10 @@ func (s *store) restoredWordPressLive(ctx context.Context, r record, files bool,
 	switch {
 	case closed:
 		note(s.writeBackup(wordPressLiveKey(id), was))
+	case !was.Tables && !was.Files && failed:
+		// Its database never was the copy's.
+		was.Undone = nil
+		note(s.endWordPressLive(id, was))
 	case !was.Tables && !was.Files:
 		was.ByRestore, was.Undone = restoredBoth, &WordPressLiveUndoResult{Restored: true}
 		note(s.endWordPressLive(id, was))
@@ -1082,6 +1105,11 @@ func wayBackGone(what string) error {
 // dump made once the website was closed, and nothing else is touched. It goes on
 // when the caller goes away, as every restore does, and the website answers 503
 // until all of it is there. After a failure it can be asked for again.
+//
+// What it may do to an open website depends on in.Seen (mayUndo), and is decided
+// here, from the website as it is now. An undo of a copy that is live is one try:
+// from then on the record is that of a website that stopped halfway and is open,
+// so when it does not work only a person has it put back.
 //
 // An open website is closed only once its files are unpacked and its dump is
 // there, and nothing is replaced on one that somebody opened meanwhile.
@@ -1132,20 +1160,30 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 	if was.Tables && !s.wordPressCopies.KeptDatabase(id, was.Database) {
 		return WordPressLiveUndoResult{}, wayBackGone("database " + was.Database)
 	}
+	done := was.State == LiveDone
+	if done {
+		was.State, was.SeenOpen = LiveFilling, was.Opened
+		if err = s.writeBackup(wordPressLiveKey(id), was); err != nil {
+			return WordPressLiveUndoResult{}, err
+		}
+	}
 	// What visitors get is what the file says, not what the record does.
 	door, err := s.websiteDoor(ctx, live)
 	if err != nil {
 		return WordPressLiveUndoResult{}, aboutLive(err)
 	}
 	closed, replaced := door == doorClosed, was.Tables || was.Files
-	if in.OnlyIfClosed && was.State == LiveFilling && (replaced || door == doorGone) && !(closed && was.SeenOpen.IsZero()) {
+	if (replaced || door == doorGone) && !was.mayUndo(in.Seen, closed, done) {
+		if !closed {
+			s.freeBackupLock(id) // nobody goes on with it soon
+		}
 		return WordPressLiveUndoResult{}, s.leaveOpen(id, was, errLiveWasOpen)
 	}
 	if replaced && door == doorOdd {
 		return WordPressLiveUndoResult{}, errLiveOddDoor
 	}
 	before := was
-	if replaced && was.State == LiveFilling && !(closed && was.SeenOpen.IsZero()) {
+	if replaced && !(closed && was.SeenOpen.IsZero()) {
 		was.reopened()
 	}
 	// An earlier try that stopped after it had put all of it back goes on below.
@@ -1184,7 +1222,7 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 			}
 			return s.leaveOpen(id, was, errLiveNowOpen)
 		}
-		was.State, was.SeenOpen = LiveFilling, time.Time{}
+		was.SeenOpen, was.Result = time.Time{}, nil
 		if err := save(); err != nil {
 			return err
 		}
@@ -1196,7 +1234,7 @@ func (s *store) undoWordPressLive(ctx context.Context, id string, in WordPressLi
 		return nil
 	}
 	if closed {
-		was.SeenOpen = time.Time{}
+		was.SeenOpen, was.Result = time.Time{}, nil
 		if err = save(); err != nil {
 			return WordPressLiveUndoResult{}, err
 		}

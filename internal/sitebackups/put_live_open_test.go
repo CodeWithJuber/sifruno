@@ -34,7 +34,7 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 	b.tells = nil
 	m.LiveDue(context.Background(), due)
 	m.Wait()
-	if len(b.undoIn) != 1 || !b.undoIn[0].OnlyIfClosed {
+	if len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoUnseen {
 		t.Fatalf("by itself: %+v", b.undoIn)
 	}
 	b, m, live, _ = leftClosed(t)
@@ -42,7 +42,7 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Wait()
-	if len(b.undoIn) != 1 || b.undoIn[0].OnlyIfClosed {
+	if len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoSawClosed {
 		t.Errorf("asked: %+v", b.undoIn)
 	}
 	// It opened while the job put it back: that ends the job at once.
@@ -50,8 +50,114 @@ func TestOnlyAPersonPutsAnOpenedWebsiteBack(t *testing.T) {
 	b = &liveBroker{fakeBroker: &fakeBroker{configured: true}, putErr: &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, undoErrs: slices.Repeat([]error{opened}, 9), open: true}
 	home, _ := homes(200)
 	m, live, from := liveManager(t, b, home)
-	if r := started(t, m, live, from); len(b.undoIn) != 1 || !b.undoIn[0].OnlyIfClosed || r.Website != LivePut || !r.PutBack {
+	if r := started(t, m, live, from); len(b.undoIn) != 1 || b.undoIn[0].Seen != hostaccounts.UndoSawFail || r.Website != LivePut || !r.PutBack {
 		t.Errorf("%d tries, %+v", len(b.undoIn), r)
+	}
+}
+
+func (b *liveBroker) seen() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, in := range b.undoIn {
+		out = append(out, in.Seen)
+	}
+	return out
+}
+
+// A live copy whose home page fails is put back at once or not by itself: people
+// use the website by the next try, and after a restart of the panel.
+func TestALiveCopyIsPutBackAtOnceOrByAPerson(t *testing.T) {
+	check := func(name string, b *liveBroker, m *Manager, id string, tries []string) {
+		t.Helper()
+		r := m.Live(id).Last
+		if !slices.Equal(b.seen(), tries) || b.website != "the copy" || r.Website != LivePut || !r.PutBack || r.PutBackWhat != "both" || !strings.Contains(r.Message, "alpha.example is open, with what beta.example has. It could not be put back at once, so it was left open") || !strings.Contains(r.Next, "Press Put the website back") || !strings.Contains(r.Next, "Keep it as it is") {
+			t.Fatalf("%s: %q, website %q, %+v", name, b.seen(), b.website, r)
+		}
+		for range 3 {
+			m.LiveDue(context.Background(), m.now().Add(5*time.Hour))
+			m.Wait()
+		}
+		if got := m.Live(id).Last; len(b.undoIn) != len(tries) || *got != *r {
+			t.Errorf("%s: later %q, %+v", name, b.seen(), got)
+		}
+		if _, err := m.PutBackAgain(context.Background(), id, LivePut, "admin"); err != nil {
+			t.Fatal(name, err)
+		}
+		m.Wait()
+		if got := b.seen(); got[len(got)-1] != hostaccounts.UndoSawOpen || b.website != "live as it was" || m.Live(id).Last.Website != LiveRestored {
+			t.Errorf("%s: asked %q, %+v", name, got, m.Live(id).Last)
+		}
+	}
+	b := &liveBroker{fakeBroker: &fakeBroker{configured: true}, undoErrs: []error{storageAway}}
+	home, _ := homes(200, 500)
+	m, live, from := liveManager(t, b, home)
+	r := started(t, m, live, from)
+	if !strings.Contains(r.Detail, "Connection timed out") {
+		t.Errorf("the reason: %q", r.Detail)
+	}
+	check("the storage was away", b, m, live.ID, []string{hostaccounts.UndoSawFail, hostaccounts.UndoUnseen})
+
+	b = &liveBroker{fakeBroker: &fakeBroker{configured: true}, website: "the copy"}
+	m, live, from = liveManager(t, b, home)
+	job := LiveJob{Phase: LiveRestoring, StartedAt: m.now(), Actor: "admin", Copy: from.Account.ID, CopyDomain: from.Account.Domain, What: "both", Snapshot: snapE}
+	m.site(&m.st, live.ID).Live = &liveState{LiveJob: job, Domain: live.Domain, By: "admin", Why: "Its home page did not answer."}
+	b.website = "the copy"
+	m.ResumeLive()
+	m.Wait()
+	check("the panel was restarted", b, m, live.ID, []string{hostaccounts.UndoUnseen})
+}
+
+// A press for a closed website is not kept for one that is opened before its next
+// try, and the page says that.
+func TestAPressForAClosedWebsiteEndsWhenItOpens(t *testing.T) {
+	opened := &hostaccounts.BackupError{Step: "open", Detail: "The website has been open since it was closed."}
+	b, m, live, _ := leftClosed(t)
+	b.undoErrs = []error{storageAway, opened}
+	if _, err := m.PutBackAgain(context.Background(), live.ID, LiveClosed, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	b.open = true
+	b.mu.Unlock()
+	m.Wait()
+	r := m.Live(live.ID).Last
+	if got := b.seen(); !slices.Equal(got, []string{hostaccounts.UndoSawClosed, hostaccounts.UndoUnseen}) || r.Website != LivePut || !r.PutBack || !strings.Contains(r.Message, "It was opened meanwhile, so it was left as it is.") {
+		t.Errorf("%q, %+v", got, r)
+	}
+	// So is one for an open website only for its first try.
+	b.undoIn, b.undoErrs = nil, []error{storageAway, opened}
+	if _, err := m.PutBackAgain(context.Background(), live.ID, LivePut, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	r = m.Live(live.ID).Last
+	if got := b.seen(); !slices.Equal(got, []string{hostaccounts.UndoSawOpen, hostaccounts.UndoUnseen}) || r.Website != LivePut || !strings.Contains(r.Message, "did not work this time") || !strings.Contains(r.Detail, "Connection timed out") {
+		t.Errorf("%q, %+v", got, r)
+	}
+}
+
+// A backup that was gone and is listed again can be gone back to.
+func TestABackupThatIsThereAgain(t *testing.T) {
+	b, m, live, _ := leftClosed(t)
+	b.open = true
+	m.LiveDue(context.Background(), m.now())
+	b.undoErrs = []error{&hostaccounts.BackupError{Step: "gone", Detail: "The backup is not in the backup storage any more."}}
+	if _, err := m.PutBackAgain(context.Background(), live.ID, LivePut, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	for _, tc := range []struct {
+		id   string
+		back bool
+	}{{strings.Repeat("1", 64), false}, {snapE, true}} {
+		b.listed = []hostaccounts.Snapshot{{ID: tc.id}}
+		if list, err := m.Snapshots(context.Background(), live.ID); err != nil || len(list) != 1 {
+			t.Fatal(list, err)
+		}
+		if r := m.Live(live.ID).Last; r.PutBack != tc.back || r.NoWayBack == tc.back {
+			t.Errorf("%s: %+v", tc.id[:8], r)
+		}
 	}
 }
 

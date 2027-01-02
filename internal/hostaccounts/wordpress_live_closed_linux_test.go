@@ -263,7 +263,7 @@ func TestAnOpenWebsiteWithNothingReplacedIsEnded(t *testing.T) {
 	b.lockFree(t)
 }
 
-// An undo of a live copy that cannot close it leaves it live, and watched.
+// An undo of a live copy that cannot close it leaves it open with all of its copy, and watched.
 func TestUndoThatCannotCloseALiveWebsite(t *testing.T) {
 	b := newLiveBench(t)
 	if _, err := b.put(t); err != nil {
@@ -273,7 +273,7 @@ func TestUndoThatCannotCloseALiveWebsite(t *testing.T) {
 	if _, err := b.s.undoWordPressLive(context.Background(), b.live.ID, b.undoInput(), "test operator"); err == nil {
 		t.Fatal("it ended well")
 	}
-	if state := b.liveState(t, false); state.State != LiveDone || state.Undone != nil || !b.watched(t) || b.closed(t) {
+	if state := b.liveState(t, false); state.State != LiveFilling || state.Result == nil || !b.watched(t) || b.closed(t) {
 		t.Errorf("state %+v, watched %v", state, b.watched(t))
 	}
 	if got := b.undo(t); got.DatabaseFrom == nil || got.FilesFrom == nil {

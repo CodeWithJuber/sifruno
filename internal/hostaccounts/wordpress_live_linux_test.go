@@ -218,7 +218,7 @@ func (b *liveBench) input() WordPressLiveInput {
 }
 
 func (b *liveBench) undoInput() WordPressLiveUndoInput {
-	return WordPressLiveUndoInput{ExpectedRevision: b.live.Revision, Backup: liveBackup, Reason: "Go back"}
+	return WordPressLiveUndoInput{ExpectedRevision: b.live.Revision, Backup: liveBackup, Seen: UndoSawOpen, Reason: "Go back"}
 }
 
 func (b *liveBench) closed(t *testing.T) bool {

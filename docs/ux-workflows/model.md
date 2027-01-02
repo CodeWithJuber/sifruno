@@ -2,7 +2,7 @@
 
 ## What became of it
 
-The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2026-12-26 and was checked in the code. The numbers are those of section 2.
+The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2027-01-02 and was checked in the code of release 0.9.8. The numbers are those of section 2.
 
 | Finding | Now |
 | --- | --- |
@@ -11,11 +11,11 @@ The audit below is of 2026-12-08 and is kept as written; "today" in it means tha
 | D4 One website on several logins | Still so. One owner for each website is not built |
 | D5 Hosting accounts that are not websites | Still so; the page is under More |
 | D6, D7, D8 Suspending | Built: suspend a customer with a reason, and corrected words |
-| D9 Limits and plans | Built: limits with their use, and named plans |
+| D9 Limits and plans | Built: limits with their use, and named plans, which also say what customers can use and how many mailboxes, databases and extra domains they can have |
 | D12 WHMCS | Built: a client's login, sign-in, plans and use |
 | D13 A move brings no customer | Still so: the admin gives the moved website to a customer afterwards. Mailboxes and forwarders can come along |
 | Several logins for one customer | Built: People who can sign in, on Account |
-| Resellers | First part built: a customer gives logins to customers of its own. Making websites for them is being built |
+| Resellers | Built: a customer gives logins to customers of its own, and makes websites for them when an admin lets it. A reseller cannot suspend, delete or move a website |
 
 `internal/accesspolicy`, which section 6 meant for resellers, is not used by the panel. What is still open for both roles is in [ux-workflows.md](../ux-workflows.md#still-open).
 

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Backups this server can add to but not delete",
+    "locale": "en",
+    "output": "add-only-backups.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "security": { "label": "Decides, or runs as root" },
+        "database": { "label": "What is kept" },
+        "messagebus": { "label": "Waits for a person" },
+        "external": { "label": "On the storage server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 56, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "helper", "type": "security", "label": "Panel helper", "sublabel": "encrypts backups", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "check", "type": "security", "label": "Nightly check", "sublabel": "with the same key", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "bad", "type": "messagebus", "label": "Not locked", "sublabel": "it says so, and why", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "key", "type": "external", "label": "Its SSH key", "sublabel": "starts rclone only", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "rclone", "type": "external", "label": "rclone", "sublabel": "append-only", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "no", "type": "security", "label": "Refused", "sublabel": "so it says: Locked", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "store", "type": "database", "label": "Backups", "sublabel": "in their own folder", "row": 4, "col": 0, "size": [152, 60] },
+    { "id": "clean", "type": "external", "label": "Clean-up", "sublabel": "once a week, there", "row": 4, "col": 1, "size": [152, 60] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "Storage server", "wraps": ["key", "rclone", "store", "no", "clean"] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "helper", "to": "key", "label": "sends", "variant": "emphasis" },
+    { "id": "e2", "from": "key", "to": "rclone", "label": "opens", "variant": "emphasis" },
+    { "id": "e3", "from": "rclone", "to": "store", "label": "adds", "variant": "emphasis" },
+    { "id": "e4", "from": "check", "to": "key", "label": "tries to delete" },
+    { "id": "e5", "from": "rclone", "to": "no", "label": "delete", "variant": "security" },
+    { "id": "e6", "from": "check", "to": "bad", "label": "not refused", "variant": "security" },
+    { "id": "e7", "from": "clean", "to": "store", "label": "old ones" }
+  ]
+}

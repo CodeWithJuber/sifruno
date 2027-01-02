@@ -2,7 +2,9 @@
 
 To use it:
 
-- [installation.md](installation.md): install on a fresh AlmaLinux 9 server, update it, go back, rebuild it, or build and run the panel from source.
+- [features.md](features.md): every feature by job, where it is in the panel, who can use it and how to turn it on.
+- [installation.md](installation.md): install on a fresh AlmaLinux 9 server, update it, go back, rebuild it, or build and run the panel from source. It also has the guide of each part you turn on, such as DNS, email, the firewalls and AI help.
+- [translations.md](translations.md): the panel's languages, and how to add or correct a line.
 
 To understand it:
 

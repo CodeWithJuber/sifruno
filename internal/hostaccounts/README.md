@@ -7,7 +7,8 @@ and SFTP keys, which the first part below describes. Every other root step of
 the panel came to the same broker since, each as a fixed, typed operation with
 a section of its own: the web server and PHP, certificates, WordPress, files,
 Git, backups, scheduled jobs, DNS zones, email, and moves in and out. A
-website's databases and their users are `internal/dbhost`'s.
+website's databases and their users are `internal/dbhost`'s. In the panel and
+in the guides the broker is called the Panel helper.
 
 The broker requires an explicitly declared dedicated root-owned state directory
 (0700), managed homes parent (0755), and root-owned nonwritable socket parent
@@ -27,11 +28,17 @@ create, below), nologin; /usr/bin/passwd,
 chage, kill (which runs only as an account's own user, see Processes),
 systemctl (`daemon-reload` and `list-units` of one slice, see Resource
 limits, `kill` of a site run's own scope, `show` of the updater's unit, see
-Updates, and `show`, `reset-failed` and `restart` of a service of the fixed
-list, see Services), journalctl (the last lines of such a service, see
+Updates, `show`, `reset-failed` and `restart` of a service of the fixed
+list, see Services, `enable`, `disable`, `stop` and `show` of an app's own
+units, see An app in a container, and `show`, `enable` and `disable` of
+firewalld and fail2ban, see Firewall and sign-in blocking), journalctl (the last lines of such a service, see
 Services), systemd-run, setpriv and env (a site run's transient scope,
 its drop to the account's user and its environment, see WordPress; and the
-updater's unit, see Updates).
+updater's unit, see Updates). Some sections below need more of them, each
+named there: dnf-3 (PHP versions, ClamAV and fail2ban), firewall-cmd,
+firewall-offline-cmd and fail2ban-client, clamscan, podman, ssh, ssh-keyscan
+and rsync (moves and storage), and mariadb and mariadb-dump (backups and
+copies).
 Arguments are fixed typed options and validated account identity. Subprocesses
 have fixed credential-free locale/PATH, no shell and bounded output. A command
 that changes no account file (passwd, chage, a systemctl listing, xfs_quota)
@@ -1208,6 +1215,9 @@ A log can name mail addresses, visitors' addresses and websites' errors, so
 the panel gives it to an admin's own session only.
 
 ## Firewall and sign-in blocking
+
+How this fits with the web application firewall and the malware scan, in a
+picture: [What guards a website](../../docs/architecture.md#what-guards-a-website).
 
 The panel's admin sees whether firewalld runs and what its default zone lets
 in, turns on sign-in blocking (fail2ban with its firewalld action), lists and
@@ -2676,9 +2686,15 @@ and reads nothing that a repository holds. Proof on the dev VM:
   repository never leaves the website, and there is no operation that puts one
   account's files into another's. Needs a helper of the same release.
 
+![The website's own user reads the pull requests of its repository. For a new one the panel has a hosting account made, sets a password, then adds the files, and asks for a certificate. New commits update the files. When the pull request is closed, the account and its files are taken away.](../../docs/diagrams/git-previews.svg)
+
 A preview's account is made with the operations any website's is made with:
 create, plan, web, a password for the whole website (`/`, under Protected
-folders), files, and delete.
+folders), files, and delete. The password is there before the first file. A
+preview has the website's PHP version and limits, 1 GiB of disk and no
+database; there are at most 3 for a website and 10 on a server. It is taken
+away when its pull request or branch is gone in two looks in a row, after 14
+days without a commit, and with the website.
 
 ## Terminal
 
@@ -2758,8 +2774,9 @@ it, in every terminal.
 
 ## Backups
 
-Website backups go to an SFTP storage server with restic 0.20.0, which the
-installer puts at `/usr/local/lib/sifruno/restic` (root, 0755). The broker
+Website backups go to a storage server over SSH with restic 0.20.0: over SFTP,
+or to rclone on storage that this server can only add to (`append_only`, below).
+The installer puts restic at `/usr/local/lib/sifruno/restic` (root, 0755). The broker
 checks the binary's sha256 against the pin in `backup.go` before every run.
 Each operation is fixed and typed; nothing goes through a shell.
 
@@ -2825,6 +2842,8 @@ and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
 `StrictHostKeyChecking=yes`, only the broker's key and known_hosts, no agent,
 no password prompt and no forwarding. Every word is checked to hold no space,
 quote or backslash, so the split gives back exactly that argument list.
+
+![The Panel helper sends encrypted backups with an SSH key that starts only rclone on the storage server. rclone adds new files and refuses to delete or change one. A nightly check tries that and says Locked, or Not locked when it was not refused. Old backups are removed on the storage server itself.](../../docs/diagrams/add-only-backups.svg)
 
 An append-only target (`append_only`, `backup_lock.go`) is one where this
 server can add backups and not delete them. The same ssh command goes to
@@ -3153,7 +3172,7 @@ cannot run, or finds a difference, answers `passed: false` with the step.
 
 Limits for now:
 
-- SFTP only; S3 later.
+- Storage over SSH only, SFTP or append-only with rclone; S3 later.
 - A database with an Oracle-mode package, or with a view that no longer
   works, is not backed up.
 - A trigger, view, routine or event is made in the database's own default
@@ -3167,7 +3186,9 @@ Limits for now:
   last 7 days, 7 daily and 4 weekly of a deleted site, or of one from
   another server, until they are removed by hand.
 - The server copy goes to the same storage as the websites' backups, so
-  whoever can delete there deletes both, and one password opens both.
+  whoever can delete there deletes both, and one password opens both. On an
+  append-only target that is the storage server's own administrator, not
+  root here.
 - A server copy comes back by hand and brings back the panel's state only.
   The broker's is there to look something up: websites are made again and
   restored from their own backups. PowerDNS's zones and its key, mail and
@@ -3521,6 +3542,8 @@ account is resumed. Deleting a mailbox or turning email off deletes them. They
 are in the mail server's own nightly copy, and in no backup of a website.
 
 ### Mail queue
+
+![A message from a mail app, webmail or a website goes to the mail server with a mailbox's password, waits in the mail queue and leaves for the other server. A message from outside passes the spam filter to a mailbox, or through a forwarder into the same queue. An admin lists the queue, tries again or removes, and sees the envelope only.](../../docs/diagrams/email-path.svg)
 
 The messages that wait to leave the server, for the panel's admin
 (`mailqueue.go`, `store_mailqueue.go`, `mailqueue_linux.go`). They are the

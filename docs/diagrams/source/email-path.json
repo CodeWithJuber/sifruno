@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "The way of a message",
+    "locale": "en",
+    "output": "email-path.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": { "label": "A person or program" },
+        "security": { "label": "Runs as root" },
+        "cloud": { "label": "The mail server" },
+        "database": { "label": "What is kept" },
+        "messagebus": { "label": "Waits for its turn" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 56, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "app", "type": "frontend", "label": "Mail app", "sublabel": "or webmail, a website", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "smtp", "type": "cloud", "label": "Mail server", "sublabel": "wants a password", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "queue", "type": "messagebus", "label": "Mail queue", "sublabel": "tries again by itself", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "dest", "type": "external", "label": "Other server", "sublabel": "may say: later", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "in", "type": "external", "label": "Other server", "sublabel": "a message comes in", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "spam", "type": "cloud", "label": "Spam filter", "sublabel": "gives it a score", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "box", "type": "database", "label": "Mailbox", "sublabel": "inbox or Junk", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "helper", "type": "security", "label": "Panel helper", "sublabel": "list, try now, remove", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "admin", "type": "frontend", "label": "Admin", "sublabel": "Mail queue page", "row": 4, "col": 1, "size": [152, 60] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "app", "to": "smtp", "label": "sends", "variant": "emphasis" },
+    { "id": "e2", "from": "smtp", "to": "queue", "label": "waits", "variant": "emphasis" },
+    { "id": "e3", "from": "queue", "to": "dest", "label": "leaves", "variant": "emphasis" },
+    { "id": "e4", "from": "in", "to": "spam", "label": "port 25", "variant": "emphasis" },
+    { "id": "e5", "from": "spam", "to": "box", "label": "delivered", "variant": "emphasis" },
+    { "id": "e6", "from": "spam", "to": "queue", "label": "forwarded" },
+    { "id": "e7", "from": "admin", "to": "helper", "label": "asks" },
+    { "id": "e8", "from": "helper", "to": "queue", "label": "envelope" }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "A pull request gets an address of its own",
+    "locale": "en",
+    "output": "git-previews.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Runs as root" },
+        "cloud": { "label": "On the server" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 56, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "pr", "type": "external", "label": "Pull request", "sublabel": "same repository only", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "user", "type": "backend", "label": "Website’s user", "sublabel": "has the Git key", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "panel", "type": "backend", "label": "The panel", "sublabel": "looks every 5 minutes", "row": 1, "col": 1, "size": [152, 60] },
+    { "id": "acct", "type": "security", "label": "Hosting account", "sublabel": "one for each preview", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "pass", "type": "security", "label": "Password", "sublabel": "before any file", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "files", "type": "backend", "label": "Files", "sublabel": "of the last commit", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "cert", "type": "backend", "label": "Certificate", "sublabel": "or it stays on http", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "addr", "type": "cloud", "label": "Preview address", "sublabel": "prN-….sslip.io", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "gone", "type": "security", "label": "Taken away", "sublabel": "account and files", "row": 4, "col": 0, "size": [152, 60] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "user", "to": "pr", "label": "reads" },
+    { "id": "e2", "from": "user", "to": "panel", "label": "list", "variant": "emphasis" },
+    { "id": "e3", "from": "panel", "to": "acct", "label": "makes", "variant": "emphasis" },
+    { "id": "e4", "from": "acct", "to": "pass", "label": "then", "variant": "emphasis" },
+    { "id": "e5", "from": "pass", "to": "files", "label": "then", "variant": "emphasis" },
+    { "id": "e6", "from": "files", "to": "cert", "label": "then", "variant": "emphasis" },
+    { "id": "e7", "from": "cert", "to": "addr", "label": "ready", "variant": "emphasis" },
+    { "id": "e8", "from": "panel", "to": "files", "label": "updates", "variant": "dashed" },
+    { "id": "e9", "from": "addr", "to": "gone", "label": "closed", "variant": "security" }
+  ]
+}

@@ -89,8 +89,8 @@
     {
       "id": "broker",
       "type": "security",
-      "label": "Root broker",
-      "sublabel": "a fixed list of actions",
+      "label": "Panel helper",
+      "sublabel": "the root broker",
       "row": 0,
       "col": 2,
       "size": [
@@ -162,7 +162,7 @@
       "id": "storage",
       "type": "external",
       "label": "Backup storage",
-      "sublabel": "encrypted, over SFTP",
+      "sublabel": "encrypted, over SSH",
       "row": 0,
       "col": 4,
       "size": [
@@ -223,10 +223,10 @@
       "id": "db",
       "from": "panel",
       "to": "mariadb",
-      "label": "makes databases",
+      "label": "creates",
       "labelAt": [
-        392,
-        188
+        366,
+        182
       ]
     },
     {

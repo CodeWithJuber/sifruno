@@ -2,7 +2,7 @@
 
 ## What became of it
 
-The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2026-12-26 and was checked in the code. The gaps' numbers are those of section 2.
+The audit below is of 2026-12-08 and is kept as written; "today" in it means that day. This table is of 2027-01-02 and was checked in the code of release 0.9.8. The gaps' numbers are those of section 2.
 
 | Gap | Now |
 | --- | --- |
@@ -16,10 +16,10 @@ The audit below is of 2026-12-08 and is kept as written; "today" in it means tha
 | 8 SFTP | A guide for each app is built. Keys only, by design |
 | 9 Sessions and recovery | Sessions are built. There is no "forgot password": the host makes a new setup link |
 | 10 First sign-in | Built: a welcome that names the panel's address, and the link by email |
-| 11 Usage and limits | Built: use beside each limit with a warning from 80%, and CPU and memory over time |
-| 14 Email | Built: mailboxes, forwarders and a catch-all on a server that hosts email, with a link to webmail |
-| 15 WordPress tools | Partly: updates, for the admin only |
-| 16 Another website by itself | Open: only an admin makes websites |
+| 11 Usage and limits | Built: use beside each limit with a warning from 80%, and CPU, memory, disk and traffic over time |
+| 14 Email | Built: mailboxes, forwarders, a catch-all, automatic replies and spam settings on a server that hosts email, with a link to webmail |
+| 15 WordPress tools | Partly: WordPress admin opens signed in for the customer too. Updates are for the admin only. A test copy is for the admin, and for a reseller that makes websites |
+| 16 Another website by itself | Partly: a reseller makes websites when an admin lets it. Any other customer asks its host |
 | 17 Cron output, log statistics | Open |
 
 Several people for one customer, which the audit did not ask for, are on Account. What is still open for both roles is in [ux-workflows.md](../ux-workflows.md#still-open).

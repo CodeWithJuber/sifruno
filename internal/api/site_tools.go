@@ -32,7 +32,9 @@ type WebsiteCron struct {
 	ServerTime string           `json:"server_time" doc:"The server's clock, RFC 3339 with its UTC offset. Schedules run on this clock."`
 	Revision   uint64           `json:"revision" doc:"The hosting account's revision. A change sends it back as expected_revision."`
 	State      string           `json:"state" doc:"The hosting account's state. A suspended account runs no jobs."`
-	Recorded   bool             `json:"recorded" doc:"false when the installed crontab keeps no record of how its jobs end, such as one from before an update. Saving the list again changes that."`
+	Recorded   bool             `json:"recorded" doc:"false when the installed crontab keeps no record of how its jobs end, such as one from before an update. Saving the list again changes that, unless record_fault is true. No job then has a run here."`
+	// RecordFault leaves out where the file is: a customer can read this.
+	RecordFault bool `json:"record_fault,omitempty" doc:"true when this server could not write the file that keeps how jobs end. They run as usual; saving the list again tries once more."`
 }
 
 // WebsiteCronJob is one installed job.
@@ -324,7 +326,7 @@ func siteToolsReadError(err error, recovery string) error {
 }
 
 func websiteCron(res hostaccounts.CronResult) WebsiteCron {
-	out := WebsiteCron{Jobs: make([]WebsiteCronJob, 0, len(res.Jobs)), MaxJobs: hostaccounts.MaxCronJobs, ServerTime: res.ServerTime, Revision: res.Account.Revision, State: res.Account.State, Recorded: res.Recorded}
+	out := WebsiteCron{Jobs: make([]WebsiteCronJob, 0, len(res.Jobs)), MaxJobs: hostaccounts.MaxCronJobs, ServerTime: res.ServerTime, Revision: res.Account.Revision, State: res.Account.State, Recorded: res.Recorded, RecordFault: res.RecordFault}
 	for _, j := range res.Jobs {
 		job := WebsiteCronJob{Schedule: j.Schedule, Command: j.Command, NextRun: j.NextRun, RunningSince: j.RunningSince}
 		if run := j.LastRun; run != nil {

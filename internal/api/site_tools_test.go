@@ -284,6 +284,9 @@ func TestWebsiteCronSaysHowTheLastRunsEnded(t *testing.T) {
 	if got.Jobs[1].LastRun != nil || got.Jobs[1].RunningSince != "2026-11-24T09:59:00+04:00" || got.Jobs[2].LastRun != nil || got.Jobs[2].RunningSince != "" {
 		t.Errorf("running and new: %s", w.Body)
 	}
+	if strings.Contains(w.Body.String(), "record_fault") || !websiteCron(hostaccounts.CronResult{RecordFault: true}).RecordFault {
+		t.Errorf("record_fault is not what the Panel helper said: %s", w.Body)
+	}
 	if strings.Count(w.Body.String(), `"last_run"`) != 1 {
 		t.Errorf("a run that is not known is sent: %s", w.Body)
 	}

@@ -29,6 +29,9 @@ export interface WebsiteCron {
   // false: the installed jobs keep no record of how they end (an update came
   // after they were saved, or they were changed outside the panel).
   recorded: boolean;
+  // The server could not write the file that keeps how jobs end, so saving
+  // them again may not help either.
+  record_fault?: true;
 }
 export type LogKind = "access" | "error";
 // lines hold what visitors sent: they are shown as text, never as markup.
@@ -239,6 +242,16 @@ export function cronRunWords(job: CronEntry, locale?: string): CronRunWords[] {
   return out.length ? out : [{ tone: "neutral", text: "Not known yet" }];
 }
 
+// Why no result is kept, for who reads the page: what happened, what it
+// means, and the next step. The step for a fault of the server is an admin's;
+// a customer's page names the host there.
+export function cronNotKept(cron: WebsiteCron): { why: string; next: string; button: string; fault: boolean } | undefined {
+  if (cron.recorded || cron.jobs.length === 0) return undefined;
+  return cron.record_fault
+    ? { fault: true, why: "How these jobs end cannot be kept: the server could not write the file that does it. The jobs run as usual.", next: "Check that the server's disk has room and that the folder under Technical details belongs to root, with no right to write for others. Then try again.", button: "Try again" }
+    : { fault: false, why: "How these jobs end is not kept: they were saved before the panel could do that, or changed outside it.", next: "Save them again, and each job's next run shows here. The jobs stay as they are listed.", button: "Save them again" };
+}
+
 // From this share of a limit the panel warns that it is close: the disk
 // gauge changes colour and the Overview says so.
 export const usageWarningPercent = 80;
@@ -303,7 +316,8 @@ function parseCronRun(v: unknown): CronRun | undefined {
 
 export function parseWebsiteCron(v: unknown): WebsiteCron | undefined {
   if (!object(v) || !Array.isArray(v.jobs) || v.jobs.length > maxJobs || v.max_jobs !== maxJobs || !runTime(v.server_time) || v.server_time === "") return undefined;
-  if (!whole(v.revision) || v.revision < 1 || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state) || !(v.recorded === undefined || typeof v.recorded === "boolean")) return undefined;
+  if (!whole(v.revision) || v.revision < 1 || !text(v.state) || !/^[a-z_]{1,40}$/.test(v.state) || !(v.recorded === undefined || typeof v.recorded === "boolean") || !(v.record_fault === undefined || typeof v.record_fault === "boolean")) return undefined;
+  const recorded = v.recorded !== false;
   const jobs: CronEntry[] = [];
   for (const j of v.jobs) {
     if (!object(j) || !text(j.schedule) || !text(j.command) || !runTime(j.next_run)) return undefined;
@@ -318,9 +332,11 @@ export function parseWebsiteCron(v: unknown): WebsiteCron | undefined {
       if (!run) return undefined;
       job.last_run = run;
     }
+    // A run from before the record stopped may not be the last one.
+    if (!recorded) { delete job.last_run; delete job.running_since; }
     jobs.push(job);
   }
-  return { jobs, max_jobs: maxJobs, server_time: v.server_time as string, revision: v.revision, state: v.state, recorded: v.recorded !== false };
+  return { jobs, max_jobs: maxJobs, server_time: v.server_time as string, revision: v.revision, state: v.state, recorded, ...(v.record_fault ? { record_fault: true as const } : {}) };
 }
 
 export function parseWebsiteLog(v: unknown, kind: LogKind): WebsiteLog | undefined {

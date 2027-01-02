@@ -250,6 +250,18 @@ test("a job's last run is read strictly and said in words", () => {
     assert.equal(api.parseWebsiteCron(withRun(change)), undefined, JSON.stringify(change));
   }
   assert.equal(api.parseWebsiteCron(cron({ recorded: "no" })), undefined);
+  // While no record is kept, an old run is not called the last one.
+  assert.deepEqual(api.parseWebsiteCron({ ...withRun({ last_run: failed, running_since: at }), recorded: false }), cron({ recorded: false }));
+
+  // Why, and what to do: saving again helps, or the server's file is at fault.
+  assert.equal(api.cronNotKept(cron({ recorded: true })), undefined);
+  assert.equal(api.cronNotKept(cron({ recorded: false, jobs: [] })), undefined);
+  assert.match(api.cronNotKept(cron({ recorded: false })).next, /^Save them again/);
+  const fault = api.parseWebsiteCron(cron({ recorded: false, record_fault: true }));
+  assert.equal(fault.record_fault, true);
+  assert.match(api.cronNotKept(fault).why, /could not write the file/);
+  assert.doesNotMatch(api.cronNotKept(fault).next, /[Ss]ave them again/);
+  assert.equal(api.parseWebsiteCron(cron({ record_fault: "yes" })), undefined);
 
   const words = (change) => api.cronRunWords({ ...cron().jobs[0], ...change }, "en-GB").map((w) => [w.tone, w.text, w.when]);
   const when = "24 Nov 2026, 10:05";

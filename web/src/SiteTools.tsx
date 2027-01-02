@@ -17,7 +17,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import { TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/format";
-import { commandProblem, cronPresets, cronRunWords, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
+import { commandProblem, cronNotKept, cronPresets, cronRunWords, diskUse, getLog, logSummary, maxJobs, normalizeSchedule, scheduleProblem, scheduleWords, serverClock, serverZone } from "@/lib/site-tools-api";
 import type { CronJob, LogKind, WebsiteCron, WebsiteLog } from "@/lib/site-tools-api";
 import type { Website, WebsiteUsage } from "@/lib/websites-api";
 import { onlyYourHostCan } from "@/lib/your-host";
@@ -65,6 +65,7 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
   const failure = cron.failure;
   const removingJob = removing === undefined ? undefined : cron.jobs[removing];
   const zone = cron.cron ? serverZone(cron.cron.server_time) : "";
+  const notKept = cron.cron && cronNotKept(cron.cron);
 
   const remove = async (index: number) => {
     afterRemove.current = null;
@@ -81,9 +82,14 @@ export function SiteCronSection({ site, onRevision }: { site: Website; onRevisio
     {cron.cron && (cron.jobs.length === 0
       ? <div className="border-t border-border pt-4 text-sm text-muted-foreground" data-testid="cron-empty">No cron jobs yet. A cron job runs a command on a schedule, such as WordPress's own cron.</div>
       : <CronTable cron={cron.cron} headingId={`${ids}-heading`} zone={zone} busy={cron.busy} onRemove={(index) => { cron.reset(); setRemoving(index); }} />)}
-    {cron.cron && !cron.cron.recorded && cron.jobs.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm" data-testid="cron-not-recorded">
-      <span className="max-w-prose min-w-0 grow basis-64">How these jobs end is not kept: they were saved before the panel could do that, or changed outside it. Save them again, and each job's next run shows here. The jobs stay as they are listed.</span>
-      <BusyButton type="button" variant="outline" size="sm" busy={cron.busy === "again"} disabled={Boolean(cron.busy)} busyLabel="Saving…" onClick={() => { cron.reset(); void cron.again(); }} data-testid="cron-again">Save them again</BusyButton>
+    {notKept && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm" data-testid="cron-not-recorded">
+      <div className="flex max-w-prose min-w-0 grow basis-64 flex-col gap-1" role={cron.tried ? "alert" : undefined}>
+        {cron.tried && !cron.busy && <span className="font-medium" data-testid="cron-again-failed">{notKept.fault ? "It did not work: the file still could not be written." : "It did not work: something outside the panel changed the jobs again."}</span>}
+        <span>{notKept.why}</span>
+        <span>{notKept.fault && viewer.restricted ? onlyYourHostCan("put that right", hostName) : notKept.next}</span>
+        {notKept.fault && !viewer.restricted && <Disclosure label="Technical details" technical>/usr/local/lib/sifruno/bin/cron-run.sh</Disclosure>}
+      </div>
+      <BusyButton type="button" variant="outline" size="sm" busy={cron.busy === "again"} disabled={Boolean(cron.busy)} busyLabel="Saving…" onClick={() => { cron.reset(); void cron.again(); }} data-testid="cron-again">{notKept.button}</BusyButton>
     </div>}
     {cron.full && <div className="text-sm text-muted-foreground" data-testid="cron-full">{maxJobs} cron jobs is the most a website can have. Remove one to add another.</div>}
     {!adding && removing === undefined && <Outcome text={cron.notice} testId="cron-outcome" />}

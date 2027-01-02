@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## [0.9.9] - 2027-01-02
+
+A repair of 0.9.8 for servers whose panel opens from other computers, those
+installed with `--panel-host`. Update to this release, not to 0.9.8. If 0.9.8 is
+on such a server already, follow [Going on from 0.9.8](docs/installation.md#going-on-from-098)
+first: until then its Update button cannot work.
+
+### Fixed
+
+- **The Panel helper starts again after the update.** 0.9.8 gave the helper a new
+  start option on servers with `--panel-host`, and the helper refused to start
+  because its records did not have it. The panel opened, but websites could not
+  be listed or changed ("The server did not answer with the hosting accounts")
+  and **Updates** waited for the Panel helper. Websites and their files were not
+  touched and kept running.
+- **Search finds a website's malware scan.** Typing "malware" or "virus" with a
+  website's name opens the scan on its **Protection** page. Before, only the
+  server's Security page came up.
+- **`get.sh --help` names every option** of the installer: `--dns-second`,
+  `--containers`, `--waf` and `--protect-signins` were missing from the list.
+
+## [0.9.8] - 2027-01-02
+
+**Do not install this release on a server with `--panel-host`: its Panel helper
+does not start there. Take 0.9.9.**
+
+A status page, previews of pull requests, a test copy that can go live, your own
+brand, AI assistants that can ask about your websites, the panel in Arabic, and
+the firewall on AlmaLinux 9.9.
+After an update the **Security** page shows its score and **Server** has the mail
+queue; everything else waits until somebody turns it on. There is nothing to do
+before you update. With 0.9.7 on AlmaLinux 9.9, update first and turn the
+firewall or sign-in blocking on afterwards.
+
 ### Added
 
 - **Put a test copy live.** A test copy's page and its website's page have
@@ -18,27 +52,8 @@
   the page has **Put the website back**. A website that somebody has opened
   meanwhile is never changed by itself: you put it back, or choose **Keep it as it
   is**. Afterwards the page leads to that backup, which is the way back. Whoever
-  has both websites can do it, customers too.
-
-### Fixed
-
-- **Search finds a website's malware scan.** Typing "malware" or "virus" with a
-  website's name opens the scan on its **Protection** page. Before, only the
-  server's Security page came up.
-- **`get.sh --help` names every option** of the installer: `--dns-second`,
-  `--containers`, `--waf` and `--protect-signins` were missing from the list.
-
-## [0.9.8] - 2027-01-02
-
-A status page, previews of pull requests, your own brand, AI assistants that can
-ask about your websites, the panel in Arabic, and the firewall on AlmaLinux 9.9.
-After an update the **Security** page shows its score and **Server** has the mail
-queue; everything else waits until somebody turns it on. There is nothing to do
-before you update. With 0.9.7 on AlmaLinux 9.9, update first and turn the
-firewall or sign-in blocking on afterwards.
-
-### Added
-
+  has both websites can do it, customers too. It is tested, but it has not run on a
+  whole server with a real website yet: try it first on a website that may break.
 - **The panel in Arabic, laid out from right to left.** Choose العربية as the
   language on your account page. The menu moves to the right, and lists, forms,
   menus and arrows follow. The same screens are translated as in Roman Urdu and

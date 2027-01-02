@@ -174,6 +174,15 @@ type BrokerOptions struct {
 	PanelPublic bool
 }
 
+// layout is what a store belongs to: its folders, its socket and the panel's
+// user. The store keeps these and opens with no others. What only turns
+// something on is left out, since an update or the installer's options may
+// change it at any start. It names what it keeps, so that an option that is
+// new here never stops a server that ran without it.
+func (o BrokerOptions) layout() BrokerOptions {
+	return BrokerOptions{StateDir: o.StateDir, SocketPath: o.SocketPath, HomesDir: o.HomesDir, ControllerUID: o.ControllerUID}
+}
+
 var usernamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{2,31}$`)
 var idPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var deniedNames = map[string]bool{"root": true, "daemon": true, "bin": true, "sys": true, "sync": true, "games": true, "man": true, "lp": true, "mail": true, "news": true, "uucp": true, "proxy": true, "www_data": true, "backup": true, "list": true, "irc": true, "gnats": true, "nobody": true, "systemd_network": true, "systemd_resolve": true, "dbus": true, "polkitd": true, "sshd": true, "apache": true, "nginx": true, "mysql": true, "postgres": true, "ftp": true, "operator": true, "sifruno": true}

@@ -906,7 +906,7 @@ A website has either an app or its PHP pages. If you delete `.sifruno-container`
 
 ### Update Sifruno
 
-An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
+An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. On a server that hosts email, an update that changes the mail server or its settings, as the one to 0.9.8 does, stops it once: about ten seconds for settings on a small server. Other mail servers send again what they could not deliver meanwhile. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
 
 #### From the panel
 
@@ -934,6 +934,19 @@ sudo bash get.sh --version v1.3.0 -- --panel-host panel.example.com --acme-email
 Give the options again every time. A run without them installs the release as if they had never been given: the panel answers on loopback only instead of on its host name and port 8443, Let's Encrypt is off for websites and the panel, and on a server installed with `--no-firewall` the installer opens ports in a running firewalld. That run also records its own options, so the next update from the panel uses them too. Add `--dry-run` after `--` to see the plan first.
 
 With sudo, keep the SSH connection's details for the check above: `sudo --preserve-env=SSH_CONNECTION bash get.sh ...`. To install a release you built yourself, follow [Install](#install) with the same options.
+
+#### Going on from 0.9.8
+
+On a server installed with `--panel-host`, the Panel helper of 0.9.8 does not start: the panel opens, but websites cannot be listed or changed, and **Updates** says "Waiting for the Panel helper". Websites keep running. As root, take the new option out of the helper's unit and start it again:
+
+```bash
+sed -i 's/ --panel-public//' /etc/systemd/system/sifruno-broker.service
+systemctl daemon-reload
+systemctl reset-failed sifruno-broker
+systemctl restart sifruno-broker
+```
+
+Within a minute the websites are listed again. Then open **Updates** and update to 0.9.9 or newer, which writes the unit anew. Until then, do not turn the firewall on in **Security**: without that option the helper does not know that port 8443 has to stay open.
 
 #### Go back to the previous release
 

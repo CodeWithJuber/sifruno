@@ -1,0 +1,125 @@
+# 2027-01-01 dev VM run at dd5498ca (the going-back change of pull request #241, in v0.9.7): 44 passed, 0 failed
+# Going back after an update
+# 2027-01-01T20:02:22Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  kernel 5.14.0-741.22.1.el9_9.x86_64  SELinux Enforcing
+
+## 1. The installed release, running
+  installed: Sifruno v0.9.4; brought: Sifruno dev (dd5498c)
+PASS  both services run and the panel answers
+PASS  an account made before the update is recorded
+
+## 2. The update keeps the old release
+  == 2027-01-01T20:02:56Z Keep programs, UI, units, install options and panel and broker state in /var/lib/sifruno-rollback (not websites, homes, databases or mail)
+  Kept Sifruno v0.9.4 in /var/lib/sifruno-rollback/20270101-200257-240871820
+    - program /usr/local/lib/sifruno/bin/sifruno-rollback installed
+  Previous release: /var/lib/sifruno-rollback/20270101-200257-240871820
+  To preview going back: /usr/local/lib/sifruno/bin/sifruno-rollback --dry-run 20270101-200257-240871820
+PASS  install.sh ends well
+PASS  it installed the newer release: Sifruno dev (dd5498c)
+PASS  both services run and the panel answers
+PASS  the old release is kept, as a new copy
+PASS  the store and the copy are root's alone
+  version=Sifruno v0.9.4
+  target=Sifruno dev (dd5498c)
+  utc=2027-01-01T20:03:03Z
+  kept=/usr/local/lib/sifruno/bin
+  kept=/usr/local/lib/sifruno/ui
+  kept=/etc/systemd/system/sifruno.service
+  kept=/etc/systemd/system/sifruno-broker.service
+  kept=/etc/sifruno/install-options
+  kept=/var/lib/sifpanel/state
+  kept=/var/lib/sifruno-broker
+
+## 3. A preview changes nothing, and what is refused
+  NAME  SIZE  OLD VERSION  TIME (UTC)
+  20261229-151337-712395028  133M version=Sifruno v0.9.4  utc=2026-12-29T15:13:40Z
+  20261229-151414-556533062  111M version=Sifruno dev (ae325ee)  utc=2026-12-29T15:14:23Z
+  20270101-200257-240871820  151M version=Sifruno v0.9.4  utc=2027-01-01T20:03:03Z
+  Usage: sifruno-rollback [--dry-run] [--restore-state] NAME
+  Keeps this release, restores programs, UI, units and install options, then starts both services.
+  Current state stays unless --restore-state discards later panel changes. Homes, websites, databases and mail stay.
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200257-240871820, then start and check both services.
+  Keep current panel and broker state.
+PASS  the preview changed no program
+PASS  the preview kept no copy
+PASS  the name ../etc is refused
+PASS  the name 20270101-200257-240871820/. is refused
+PASS  the name 20000101-000000-000000000 is refused
+PASS  a user who is not root is refused
+
+## 4. Going back
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200257-240871820, then start and check both services.
+  Keep current panel and broker state.
+  Kept Sifruno dev (dd5498c) in /var/lib/sifruno-rollback/20270101-200624-278049204
+  Restored 20270101-200257-240871820. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the old programs and UI are back, byte for byte
+PASS  both services run and the panel answers
+PASS  the running panel is the old one
+PASS  the account made after the update is still recorded
+PASS  the newer release was kept first
+
+## 5. Undoing it
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200624-278049204, then start and check both services.
+  Keep current panel and broker state.
+  Kept Sifruno v0.9.4 in /var/lib/sifruno-rollback/20270101-200816-426782153
+  Restored 20270101-200624-278049204. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the newer programs and UI are back, byte for byte
+PASS  both services run and the panel answers
+PASS  at most three releases are kept
+
+## 6. With the records of that time, and back
+  rbb33742: made after these records were saved, so they do not know it
+  sifruno-rollback: Cannot restore the saved records.
+    Why: They do not match the accounts above, so the broker would refuse to work.
+    What to do: Go back without --restore-state to keep the current records, or make the accounts match first: delete a website made since in the panel.
+PASS  refused while an account made since is here
+PASS  it names that account
+PASS  nothing was stopped or changed
+PASS  the newer programs are still in place
+PASS  account rbb33742 is deleted
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200257-240871820, then start and check both services.
+  WARNING: restoring state loses later panel changes: settings, sign-ins, certificates, jobs. The accounts match; their files and databases stay as they are now.
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200257-240871820, then start and check both services.
+  WARNING: restoring state loses later panel changes: settings, sign-ins, certificates, jobs. The accounts match; their files and databases stay as they are now.
+  Kept Sifruno dev (dd5498c) in /var/lib/sifruno-rollback/20270101-200943-000951897
+  Restored 20270101-200257-240871820. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the old programs are back
+PASS  both services run and the panel answers
+PASS  the old release's broker works on the account
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-200943-000951897, then start and check both services.
+  WARNING: restoring state loses later panel changes: settings, sign-ins, certificates, jobs. The accounts match; their files and databases stay as they are now.
+  Kept Sifruno v0.9.4 in /var/lib/sifruno-rollback/20270101-201145-492889794
+  Restored 20270101-200943-000951897. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  the newer programs are back
+PASS  both services run and the panel answers
+PASS  the newer release's broker works on the account
+
+## 7. A kept release whose broker cannot start
+  Retry with 20270101-201258-328389978 to go back.
+  Job for sifruno-broker.service failed because the control process exited with error code.
+  See "systemctl status sifruno-broker.service" and "journalctl -xeu sifruno-broker.service" for details.
+  Could not resume the original services. Check their journal.
+PASS  it ends with an error
+PASS  it names the release to go back to
+  Keep this release, stop Sifruno, restore programs, UI, units and options from /var/lib/sifruno-rollback/20270101-201258-328389978, then start and check both services.
+  Keep current panel and broker state.
+  Kept Sifruno v0.9.4 in /var/lib/sifruno-rollback/20270101-201346-929778226
+  Restored 20270101-201258-328389978. Both services are active and the panel answers on http://127.0.0.1:8080/.
+PASS  that brings the newer release back
+PASS  both services run and the panel answers
+
+## 8. A release from before malware scanning, with files in quarantine
+  sifruno-rollback: That release cannot start on this server, so nothing changed.
+    Why: It is from before malware scanning, and its Panel helper will not start beside /home/.sifruno-quarantine, the folder where scans keep the files they moved away.
+    What to do: Move that folder out of /home (as root: mv /home/.sifruno-quarantine /root/), retry, and move it back before updating to a release with malware scanning again.
+PASS  it is refused
+PASS  it says why and what to do
+PASS  nothing was stopped: both services run and the panel answers
+PASS  the newer programs are still in place
+PASS  the current release was not kept again
+
+## 9. Labels, and tidying up
+PASS  the programs have the label bin_t
+PASS  no denial for Sifruno's programs during this proof
+PASS  account rba33742 is deleted
+
+All checks passed.

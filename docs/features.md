@@ -50,7 +50,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | **A panel for each website.** Its first page shows what needs attention, every tool, and its use of disk, traffic, CPU and memory. [The pages](ux-workflows.md#two-panels) | Website, Overview | Everyone | On |
 | **Suspend and resume.** Visitors of a suspended website see an error page, and nothing is deleted. You can give a reason, which the customer reads. | Website, Settings; Websites | Admin | On |
 | **Delete a website.** The page says what goes for good and what stays, and offers a last backup. | Website, Settings | Admin | On |
-| **PHP version.** Each website has its own, and a missing version is installed from the same place. | Website, Settings, **PHP** | Admin | On |
+| **PHP version.** Each website has its own, and a missing version is installed from the same place. The lists mark the versions that get no more security fixes, a new website does not start with one, and a website that runs one is told so on its Overview. | Website, Settings, **PHP** | Admin | On |
 | **PHP settings.** Memory, upload size, run time and form fields for one website. | Website, Settings, **PHP settings** | Admin; customer, up to what the admin allows under Settings, **What customers may change** | On |
 | **Limits.** Disk space, memory, CPU, processes and disk speed, which the system itself enforces. | Website, Settings, **Plan and limits** | Admin; the customer sees its use | On |
 | **Disk and traffic over time**, by day and by month. | Website, Overview | Everyone | On |

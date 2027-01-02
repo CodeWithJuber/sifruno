@@ -30,7 +30,7 @@ import { customerLabel, loginsByWebsite } from "@/lib/website-customers";
 import { certificatesOffOn } from "@/lib/dns-help";
 import { trafficUse } from "@/lib/site-tools-api";
 import { copyLines } from "@/lib/test-copy";
-import { listWebsites, setWebsiteState } from "@/lib/websites-api";
+import { listWebsites, phpEndNote, phpLabel, setWebsiteState } from "@/lib/websites-api";
 import { getWebsiteJob, WordPressApiError } from "@/lib/wordpress-api";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
@@ -855,6 +855,7 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
     {(can.php || (can.phpSettings && !s.partly)) && <SettingRows label="PHP" testId="site-actions" data-busy={s.busy ?? ""}>
       {can.php && <SettingRow id="php-version" className="scroll-mt-20" title="PHP version" testId="site-action-php" state={<span data-testid="php-installed">
         {site.php_version ? `PHP ${site.php_version}` : "Not reported"}{s.php.kind === "ready" ? "" : `. ${s.php.why}`}
+        {phpEndNote(site.php_version) && <span className="block text-warning" data-testid="php-ended">{phpEndNote(site.php_version)}</span>}
       </span>} below={<>
         {!changingPhp && outcome("php")}
         {changingPhp && <div className="flex flex-col gap-4">
@@ -862,7 +863,7 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
             <div className="flex flex-col gap-2">
               <FieldLabel htmlFor={`${ids}-php`}>New version</FieldLabel>
               <NativeSelect id={`${ids}-php`} ref={phpSelect} className="min-w-32" value={s.chosen} disabled={busy} onChange={(event) => s.setVersion(event.target.value)} data-testid="php-version-select">
-                {s.php.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+                {s.php.versions.map((option) => <NativeSelectOption key={option} value={option}>{phpLabel(option)}</NativeSelectOption>)}
               </NativeSelect>
             </div>
             <BusyButton type="submit" busy={s.busy === "php"} busyLabel="Changing PHP…" disabled={busy} data-testid="change-php">Change PHP version</BusyButton>
@@ -874,7 +875,7 @@ export function SiteActions(props: SiteActionsProps & { onUsageChanged?: SiteAct
               <div className="flex flex-col gap-2">
                 <FieldLabel htmlFor={`${ids}-install`}>Version</FieldLabel>
                 <NativeSelect id={`${ids}-install`} ref={installSelect} className="min-w-32" value={s.toInstall} disabled={busy} onChange={(event) => s.setInstallVersion(event.target.value)} data-testid="php-install-select">
-                  {s.install.versions.map((option) => <NativeSelectOption key={option} value={option}>PHP {option}</NativeSelectOption>)}
+                  {s.install.versions.map((option) => <NativeSelectOption key={option} value={option}>{phpLabel(option)}</NativeSelectOption>)}
                 </NativeSelect>
               </div>
               <BusyButton type="submit" variant="outline" busy={s.busy === "install"} busyLabel="Installing PHP…" disabled={busy} data-testid="install-php">Install PHP {s.toInstall}</BusyButton>

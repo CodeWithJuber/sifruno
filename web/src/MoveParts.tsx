@@ -17,6 +17,7 @@ import type { HostKey, MigrationSource, WHMCertificate, WHMLogin } from "@/lib/m
 import type { MovePhp, PhpChoice } from "@/lib/migration-php";
 import { problemBody } from "@/lib/move-page";
 import type { MoveStep, NoteGroup } from "@/lib/move-page";
+import { phpEndNote } from "@/lib/websites-api";
 import type { Problem } from "@/NewWebsite";
 import { BusyButton } from "@/websites/busy-button";
 
@@ -362,7 +363,7 @@ export function PhpChoiceField({ id, plan, choice, onChoice, disabled }: { id: s
           <RadioGroupItem value="install" id={`${id}-install`} data-testid="move-php-install" />
           <FieldContent>
             <FieldTitle>Install PHP {plan.php} first (recommended)</FieldTitle>
-            <FieldDescription className="text-start">The website keeps its version. Takes a few minutes.</FieldDescription>
+            <FieldDescription className="text-start">The website keeps its version. Takes a few minutes.{phpEndNote(plan.php) && ` ${phpEndNote(plan.php)}`}</FieldDescription>
           </FieldContent>
         </Field>
       </FieldLabel>

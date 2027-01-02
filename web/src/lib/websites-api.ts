@@ -508,6 +508,37 @@ export function dayLabel(value: Date | string, locale?: string): string {
   return Number.isNaN(day.getTime()) ? "Date unavailable" : (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium" }).format(day));
 }
 
+// The last day PHP's makers fix security holes in a version. The same table as
+// phpEnds in internal/securityadvice/checks.go, whose TestPHPEnds compares them.
+const phpEnds: Record<string, string> = {
+  "7.4": "2022-11-28",
+  "8.0": "2023-11-26",
+  "8.1": "2025-12-31",
+  "8.2": "2026-12-31",
+  "8.3": "2027-12-31",
+  "8.4": "2028-12-31",
+  "8.5": "2029-12-31",
+  "8.6": "2030-12-31",
+};
+
+// Whether that day is over, as the server's own check counts it (UTC). A
+// version the table does not have is not known to have ended.
+export const phpEnded = (version: string, now: Date = new Date()): boolean =>
+  Object.hasOwn(phpEnds, version) && now.getTime() >= Date.parse(phpEnds[version]) + 24 * 60 * 60 * 1000;
+
+// A version in a list to choose from. marks: what else the list says of it.
+export function phpLabel(version: string, now: Date = new Date(), marks: readonly string[] = []): string {
+  const said = [...(phpEnded(version, now) ? ["no more security fixes"] : []), ...marks];
+  return `PHP ${version}${said.length ? ` (${said.join(", ")})` : ""}`;
+}
+
+// The sentence beside a version that has ended; empty for the others.
+export function phpEndNote(version: string, now: Date = new Date(), locale?: string): string {
+  if (!phpEnded(version, now)) return "";
+  const day = new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(phpEnds[version]));
+  return `PHP ${version} gets no more security fixes: they ended on ${(globalThis.panelDate ?? String)(day)}.`;
+}
+
 // What the site page's PHP action can do now. Only a live site can change,
 // and only to a version installed on the server.
 export type PhpChange = { kind: "ready"; versions: string[] } | { kind: "blocked"; why: string };

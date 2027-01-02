@@ -73,7 +73,12 @@ type Notifier struct {
 	tries map[string]try
 	// settled: what was on its way when the panel last stopped is noted.
 	settled bool
+	// unsaved is how emails went whose outcome could not be written, such as
+	// on a full disk.
+	unsaved map[string]outcome
 }
+
+type outcome struct{ told, why string }
 
 type try struct {
 	failed int
@@ -150,6 +155,7 @@ const (
 	whyAddress  = "The email address on the customer's login cannot be used. Change it on the customer's page."
 	whyStopped  = "The panel stopped while the email was being sent."
 	whyTooLong  = "The panel tried for a day."
+	whyOld      = "More than a day had passed since the answer before the panel could send it."
 )
 
 // tellCustomers emails the customers whose request was answered and who are to
@@ -164,13 +170,20 @@ func (n *Notifier) tellCustomers(ctx context.Context) {
 		}
 		n.settled = true
 	}
+	for id, o := range n.unsaved {
+		if err := n.Store.told(id, o.told, o.why); err != nil {
+			n.Log("customer requests: no answer was emailed: " + err.Error())
+			return
+		}
+		delete(n.unsaved, id)
+	}
 	waiting, err := n.Store.toTell()
 	if err != nil {
 		n.Log("customer requests: no answer was emailed: " + err.Error())
 		return
 	}
 	if n.tries == nil {
-		n.tries = map[string]try{}
+		n.tries, n.unsaved = map[string]try{}, map[string]outcome{}
 	}
 	for id := range n.tries {
 		if !slices.ContainsFunc(waiting, func(r Request) bool { return r.ID == id }) {
@@ -185,9 +198,17 @@ func (n *Notifier) tellCustomers(ctx context.Context) {
 		if now.Before(last.next) {
 			continue
 		}
-		told, why, account := n.tellCustomer(ctx, r)
-		if told == ToldWaiting && now.Sub(r.ClosedAt) >= tellFor {
-			told, why = ToldFailed, whyTooLong+" "+why
+		var told, why string
+		var account bool
+		switch age := now.Sub(r.ClosedAt); {
+		case age >= tellFor+alerts.RetryWait(100):
+			// The panel was off for long, or its files are an old copy.
+			told, why = ToldFailed, whyOld
+		default:
+			told, why, account = n.tellCustomer(ctx, r)
+			if told == ToldWaiting && age >= tellFor {
+				told, why = ToldFailed, whyTooLong+" "+why
+			}
 		}
 		if told == ToldWaiting {
 			last.failed++
@@ -198,6 +219,7 @@ func (n *Notifier) tellCustomers(ctx context.Context) {
 			n.Log("customer requests: an email to a customer about an answer: " + told + ": " + why)
 		}
 		if err := n.Store.told(r.ID, told, why); err != nil {
+			n.unsaved[r.ID] = outcome{told, why}
 			n.Log("customer requests: " + err.Error())
 			return
 		}

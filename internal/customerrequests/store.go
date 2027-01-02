@@ -358,7 +358,7 @@ func (s *Store) Answer(id, state, note, by string, tell bool, expected uint64, n
 		switch {
 		case r.State == StateWithdrawn:
 			return false, ErrWithdrawn
-		case r.State == state && r.Note == note && r.AnsweredBy == by && r.Revision == expected+1:
+		case r.State == state && r.Note == note && r.AnsweredBy == by && (r.Told != "") == tell && r.Revision == expected+1:
 			// The same answer again: the first one's reply was lost on its way.
 			return false, nil
 		case r.State != StateOpen || r.Revision != expected:

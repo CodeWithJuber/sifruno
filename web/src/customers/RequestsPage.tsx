@@ -5,12 +5,13 @@ import { ProblemAlert } from "@/components/problem-alert";
 import { SectionHeader } from "@/components/section-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { Textarea } from "@/components/ui/textarea";
-import { answeredRequests, answerProblem, answerRequest, CustomerRequestError, getCustomerRequests, kindWords, noteLimit, openRequests, requestsRoute, stateWords, whatFailed, whereToChange, withAnswer } from "@/lib/customer-requests";
+import { answeredRequests, answerProblem, answerRequest, awaitsEmail, CustomerRequestError, getCustomerRequests, kindWords, noEmailWhy, noteLimit, openRequests, requestsRoute, stateWords, toldWords, whatFailed, whereToChange, withAnswer } from "@/lib/customer-requests";
 import type { CustomerRequest, CustomerRequests, RequestAnswer } from "@/lib/customer-requests";
 import { formatNumber } from "@/lib/format";
 import { noteCount } from "@/lib/website-note";
@@ -36,6 +37,11 @@ export function RequestsPage() {
   const waiting = data?.open;
   // The menu counts what this page counts.
   useEffect(() => { if (waiting !== undefined) setOpenRequests(waiting); }, [waiting, setOpenRequests]);
+  useEffect(() => {
+    if (!data || !awaitsEmail(data, Date.now())) return;
+    const timer = setTimeout(() => void retry(), 3000);
+    return () => clearTimeout(timer);
+  }, [data, retry]);
   if (!allowed) return null;
   return <div className="flex w-full flex-col gap-6" data-testid="requests-page">
     {problem && <ProblemAlert problem={data ? { ...problem, next: `${problem.next} The list is from the last successful read.`.trim() } : problem} onRetry={retry} retrying={loading} testId="requests-problem" />}
@@ -67,12 +73,12 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
   // Somebody else answered it, or the customer withdrew it.
   const [stale, setStale] = useState(false);
   const clear = () => { change.reset(); setStale(false); };
-  const answer = async (request: CustomerRequest, state: RequestAnswer, note: string) => {
+  const answer = async (request: CustomerRequest, state: RequestAnswer, note: string, email: boolean) => {
     setStale(false);
-    const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, viewer.session?.csrf_token ?? "").catch((error: unknown) => {
+    const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, email, viewer.session?.csrf_token ?? "").catch((error: unknown) => {
       if (error instanceof CustomerRequestError) setStale(error.stale);
       throw error;
-    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}`; });
+    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}${now.told ? " An email tells it that there is an answer." : ""}`; });
     if (ok) { setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }
   };
   const again = async () => { await reread(); clear(); setAnswering(""); heading.current?.focus({ preventScroll: true }); };
@@ -87,8 +93,8 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
           {waiting.map((request) => <Item key={request.id} request={request}>
             {answering === request.id
               ? <AnswerForm request={request} busy={change.busy} failure={failure && <ProblemAlert problem={failure} {...(stale ? { onRetry: again, retrying: reading, retryLabel: "Load the requests again" } : {})} testId="requests-answer-problem" />}
-                onAnswer={(state, note) => void answer(request, state, note)} onCancel={() => { clear(); setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }}
-                note={notes[request.id] ?? ""} onNote={(note) => keep(request.id, note)} />
+                onAnswer={(state, note, email) => void answer(request, state, note, email)} onCancel={() => { clear(); setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }}
+                noEmail={noEmailWhy(list, request)} note={notes[request.id] ?? ""} onNote={(note) => keep(request.id, note)} />
               : <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" disabled={change.busy !== undefined} onClick={() => { clear(); setAnswering(request.id); }} data-testid="requests-answer">Answer<span className="sr-only"> {request.customer}: {kindWords[request.kind]}</span></Button>
                 <ChangeLink request={request} />
@@ -104,6 +110,7 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
             <span className="font-medium">Your note to the customer</span>
             <Words text={request.note} testId="requests-note" />
           </div>}
+          {request.told && <p className="text-xs text-muted-foreground wrap-anywhere" data-testid="requests-told" data-told={request.told}>{toldWords[request.told]}{request.told_why && <> <span>{request.told_why}</span></>}{request.told === "waiting" && request.told_why && <> The panel tries again, for a day after the answer.</>}</p>}
         </Item>)}
       </ul>
       {answered.length > more && <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setMore(more + page)} data-testid="requests-more">Show more</Button>}
@@ -143,15 +150,17 @@ function ChangeLink({ request }: { request: CustomerRequest }) {
   return <Link to={where.to} hash={where.hash} params={{ accountId: request.account_id }} className={linkButton("outline", "", "sm")} data-testid="requests-change">{where.label}<span className="sr-only"> of <bdi translate="no">{request.domain}</bdi></span></Link>;
 }
 
-function AnswerForm({ request, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string) => void; onCancel: () => void }) {
+function AnswerForm({ request, noEmail, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; noEmail: string; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string, email: boolean) => void; onCancel: () => void }) {
   const ids = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const wrong = answerProblem(note);
+  const canEmail = request.customer_reads && noEmail === "";
+  const [email, setEmail] = useState(true);
   const press = (state: RequestAnswer) => {
     if (busy) return;
     if (wrong) { field.current?.focus(); return; }
-    onAnswer(state, note);
+    onAnswer(state, note, canEmail && email);
   };
   // Enter in the field is a new line; only a press answers.
   const submit = (event: FormEvent) => event.preventDefault();
@@ -161,11 +170,15 @@ function AnswerForm({ request, note, onNote, busy, failure, onAnswer, onCancel }
       <Textarea id={`${ids}-note`} ref={field} dir="auto" rows={3} className="max-h-[40dvh] min-h-20 max-w-prose" value={note} readOnly={busy !== undefined} onChange={(event) => onNote(event.target.value)}
         aria-invalid={wrong ? true : undefined} aria-describedby={`${ids}-hint ${ids}-count${wrong ? ` ${ids}-error` : ""}`} data-testid="requests-note-field" />
       <FieldDescription id={`${ids}-hint`} className="text-start wrap-anywhere">{request.customer_reads
-        ? <><bdi translate="no">{request.customer}</bdi> reads your answer on the website's Overview; no email is sent.</>
+        ? <><bdi translate="no">{request.customer}</bdi> reads your answer on the website's Overview.</>
         : <><bdi translate="no">{request.customer}</bdi> can no longer open this website in the panel, so it does not read your answer.</>} An answer changes nothing on the website: do that first.</FieldDescription>
       <div id={`${ids}-count`} className="text-xs text-muted-foreground tabular-nums">{noteCount(note, noteLimit)}</div>
       {wrong && <FieldError id={`${ids}-error`} data-testid="requests-note-error"><span className="sr-only">Error: </span>{wrong}</FieldError>}
     </Field>
+    {canEmail
+      ? <label className="flex max-w-prose items-start gap-2 text-sm"><Checkbox className="mt-0.5" checked={email} disabled={busy !== undefined} onCheckedChange={setEmail} data-testid="requests-email" />
+        <span className="min-w-0 wrap-anywhere">Email <bdi translate="no">{request.email}</bdi> that there is an answer <span className="block text-muted-foreground">The email says whether it is done or declined. Your note stays in the panel.</span></span></label>
+      : noEmail && <p className="max-w-prose text-sm text-muted-foreground wrap-anywhere" data-testid="requests-no-email">{noEmail}</p>}
     {failure}
     <div className="flex flex-wrap items-center gap-2">
       <BusyButton type="button" size="sm" busy={busy === "done"} busyLabel="Saving…" disabled={busy !== undefined} onClick={() => press("done")} data-testid="requests-done">Mark as done</BusyButton>

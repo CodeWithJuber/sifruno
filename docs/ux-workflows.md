@@ -14,7 +14,7 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 
 1. **A website can sit on several customer logins, or on none.** The panel shows whose it is and the Admin changes it, but no single Customer owns it, so nothing says who pays when two logins have it.
 2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
-3. **A Reseller's customer cannot ask its host from inside the panel.** It reads who the host is and how to reach them; the other Customers have **Ask your host**. No email tells a Customer that its request was answered.
+3. **A Reseller's customer cannot ask its host from inside the panel.** It reads who the host is and how to reach them; the other Customers have **Ask your host**.
 4. **A Customer cannot get back in by itself.** Who loses the password or phone asks the host for a new setup link.
 5. **SFTP takes keys only**, no password.
 
@@ -100,7 +100,7 @@ Account       at the foot
 | One customer at a glance | Customers > the customer's username: details, last sign-in, websites, people, reseller, recent activity, with the row's actions |
 | Whose website is this | The Customer column and filter on Websites, and the website's page |
 | Suspend for non-payment | Customers > the row's menu: suspend the websites, with a reason. The customer still signs in and reads it |
-| Answer what a customer asks for | **Requests**: the open ones are on top, each with a link to where it is changed. Make the change there, then **Answer**: done or declined, with a note the customer reads |
+| Answer what a customer asks for | **Requests**: the open ones are on top, each with a link to where it is changed. Make the change there, then **Answer**: done or declined, with a note the customer reads and, if you like, an email that there is an answer |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | See whether a website's cron jobs work | The website's **Cron jobs**: when each last ran, whether it worked, and the last lines of one that failed. The Overview names a job whose last run failed |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |

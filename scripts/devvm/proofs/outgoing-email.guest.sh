@@ -179,6 +179,10 @@ for line in sys.stdin:
     check "it gives the schedule and the exit code" grep -qF 'Schedule * * * * *: exit code 3, in the run that started ' <<<"$letter"
     check "the command and its output are in no email, log or file about it" \
       bash -c "! grep -qF proof-cron-secret <<<\"\$1\" && ! grep -qF proof-cron-secret '$dir/panel.log' '$dir/state/customer-mail/cron.json'" _ "$letter"
+    check "one email to the customer: its request is answered" test "$(grep -cF "Your host answered your request: made-$domain" <<<"$listed")" = 1
+    letters="$(client letters "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
+    check "it says what was asked for and that it is done" grep -qF "answered your request for more disk space about the website made-$domain. It is done." <<<"$letters"
+    check "and no email has the words of the customer or the admin" bash -c '! grep -qF "words for the panel only"' <<<"$letters"
     for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json customer-mail/cron.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done

@@ -16,7 +16,7 @@ const store = read("../../../internal/customerrequests/store.go");
 const id = (n) => String(n).repeat(32);
 const open = { id: id(1), kind: "disk", text: "5 GB more", state: "open", sent_at: "2027-01-02T08:00:00Z", sent_by: "bakery" };
 const done = { ...open, id: id(2), kind: "php", text: "", state: "done", answered_at: "2027-01-02T09:00:00Z", note: "PHP 8.4 runs now." };
-const forAdmin = (r, more = {}) => ({ ...r, account_id: id("a"), domain: "bakery.example.com", customer: "bakery", customer_name: "The Bakery", customer_there: true, customer_reads: true, revision: r.state === "open" ? 1 : 2, ...(r.state === "open" ? {} : { answered_by: "admin" }), ...more });
+const forAdmin = (r, more = {}) => ({ ...r, account_id: id("a"), domain: "bakery.example.com", customer: "bakery", customer_name: "The Bakery", customer_there: true, customer_reads: true, email: "bakery@example.com", revision: r.state === "open" ? 1 : 2, ...(r.state === "open" ? {} : { answered_by: "admin", told: "waiting", told_why: "No connection." }), ...more });
 
 // Answers the next requests, one after the other, and records them.
 async function withFetch(answers, work) {
@@ -63,14 +63,14 @@ test("the kinds, the states and the limits are the server's", () => {
 
 test("an answer has the handlers' fields, no more and no less", () => {
   const names = (value, optional) => Object.keys(value).map((key) => key + (optional.includes(key) ? "*" : "")).sort();
-  const optional = ["answered_at", "note", "answered_by"];
+  const optional = ["answered_at", "note", "answered_by", "told", "told_why"];
   assert.deepEqual(goFields("WebsiteRequests"), ["can_ask", "items"]);
-  assert.deepEqual(goFields("CustomerRequests"), ["open", "items"]);
+  assert.deepEqual(goFields("CustomerRequests"), ["open", "mail_set", "items"]);
   assert.deepEqual(names(done, optional), goFields("WebsiteRequest").sort());
   assert.deepEqual(names(forAdmin(done), optional), goFields("CustomerRequest").sort());
   // What the parsers keep: every field, and not Huma's $schema.
   assert.deepEqual(cr.parseWebsiteRequests({ $schema: "x", can_ask: true, items: [open, done] }), { can_ask: true, items: [open, done] });
-  assert.deepEqual(cr.parseCustomerRequests({ $schema: "x", open: 1, items: [forAdmin(open), forAdmin(done)] }), { open: 1, items: [forAdmin(open), forAdmin(done)] });
+  assert.deepEqual(cr.parseCustomerRequests({ $schema: "x", open: 1, mail_set: true, items: [forAdmin(open), forAdmin(done)] }), { open: 1, mail_set: true, items: [forAdmin(open), forAdmin(done)] });
 });
 
 test("an answer of another shape is none", () => {
@@ -78,19 +78,36 @@ test("an answer of another shape is none", () => {
     assert.equal(cr.parseWebsiteRequests({ can_ask: true, items: [open, wrong] }), undefined, JSON.stringify(wrong));
     assert.equal(cr.parseCustomerRequest(wrong && !Array.isArray(wrong) ? forAdmin(wrong) : wrong), undefined, JSON.stringify(wrong));
   }
-  for (const wrong of [{ account_id: "x" }, { domain: 1 }, { customer: null }, { customer_name: undefined }, { customer_there: "yes" }, { customer_reads: undefined }, { revision: 0 }, { answered_by: 1 }]) assert.equal(cr.parseCustomerRequest(forAdmin(open, wrong)), undefined, JSON.stringify(wrong));
+  for (const wrong of [{ account_id: "x" }, { domain: 1 }, { customer: null }, { customer_name: undefined }, { customer_there: "yes" }, { customer_reads: undefined }, { revision: 0 }, { answered_by: 1 }, { email: undefined }, { told: "sent" }]) assert.equal(cr.parseCustomerRequest(forAdmin(open, wrong)), undefined, JSON.stringify(wrong));
   for (const wrong of [{ items: [] }, { can_ask: "yes", items: [] }, { can_ask: true, items: null }]) assert.equal(cr.parseWebsiteRequests(wrong), undefined);
-  assert.equal(cr.parseCustomerRequests({ open: 2, items: [forAdmin(open)] }), undefined, "the count is the list's");
+  for (const wrong of [{ told: "toString" }, { told: 1 }, { told_why: 5 }]) assert.equal(cr.parseCustomerRequest(forAdmin(done, wrong)), undefined, JSON.stringify(wrong));
+  assert.equal(cr.parseCustomerRequests({ open: 2, mail_set: true, items: [forAdmin(open)] }), undefined, "the count is the list's");
+  assert.equal(cr.parseCustomerRequests({ open: 1, items: [forAdmin(open)] }), undefined, "no word on the email account");
 });
 
 test("the admin's lists: open ones newest first, then the answered ones by their answer", () => {
   const early = forAdmin({ ...done, id: id(3), answered_at: "2027-01-02T08:30:00Z" });
-  const list = { open: 2, items: [forAdmin({ ...open, id: id(4) }), early, forAdmin(done), forAdmin(open)] };
+  const list = { open: 2, mail_set: true, items: [forAdmin({ ...open, id: id(4) }), early, forAdmin(done), forAdmin(open)] };
   assert.deepEqual(cr.openRequests(list).map((r) => r.id), [id(4), id(1)]);
   assert.deepEqual(cr.answeredRequests(list).map((r) => r.id), [id(2), id(3)]);
   const next = cr.withAnswer(list, forAdmin({ ...done, id: id(1) }));
-  assert.equal(next.open, 1);
+  assert.deepEqual([next.open, next.mail_set], [1, true]);
   assert.deepEqual(next.items.map((r) => r.state), ["open", "done", "done", "done"]);
+});
+
+test("the email about an answer: when it can go, and while the page looks again", () => {
+  const go = (name) => new RegExp(`\\b${name}\\s+= "(\\w+)"`).exec(store)?.[1];
+  assert.deepEqual(Object.keys(cr.toldWords), ["ToldWaiting", "ToldSent", "ToldFailed", "ToldUnknown"].map(go));
+  assert.equal(cr.noEmailWhy({ mail_set: true }, forAdmin(open)), "");
+  assert.match(cr.noEmailWhy({ mail_set: false }, forAdmin(open)), /no account for outgoing email/);
+  assert.match(cr.noEmailWhy({ mail_set: true }, forAdmin(open, { email: "" })), /no email address, or its sign-in is off/);
+  // The form already says that nobody reads the answer.
+  assert.equal(cr.noEmailWhy({ mail_set: false }, forAdmin(open, { customer_reads: false, email: "" })), "");
+  const at = Date.parse(done.answered_at), list = (more) => ({ open: 0, mail_set: true, items: [forAdmin(done, { told_why: undefined, ...more })] });
+  assert.equal(cr.awaitsEmail(list(), at + 1000), true);
+  assert.equal(cr.awaitsEmail(list(), at + cr.tellSoon), false, "not without end");
+  assert.equal(cr.awaitsEmail(list({ told: "sent" }), at + 1000), false);
+  assert.equal(cr.awaitsEmail(list({ told_why: "No connection." }), at + 1000), false, "the next try is minutes away");
 });
 
 test("where the admin changes what is asked for is there", () => {
@@ -112,14 +129,14 @@ test("the requests: what each one sends", async () => {
   assert.deepEqual([sent.calls[0].method, sent.calls[0].url, sent.calls[0].body, sent.calls[0].headers["X-CSRF-Token"]], ["POST", `${base}/request-send`, { kind: "other", text: "One\nTwo" }, "csrf"]);
   const back = await withFetch([[200, { ...list, items: [] }]], () => cr.withdrawRequest(site, open.id, "csrf"));
   assert.deepEqual([back.calls[0].url, back.calls[0].body], [`${base}/request-withdraw`, { request_id: open.id }]);
-  const all = await withFetch([[200, { open: 0, items: [] }]], () => cr.getCustomerRequests());
-  assert.deepEqual([all.calls[0].url, all.value.ok], ["/api/v1/customer-requests", { open: 0, items: [] }]);
-  const answered = await withFetch([[200, forAdmin(done)]], () => cr.answerRequest(forAdmin(open), "done", " Yes ", "csrf"));
-  assert.deepEqual([answered.calls[0].url, answered.calls[0].body], [`/api/v1/customer-requests/${open.id}/answer`, { state: "done", note: "Yes", expected_revision: 1 }]);
+  const all = await withFetch([[200, { open: 0, mail_set: false, items: [] }]], () => cr.getCustomerRequests());
+  assert.deepEqual([all.calls[0].url, all.value.ok], ["/api/v1/customer-requests", { open: 0, mail_set: false, items: [] }]);
+  const answered = await withFetch([[200, forAdmin(done)]], () => cr.answerRequest(forAdmin(open), "done", " Yes ", true, "csrf"));
+  assert.deepEqual([answered.calls[0].url, answered.calls[0].body], [`/api/v1/customer-requests/${open.id}/answer`, { state: "done", note: "Yes", email: true, expected_revision: 1 }]);
 });
 
 test("nothing is sent for a text the server refuses, or without a session", async () => {
-  for (const work of [() => cr.sendRequest(id("a"), "other", " ", "csrf"), () => cr.sendRequest(id("a"), "disk", "", ""), () => cr.withdrawRequest(id("a"), open.id, ""), () => cr.answerRequest(forAdmin(open), "done", "a".repeat(501), "csrf")]) {
+  for (const work of [() => cr.sendRequest(id("a"), "other", " ", "csrf"), () => cr.sendRequest(id("a"), "disk", "", ""), () => cr.withdrawRequest(id("a"), open.id, ""), () => cr.answerRequest(forAdmin(open), "done", "a".repeat(501), false, "csrf")]) {
     const { value, calls } = await withFetch([], work);
     assert.ok(value.error instanceof cr.CustomerRequestError);
     assert.equal(calls.length, 0);
@@ -131,7 +148,7 @@ test("a failure says what happened, why and what next, each reader its own step"
   const send = () => cr.sendRequest(id("a"), "disk", "", "csrf");
   const full = await fail([409, { detail: "You have 3 open requests for this website." }], send);
   assert.deepEqual([full.message, full.why, full.next, full.stale], ["The request was not sent.", "You have 3 open requests for this website.", "", false]);
-  const stale = await fail([409, { detail: "Another admin answered this request." }], () => cr.answerRequest(forAdmin(open), "done", "", "csrf"));
+  const stale = await fail([409, { detail: "Another admin answered this request." }], () => cr.answerRequest(forAdmin(open), "done", "", false, "csrf"));
   assert.deepEqual([stale.message, stale.why, stale.stale], ["The answer was not saved.", "Another admin answered this request.", true]);
   const gone = await fail([404, { detail: "This request is no longer here." }], () => cr.withdrawRequest(id("a"), open.id, "csrf"));
   assert.equal(gone.stale, true);

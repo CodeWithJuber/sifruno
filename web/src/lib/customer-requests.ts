@@ -16,8 +16,10 @@ export type RequestAnswer = Exclude<RequestState, "open">;
 export interface WebsiteRequest { id: string; kind: RequestKind; text: string; state: RequestState; sent_at: string; sent_by: string; answered_at?: string; note?: string }
 // can_ask false: this customer's host is a reseller, so there is no form.
 export interface WebsiteRequests { can_ask: boolean; items: WebsiteRequest[] }
-export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; customer_reads: boolean; answered_by?: string; revision: number }
-export interface CustomerRequests { open: number; items: CustomerRequest[] }
+export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; customer_reads: boolean; answered_by?: string; email: string; told?: RequestTold; told_why?: string; revision: number }
+// How the email to the customer about the answer went.
+export type RequestTold = "waiting" | "sent" | "failed" | "unknown";
+export interface CustomerRequests { open: number; mail_set: boolean; items: CustomerRequest[] }
 
 export const websiteRequestsRoute = "GET /api/v1/websites/sites/{account_id}/requests";
 export const requestSendRoute = "POST /api/v1/websites/sites/{account_id}/request-send";
@@ -49,6 +51,24 @@ export const noPasswords = "Do not write passwords or keys here.";
 
 export const stateWords: Record<RequestState, string> = { open: "Waiting for an answer", done: "Done", declined: "Declined" };
 
+export const toldWords: Record<RequestTold, string> = {
+  waiting: "The email to the customer has not gone out yet.",
+  sent: "The customer was emailed that there is an answer.",
+  failed: "The email to the customer was not sent.",
+  unknown: "It is not known whether the email to the customer was sent.",
+};
+// Why an answer cannot be emailed, "" when it can. The address is the one on
+// the customer's login.
+export function noEmailWhy(list: Pick<CustomerRequests, "mail_set">, request: Pick<CustomerRequest, "customer_reads" | "email">): string {
+  if (!request.customer_reads) return "";
+  if (!list.mail_set) return "No email is sent: no account for outgoing email is saved on Settings, under Alerts.";
+  return request.email ? "" : "No email is sent: the login has no email address, or its sign-in is off.";
+}
+// An email goes out a moment after the answer, so the page looks again while
+// one waits that was asked for just now.
+export const tellSoon = 2 * 60 * 1000;
+export const awaitsEmail = (list: CustomerRequests, now: number): boolean => list.items.some((r) => r.told === "waiting" && !r.told_why && now - Date.parse(r.answered_at ?? "") < tellSoon);
+
 // What is wrong with a customer's text, "" when it can be sent. Only
 // something else needs words.
 export function textProblem(kind: RequestKind, raw: string): string {
@@ -70,7 +90,7 @@ export const answeredRequests = (list: CustomerRequests): CustomerRequest[] => l
 // The list with one request as the server answered it.
 export function withAnswer(list: CustomerRequests, answered: CustomerRequest): CustomerRequests {
   const items = list.items.map((r) => r.id === answered.id ? answered : r);
-  return { open: items.filter((r) => r.state === "open").length, items };
+  return { ...list, open: items.filter((r) => r.state === "open").length, items };
 }
 
 // ---- Reading the server's answers -----------------------------------------------
@@ -109,13 +129,14 @@ export function parseCustomerRequest(v: unknown): CustomerRequest | undefined {
   if (!request || !object(v) || !isID(v.account_id) || !text(v.domain, 300) || !text(v.customer, 200) || !text(v.customer_name, 400)) return undefined;
   if (typeof v.customer_there !== "boolean" || typeof v.customer_reads !== "boolean" || !Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
   if (v.answered_by !== undefined && !text(v.answered_by, 200)) return undefined;
+  if (!text(v.email, 300) || (v.told !== undefined && (typeof v.told !== "string" || !Object.hasOwn(toldWords, v.told) || request.state === "open")) || (v.told_why !== undefined && !text(v.told_why, 2000))) return undefined;
   return { ...request, account_id: v.account_id, domain: v.domain, customer: v.customer, customer_name: v.customer_name, customer_there: v.customer_there, customer_reads: v.customer_reads,
-    ...(v.answered_by ? { answered_by: v.answered_by as string } : {}), revision: v.revision as number };
+    ...(v.answered_by ? { answered_by: v.answered_by as string } : {}), email: v.email, ...(v.told ? { told: v.told as RequestTold } : {}), ...(v.told_why ? { told_why: v.told_why as string } : {}), revision: v.revision as number };
 }
 
 export function parseCustomerRequests(v: unknown): CustomerRequests | undefined {
   const items = object(v) ? listOf(v.items, parseCustomerRequest) : undefined;
-  return object(v) && items && v.open === items.filter((r) => r.state === "open").length ? { open: v.open as number, items } : undefined;
+  return object(v) && items && typeof v.mail_set === "boolean" && v.open === items.filter((r) => r.state === "open").length ? { open: v.open as number, mail_set: v.mail_set, items } : undefined;
 }
 
 // ---- Errors ---------------------------------------------------------------------
@@ -240,8 +261,8 @@ export const withdrawRequest = (accountId: string, id: string, csrf: string) =>
 
 export const getCustomerRequests = (options: RequestOptions = {}) => request("list", requestsURL, parseCustomerRequests, options);
 
-export async function answerRequest(of: Pick<CustomerRequest, "id" | "revision">, state: RequestAnswer, rawNote: string, csrf: string): Promise<CustomerRequest> {
+export async function answerRequest(of: Pick<CustomerRequest, "id" | "revision">, state: RequestAnswer, rawNote: string, email: boolean, csrf: string): Promise<CustomerRequest> {
   const wrong = answerProblem(rawNote);
   if (wrong) throw notSent("answer", wrong);
-  return request("answer", `${requestsURL}/${encodeURIComponent(of.id)}/answer`, parseCustomerRequest, { body: { state, note: cleanNote(rawNote), expected_revision: of.revision }, csrf });
+  return request("answer", `${requestsURL}/${encodeURIComponent(of.id)}/answer`, parseCustomerRequest, { body: { state, note: cleanNote(rawNote), email, expected_revision: of.revision }, csrf });
 }

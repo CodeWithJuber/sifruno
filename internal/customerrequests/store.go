@@ -50,6 +50,18 @@ const (
 	StateWithdrawn = "withdrawn"
 )
 
+// How the email to the customer about an answer went (Request.Told).
+const (
+	ToldWaiting = "waiting"
+	// toldSending: on its way just now; outside the store it is waiting.
+	toldSending = "sending"
+	ToldSent    = "sent"
+	ToldFailed  = "failed"
+	// ToldUnknown: it was handed over, or the panel stopped meanwhile. It is
+	// not sent again, so that the customer never gets two.
+	ToldUnknown = "unknown"
+)
+
 // The limits. Texts and notes are counted in letters (Unicode code points),
 // as a person counts them; the panel's fields count the same way.
 const (
@@ -113,6 +125,11 @@ type Request struct {
 	Revision uint64 `json:"revision"`
 	// Mailed says that an email to the admins named or counted it.
 	Mailed bool `json:"mailed,omitempty"`
+	// Told is how the email to the customer about the answer went, one of the
+	// Told words; empty when the admin asked for none. ToldWhy is why it did
+	// not go out, or has not yet, in words an admin reads.
+	Told    string `json:"told,omitempty"`
+	ToldWhy string `json:"told_why,omitempty"`
 }
 
 // file is the record on disk. LastMail is when the admins were last written
@@ -200,7 +217,8 @@ func CleanNote(note string) (string, error) { return clean("note", "The note", n
 type Store struct {
 	dir string
 	mu  sync.Mutex
-	// wake tells the email loop (mail.go) that there is a new request.
+	// wake tells the email loop (mail.go) that there is a new request, or an
+	// answer to email.
 	wake chan struct{}
 }
 
@@ -241,7 +259,7 @@ func (s *Store) list(now time.Time, want func(Request) bool) ([]Request, error) 
 	out := []Request{}
 	for _, r := range v.Requests {
 		if r.State != StateWithdrawn && want(r) {
-			out = append(out, r)
+			out = append(out, r.shown())
 		}
 	}
 	// The file has the order they were sent in.
@@ -302,10 +320,7 @@ func (s *Store) Send(ask Request, now time.Time) (Request, error) {
 	if err := s.write(v); err != nil {
 		return Request{}, err
 	}
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
+	s.wakeMail()
 	return r, nil
 }
 
@@ -328,9 +343,10 @@ func (s *Store) Withdraw(id, website string, who Customer, now time.Time) error 
 }
 
 // Answer marks an open request done or declined, with a note the customer
-// reads or none. expected is the revision the admin saw; ErrStale returns the
+// reads or none; tell also has the customer emailed that there is an answer
+// (mail.go). expected is the revision the admin saw; ErrStale returns the
 // request as another admin answered it.
-func (s *Store) Answer(id, state, note, by string, expected uint64, now time.Time) (Request, error) {
+func (s *Store) Answer(id, state, note, by string, tell bool, expected uint64, now time.Time) (Request, error) {
 	if state != StateDone && state != StateDeclined {
 		return Request{}, &FieldError{"state", "Choose whether it is done or declined."}
 	}
@@ -338,7 +354,7 @@ func (s *Store) Answer(id, state, note, by string, expected uint64, now time.Tim
 	if err != nil {
 		return Request{}, err
 	}
-	return s.change(id, now, func(r *Request) (bool, error) {
+	answered, err := s.change(id, now, func(r *Request) (bool, error) {
 		switch {
 		case r.State == StateWithdrawn:
 			return false, ErrWithdrawn
@@ -349,8 +365,31 @@ func (s *Store) Answer(id, state, note, by string, expected uint64, now time.Tim
 			return false, ErrStale
 		}
 		r.State, r.Note, r.AnsweredBy = state, note, by
+		if tell {
+			r.Told = ToldWaiting
+		}
 		return true, nil
 	})
+	if err == nil && answered.Told == ToldWaiting {
+		s.wakeMail()
+	}
+	return answered.shown(), err
+}
+
+// shown is the request for a reader: an email that is on its way is waiting.
+func (r Request) shown() Request {
+	if r.Told == toldSending {
+		r.Told = ToldWaiting
+	}
+	return r
+}
+
+// wakeMail has the email loop look now.
+func (s *Store) wakeMail() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
 }
 
 // change runs one change of one request and writes it when edit says so.
@@ -479,6 +518,9 @@ func (r Request) sound() bool {
 	}
 	note, err := CleanNote(r.Note)
 	if err != nil || note != r.Note {
+		return false
+	}
+	if !slices.Contains([]string{"", ToldWaiting, toldSending, ToldSent, ToldFailed, ToldUnknown}, r.Told) || r.Told != "" && r.State != StateDone && r.State != StateDeclined {
 		return false
 	}
 	if r.State == StateWithdrawn {

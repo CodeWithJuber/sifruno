@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.11] - 2027-01-02
+
+A deleted file can be put back, a cron job can be started at once, and the panel
+has a button for a Panel helper that stopped.
+
 ### Added
 
 - **Run now for a cron job.** Each saved job has a button that starts it once,

@@ -1,6 +1,6 @@
 # What Sifruno can do
 
-Every feature of release 0.9.10, sorted by the job it is for: what it does, where it is in the panel, who can use it, and whether you have to turn it on. To look at it by page and by step instead, read [Workflows](ux-workflows.md).
+Every feature of release 0.9.11, sorted by the job it is for: what it does, where it is in the panel, who can use it, and whether you have to turn it on. To look at it by page and by step instead, read [Workflows](ux-workflows.md).
 
 - [Websites](#websites)
 - [WordPress](#wordpress)

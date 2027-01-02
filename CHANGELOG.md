@@ -22,7 +22,7 @@
 - **A website's cron jobs say how their last run went.** The **Cron jobs** page
   shows when each job last ran and whether it worked, failed (with its exit
   code and the last lines it printed), was stopped or still runs, and the
-  website's **Overview** names a job that failed. Nobody is emailed. Jobs saved
+  website's **Overview** names a job that failed. Jobs saved
   before this update run on as before: press **Save them again** on that page
   once, and results are kept from each job's next run on. What a failed job
   printed can hold a password, and everyone who can open the page can read it.

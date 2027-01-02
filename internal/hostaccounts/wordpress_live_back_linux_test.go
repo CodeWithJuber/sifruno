@@ -223,6 +223,39 @@ func TestWordPressLiveAfterARestart(t *testing.T) {
 	}
 }
 
+// The lock that is kept for a website goes with the website: neither its delete
+// nor a later start of the helper holds up the backups of the others.
+func TestWordPressLiveLockOfADeletedWebsite(t *testing.T) {
+	b := newLiveBench(t)
+	b.tools.failLoad = true
+	if _, err := b.put(t); err == nil {
+		t.Fatal("it ended well")
+	}
+	if b.s.backupMu.TryLock() {
+		t.Fatal("the lock was not kept for the website")
+	}
+	if _, err := b.s.delete(context.Background(), b.live.ID, DeleteInput{ExpectedRevision: b.live.Revision, Reason: "Gone"}, "test operator"); err != nil {
+		t.Fatal(err)
+	}
+	if !b.s.backupMu.TryLock() {
+		t.Fatal("the lock is kept for a website that is gone")
+	}
+	b.s.backupMu.Unlock()
+	if was := b.record(t); !was.unsettled() {
+		t.Fatalf("the record that the start finds: %+v", was)
+	}
+	if err := b.s.cleanBackupLeftoversAtStart(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !b.s.backupMu.TryLock() {
+		t.Fatal("after a restart the lock is kept for a website that is gone")
+	}
+	b.s.backupMu.Unlock()
+	if b.wayBack() {
+		t.Error("its kept database stays on the server")
+	}
+}
+
 // What stops a put before it has replaced anything opens the website at once,
 // and its database is never touched. An order of after the backup stays.
 func TestPutWordPressLiveThatReplacedNothing(t *testing.T) {

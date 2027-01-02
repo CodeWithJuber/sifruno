@@ -2351,7 +2351,8 @@ website (`store_backup_lock.go`) until the panel keeps the copy, or the website 
 back; an undo that had nothing to put back gives it back at once. So undo, or a
 restore of that website, begins at once. It waits ten minutes for the next step (`liveLockKept`); then a copy that is live is kept, and a website
 that is closed has to wait in turn like any other. A broker that restarts takes
-it again for a website that was being filled. Until then every other backup and
+it again for a website that was being filled. It is given back at once when that
+website is deleted, and a start takes it for no website that is gone. Until then every other backup and
 restore on the server waits, and a restart of the database is refused: up to three
 hours for the filling, and the time going back takes.
 

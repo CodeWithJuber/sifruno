@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "An AI assistant reads the panel over MCP",
+    "locale": "en",
+    "output": "ai-assistant.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "backend": { "label": "Sifruno, without root" },
+        "security": { "label": "Decides what may happen" },
+        "database": { "label": "What is read" },
+        "external": { "label": "Not on this server" }
+      }
+    }
+  },
+  "layout": { "mode": "grid", "cols": 2, "gapX": 88, "gapY": 56, "cellW": 152, "cellH": 60 },
+  "components": [
+    { "id": "ai", "type": "external", "label": "AI assistant", "sublabel": "asks at /mcp", "row": 0, "col": 0, "size": [152, 60] },
+    { "id": "svc", "type": "external", "label": "The AI service", "sublabel": "behind the assistant", "row": 0, "col": 1, "size": [152, 60] },
+    { "id": "gate", "type": "security", "label": "The gate", "sublabel": "lets in, or refuses", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "tool", "type": "backend", "label": "A tool", "sublabel": "from a fixed list", "row": 2, "col": 0, "size": [152, 60] },
+    { "id": "api", "type": "security", "label": "Panel’s API", "sublabel": "GET, same token", "row": 3, "col": 0, "size": [152, 60] },
+    { "id": "read", "type": "database", "label": "Readings", "sublabel": "websites, health", "row": 3, "col": 1, "size": [152, 60] },
+    { "id": "clean", "type": "backend", "label": "Cleaned", "sublabel": "secrets out of logs", "row": 2, "col": 1, "size": [152, 60] },
+    { "id": "ans", "type": "backend", "label": "The answer", "sublabel": "marked as data", "row": 1, "col": 1, "size": [152, 60] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "This server", "wraps": ["gate", "tool", "api", "ans", "read", "clean"] }
+  ],
+  "connections": [
+    { "id": "e1", "from": "ai", "to": "gate", "label": "API token", "variant": "emphasis" },
+    { "id": "e2", "from": "gate", "to": "tool", "label": "allowed", "variant": "emphasis" },
+    { "id": "e3", "from": "tool", "to": "api", "label": "asks", "variant": "emphasis" },
+    { "id": "e4", "from": "api", "to": "read", "label": "may read", "variant": "emphasis" },
+    { "id": "e5", "from": "read", "to": "clean", "label": "log lines" },
+    { "id": "e6", "from": "ai", "to": "svc", "label": "passes on", "variant": "dashed" },
+    { "id": "e7", "from": "clean", "to": "ans", "label": "then" },
+    { "id": "e8", "from": "ans", "to": "ai", "label": "answer", "variant": "emphasis" }
+  ]
+}

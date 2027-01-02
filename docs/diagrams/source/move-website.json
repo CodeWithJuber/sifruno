@@ -20,7 +20,7 @@
   "layout": { "mode": "grid", "cols": 4, "gapX": 92, "gapY": 60, "cellW": 152, "cellH": 60 },
   "components": [
     { "id": "cpanel", "type": "external", "label": "cPanel server", "sublabel": "WHM login or SSH", "row": 0, "col": 0, "size": [152, 60] },
-    { "id": "file", "type": "external", "label": "Backup file", "sublabel": "made by cPanel", "row": 1, "col": 0, "size": [152, 60] },
+    { "id": "file", "type": "external", "label": "Backup file", "sublabel": "from four panels", "row": 1, "col": 0, "size": [152, 60] },
     { "id": "linux", "type": "external", "label": "Linux server", "sublabel": "over SSH as root", "row": 2, "col": 0, "size": [152, 60] },
     { "id": "refused", "type": "security", "label": "Cannot move", "sublabel": "names each line", "row": 0, "col": 1, "size": [152, 60] },
     { "id": "read", "type": "security", "label": "Read first", "sublabel": "what fits here", "row": 1, "col": 1, "size": [152, 60] },
@@ -29,7 +29,7 @@
     { "id": "compare", "type": "backend", "label": "Compare", "sublabel": "with the old website", "row": 1, "col": 3, "size": [152, 60] },
     { "id": "dns", "type": "frontend", "label": "DNS switch", "sublabel": "after a look at it", "row": 2, "col": 3, "size": [152, 60] },
     { "id": "old", "type": "external", "label": "Old server", "sublabel": "keep it 14 days", "row": 3, "col": 3, "size": [152, 60] },
-    { "id": "mail", "type": "cloud", "label": "Mailboxes", "sublabel": "from cPanel only", "row": 2, "col": 2, "size": [152, 60] },
+    { "id": "mail", "type": "cloud", "label": "Mailboxes", "sublabel": "from cPanel", "row": 2, "col": 2, "size": [152, 60] },
     { "id": "newmail", "type": "cloud", "label": "New mail", "sublabel": "copied once more", "row": 2, "col": 1, "size": [152, 60] }
   ],
   "boundaries": [],
@@ -41,7 +41,7 @@
     { "id": "e5", "from": "copy", "to": "compare", "label": "copied", "variant": "emphasis" },
     { "id": "e6", "from": "compare", "to": "dns", "label": "the same", "variant": "emphasis" },
     { "id": "e7", "from": "dns", "to": "mail", "label": "then email" },
-    { "id": "e8", "from": "mail", "to": "newmail", "label": "MX changed" },
+    { "id": "e8", "from": "mail", "to": "newmail", "label": "MX here" },
     { "id": "e9", "from": "dns", "to": "old", "label": "the way back", "variant": "dashed" },
     { "id": "x1", "from": "read", "to": "refused", "label": "it does not", "variant": "security" },
     { "id": "x2", "from": "compare", "to": "locked", "label": "it differs", "variant": "security" }

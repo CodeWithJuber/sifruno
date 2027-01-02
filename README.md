@@ -98,55 +98,26 @@ Keep your SSH session open until you have signed in again in a second one: the i
 
 ## Features
 
-This is what `main` has today. The latest release may have less: the "Unreleased" part of the [changelog](CHANGELOG.md) lists what came after it. Most of it has a saved run on an AlmaLinux 9 server, with a transcript and screenshots, in [docs/proofs/](docs/proofs/README.md); the [roadmap](docs/roadmap.md) names what is built and not yet run there.
+**[Every feature](docs/features.md)** has its place in the panel, who can use it and how to turn it on. The main ones, by job:
 
-**Websites**
+- **Websites:** a form that makes a WordPress, PHP, Joomla or Nextcloud website with a certificate, and a panel for each website with its PHP version and settings, limits, cron jobs, logs, and its use of disk, traffic, CPU and memory. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
+- **WordPress:** wp-admin opens signed in with one press, updates install after a backup, and a test copy is there to try a change on.
+- **Files and code:** a file manager, SFTP with keys, deploy from Git with a preview for each pull request, and an app in a container (`--containers`) for Node.js, Python, Go and other languages.
+- **Databases:** MariaDB, with one-press sign-in to phpMyAdmin.
+- **Domains and certificates:** more domains, redirects, free certificates that renew by themselves, or your own.
+- **DNS** (`--dns`): zones on this server, import of a zone file, DNSSEC, and a second name server on another machine.
+- **Email** (`--email`): mailboxes, forwarders, automatic replies, spam settings, webmail, the records that make mail arrive, and the queue of mail that waits to leave.
+- **Backups:** every night to another machine, encrypted, with a restore test each week. A whole website comes back, or one file of it. The storage can be one that this server [cannot delete from](docs/installation.md#backups-this-server-cannot-delete).
+- **Security:** a score with what to put right first, a firewall, blocking of addresses that keep failing to sign in, a web application firewall (`--waf`), malware scans with a quarantine, folders with a password, blocked visitors, and a record of who changed what.
+- **Moving websites here:** from a cPanel server, from a cPanel, DirectAdmin, CyberPanel or Plesk backup file, or from another Linux server over SSH. From cPanel the email can follow.
+- **Customers, resellers and plans:** each customer signs in to its own websites and no others. A reseller has customers of its own. A plan sets the limits, and which tools its customers see. Your own brand can stand in place of Sifruno.
+- **Alerts and status page:** alerts by email or webhook, a notice to every customer, and a page where anyone sees whether the server works.
+- **Several servers:** your other Sifruno servers on one page, and with a second token suspend, resume and make websites there.
+- **AI**, off until an admin turns it on: help with a website's error log, and read-only access for AI assistants over MCP.
+- **API, billing and command line:** API tokens, a [WHMCS module](integrations/whmcs/README.md), a [FOSSBilling server manager](integrations/fossbilling/README.md), and `panelctl`.
+- **Languages:** the sign-in screen, the menus, a customer's Home and the Websites list are also in Roman Urdu, Hindi and Arabic, which is laid out from right to left.
 
-- **New website wizard.** It makes a WordPress site, installed and ready to sign in to, a Joomla or Nextcloud site, or an empty PHP site, with a Let's Encrypt certificate. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
-- **A page per website.** Tabs for Overview, Domains and SSL, Protection, Files, Databases, Backups, Cron jobs, Logs, Terminal and Settings.
-- **Domains and PHP:** other domains and redirects, "Always use HTTPS", and the PHP version and settings of each website.
-- **WordPress admin in one press:** wp-admin opens in a new tab, signed in, for the admin and the website's customer, with no WordPress password.
-- **A test copy of a WordPress website:** a second website with the same pages, plugins and users, to try a change on, closed to search engines and with its mail held.
-- **Protection:** a user name and a password for a folder of a website, and addresses whose visitors are refused.
-- **WordPress updates:** which core, plugin and theme updates there are, and "Update all" after a backup.
-- **Databases:** MariaDB, with one-click sign-in to phpMyAdmin.
-- **Files:** a file manager in the browser, SFTP with keys, and deploy from Git: a website takes its files from a branch of a public or private repository when someone presses Deploy now, or by itself within minutes of a new commit. Pull requests of that repository can each have a preview behind a password.
-- **An app in a container** (`--containers`): an app in Node.js, Python, Go or another language, from a Docker image, answers at a PHP website's domain as that website's own Linux user.
-- **Terminal**, off until an admin turns it on: a command line in the browser as the website's own user, for admins only.
-- **Cron jobs, logs and use:** disk and traffic by day and by month, and CPU and memory beside the website's limits.
-- **The plugins' rules:** the access rules WordPress plugins ship in `.htaccess` are applied to OpenLiteSpeed automatically.
-
-**DNS and email**, each installed only when you ask for it
-
-- **DNS** (`--dns`): zones on this server with PowerDNS, with their records edited in the panel or taken over from a cPanel, Cloudflare or BIND zone file, a check of the domain's name servers, DNSSEC, and a second name server on another machine.
-- **Email** (`--email`): mailboxes, forwarders and a catch-all for a website's domain on the Stalwart mail server, automatic replies and spam settings for each mailbox, with the settings for a mail program and the MX, SPF, DKIM and DMARC records, which the panel can write into a zone hosted here. Webmail (Roundcube) opens at the mail server's own name, `https://mail.example.com/`, with the mailbox's address and password.
-
-**Backups and moves**
-
-- **Backups:** off-server, every night, with restic, and a restore test of one website each week. A whole website comes back, or one file or folder of it. The panel's own settings are copied there too, for [a rebuild on a new server](docs/installation.md#rebuild-on-a-new-server). A website can also be downloaded as a cPanel backup file. On a storage server with rclone, this server can be held to adding backups, so that whoever breaks into it [cannot delete them](docs/installation.md#backups-this-server-cannot-delete); the panel tries it every night and says what it found.
-- **Moving websites in:** from a cPanel server with its WHM login or over SSH, from a cPanel, DirectAdmin, CyberPanel or Plesk backup file (no backup from a real DirectAdmin, CyberPanel or Plesk server has been read yet), or from another Linux server over SSH. From a cPanel server the email can follow: the mailboxes with their passwords, their old mail, the forwarders, and then the domain's new mail.
-
-**Customers and billing**
-
-- **Customers:** each signs in to its own websites and no others, and can give a person such as a web designer a login too. It changes its own DNS records, mailboxes, databases, files and cron jobs, restores its own backups, and changes PHP settings as far as the admin allows.
-- **Resellers:** a customer with customers of its own, who gives each a login for some of its websites and, when the admin lets it, makes new ones on the plans the admin chose.
-- **Several admins**, each with a password and an authenticator app or a passkey.
-- **Limits and plans:** disk, memory, CPU, processes and disk speed for each website, enforced by XFS quota and systemd, under names such as Starter or Business if you like. Each website runs under its own Linux user.
-- **WHMCS:** a [provisioning module](integrations/whmcs/README.md) that creates, suspends, resumes, resizes and deletes websites, signs clients in to the panel and imports disk and traffic use.
-- **FOSSBilling:** a [server manager](integrations/fossbilling/README.md) that creates, suspends, resumes, resizes and deletes websites for hosting orders, and signs clients in.
-
-**Running the server**
-
-- **Alerts:** a full disk, a failed backup, a certificate about to end or a stopped web, database, DNS or mail server, told by email through an SMTP account you give the panel, by webhook, or both. You set how full a disk or a website may be first.
-- **A status page**, off until an admin turns it on: anyone can see, without signing in, whether websites, email, databases and DNS work now, and what the admin writes about a problem or planned maintenance.
-- **Activity:** who changed what, and who signed in, when and from where.
-- **AI assistants**, off until an admin turns it on: Claude, Cursor or another assistant connects over MCP with an API token and asks about the websites, their backups and error logs, and the server. It only reads.
-- **AI help**, off until an admin turns it on, with the service and key the admin chooses: it explains a website's error log and suggests a PHP limit or version. Where an admin allows it, it raises one PHP limit of a website by itself, up to a ceiling.
-- **Your other Sifruno servers** on one page: whether each answers, its disk and memory, what it runs, and its websites. With a second token, suspend, resume and make websites there.
-- **The command line:** `panelctl` lists, creates, backs up, restores, suspends and deletes websites, and manages customers.
-- **Updates from the panel**, with the release before kept to go back to.
-- **The panel over HTTPS** on its own name, with a Let's Encrypt certificate it renews by itself.
-- **Your language**: the sign-in screen, menus, Home and the Websites list are also in Roman Urdu, Hindi and Arabic, which is laid out from right to left ([translations](docs/translations.md)).
+This is what `main` has today. The latest release may have less: the "Unreleased" part of the [changelog](CHANGELOG.md) lists what came after it. Most of it has a saved run on an AlmaLinux 9 server in [docs/proofs/](docs/proofs/README.md). The [roadmap](docs/roadmap.md) names what is built and not yet run there, among it several things that are new in 0.9.8.
 
 ## Progress
 
@@ -154,8 +125,8 @@ This is what `main` has today. The latest release may have less: the "Unreleased
 | --- | --- | --- |
 | 0 | Prove the ground: a site on OpenLiteSpeed, a user made by the root broker, a move compared with the original | Done, but for a comparison with a site on a real cPanel server |
 | 1 | Host WordPress and PHP websites: the wizard, sign-in, backups, moves, DNS, email, billing | Built. The two things at the top of this page come before a paying customer |
-| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel | Built, and each part has [a saved run](docs/roadmap.md) on the dev VM |
-| 3 | Tools for developers: deploy from Git, CPU and memory use, websites and customers from the command line | Built, and each part has [a saved run](docs/roadmap.md) on the dev VM |
+| 2 | Run a hosting business: plans, several admins, people and resellers, email from the panel, your own brand, a status page | Built. Most parts have [a saved run](docs/roadmap.md#phase-2-run-a-hosting-business) on the dev VM; your own brand, the status page, the mail queue, the security score and your own alert limits do not yet |
+| 3 | Tools for developers: deploy from Git, apps in containers, several servers, AI, websites and customers from the command line | Built. Most parts have [a saved run](docs/roadmap.md#phase-3-tools-for-developers) on the dev VM; previews of pull requests, changing websites on another server and AI assistants do not yet |
 
 [The roadmap](docs/roadmap.md) lists every part: done and with which proof, built but not yet run on the dev VM, waiting for a decision, and not planned.
 
@@ -171,7 +142,7 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 ## How it works
 
-![The panel runs without root and asks the root broker for one of a fixed list of actions; the broker sets up the web server, the websites, DNS, email and backups](docs/diagrams/architecture.svg)
+![The panel runs without root and asks the Panel helper, the root broker, for one of a fixed list of actions; the helper sets up the web server, the websites, DNS, email and backups](docs/diagrams/architecture.svg)
 
 - **The panel** (`sifruno`) runs as a user without root. It serves the pages and the API, checks who may do what, and makes the databases.
 - **The root broker** (`hostbroker`) makes the changes that need root. It accepts only a fixed list of typed operations over a local socket: create an account, give a site its web server configuration, install WordPress, back up and restore, and so on. The panel, its API and everything built on them reach root only through that list.
@@ -183,13 +154,16 @@ More screenshots, at desktop and phone widths in light and dark, are with the [s
 
 | Guide | What it covers |
 | --- | --- |
-| [Installation](docs/installation.md) | Server requirements, `/home`, the installer, first run, the firewall, rollback, and running from source |
+| [Features](docs/features.md) | Every feature by job: where it is, who can use it and how to turn it on |
+| [Installation](docs/installation.md) | Server requirements, `/home`, the installer, first run, each part you turn on, updates, rebuild, rollback, and running from source |
 | [Architecture](docs/architecture.md) | The parts, what each may do, where state is kept, and which folder holds what |
 | [Roadmap](docs/roadmap.md) | What is done, being built, waiting for a decision, and not planned |
 | [Proofs](docs/proofs/README.md) | Saved runs on AlmaLinux 9, with transcripts and screenshots |
 | [Dev VM](scripts/devvm/README.md) | The AlmaLinux 9 guest the hosting proofs run on |
 | [Moving websites](docs/migration-design.md) | How a move from cPanel or another server works |
 | [Workflows](docs/ux-workflows.md) | What an admin and a customer do in the panel, step by step |
+| [Translations](docs/translations.md) | The panel's languages, and how to add or correct a line |
+| [Glossary](GLOSSARY.md) | The words the panel and these guides use |
 | [Design system](docs/design-system.md) and [brand](docs/brand-guidelines.md) | The panel's components, tokens and the V3 brand |
 | [get.hostlelo.com](deploy/cloudflare/get-hostlelo/README.md) | The Worker that serves the one-line installer, and how to deploy it |
 

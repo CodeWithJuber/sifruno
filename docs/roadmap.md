@@ -1,6 +1,6 @@
 # Roadmap
 
-What is planned and how far it is. Three words are used in one way here:
+What is planned and how far it is. [Features](features.md) says what each part is for and how to turn it on. Three words are used in one way here:
 
 - **Done:** built, and a saved run on the AlmaLinux 9 dev VM or a real AlmaLinux 9 server shows it working. The link goes to that run.
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
@@ -38,6 +38,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
 | Backups this server cannot delete: storage it can only add to, checked at set-up and every night by trying, and the clean-up for the storage server | Built, not yet run on the dev VM (`proof.sh locked-backups`) |
 | A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
+| Taking the panel off a server with its websites kept (`sifruno-uninstall`) | Built, not yet run on the dev VM (`proof.sh uninstall`) |
 | Updates from the panel, and going back | Done: [going back](proofs/README.md#going-back-after-an-update-on-the-dev-vm), [from 0.4.0 to 0.5.0, from 0.8.0 to 0.9.0 and from 0.9.0 to 0.9.1](proofs/README.md#a-release-in-use-is-updated-on-a-new-dev-vm), and with DNS, email and an app in a container on the server from 0.8.0 and 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2, from 0.9.2 to 0.9.3, from 0.9.3 to 0.9.4, from 0.9.4 to 0.9.5 and from 0.9.5 to 0.9.6 |
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
 | Moving a website from another Linux server | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against stand-ins |
@@ -45,9 +46,11 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Moving a website from a DirectAdmin user backup file | Done: [run](proofs/README.md#a-website-from-a-directadmin-backup-file-on-the-dev-vm), with a file made in the documented layout. No backup from a real DirectAdmin server has been read |
 | Moving a website from a CyberPanel website backup file | Done against a stand-in: [run](proofs/README.md#a-website-from-a-cyberpanel-backup-file-on-the-dev-vm). No backup from a real CyberPanel server has been read |
 | Moving a website from a Plesk backup file of one subscription | Done against a stand-in: [run](proofs/README.md#a-website-from-a-plesk-backup-file-on-the-dev-vm), in the layout of Plesk's public pages and schemas. No backup from a real Plesk server has been read |
+| A website leaves as a cPanel backup file, and another Sifruno takes it in | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25). cPanel itself has not opened such a file |
 | DNS zones, zone file import, DNSSEC ([#159](https://github.com/CodeWithJuber/sifruno/issues/159)) | Done, all of it: [zones](proofs/README.md#dns-zones-with-powerdns-on-the-dev-vm), [import](proofs/README.md#importing-a-zone-file-on-the-dev-vm), [DNSSEC](proofs/README.md#dnssec-for-a-dns-zone-on-the-dev-vm), [a customer's own login](proofs/README.md#a-customers-own-login-for-dns-and-email-on-the-dev-vm). Not shown: a real registrar and a public domain |
 | A second name server, so that a zone does not hang on one machine (`install.sh --dns-second`) | Done: [run](proofs/README.md#a-second-name-server-on-the-dev-vm). Not shown: two real servers |
 | Email: mailboxes, forwarders, catch-all, records ([#158](https://github.com/CodeWithJuber/sifruno/issues/158)) | Done: [run](proofs/README.md#email-with-the-stalwart-mail-server-on-the-dev-vm), [a customer's own login](proofs/README.md#a-customers-own-login-for-dns-and-email-on-the-dev-vm). Not shown: mail to and from the internet |
+| Several mailboxes at once, from a list or a CSV file | Done: [run](proofs/release-0.9.7-vm/panel-screens.txt) |
 | A mailbox's automatic reply, where its spam goes, and senders who are never or always spam | Done: [run](proofs/release-0.9.7-vm/mail-auto.txt) |
 | Old mailboxes, their passwords, mail and forwarders come along | Done against a stand-in: [SSH](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), [WHM login](proofs/README.md#mailboxes-that-come-with-the-old-servers-whm-login-on-the-dev-vm), [backup file](proofs/README.md#mailboxes-out-of-a-cpanel-backup-file-on-the-dev-vm) |
 | FOSSBilling server manager | Done against stand-ins of FOSSBilling's classes: [run](proofs/README.md#the-fossbilling-server-manager-on-the-dev-vm) |
@@ -74,6 +77,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
 | Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
+| Your own limits for alerts: from which percent a disk, a website's disk space or its traffic needs attention | Built, not yet run on the dev VM |
 | A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
 | A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Several websites at once in the Websites list: suspend, resume, another plan or PHP version; its order, and the list as a file | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

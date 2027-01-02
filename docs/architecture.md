@@ -9,11 +9,13 @@ Two rules shape the rest:
 
 ## The parts
 
-![The panel runs without root and asks the root broker for one of a fixed list of actions; the broker sets up the web server, the websites, DNS, email and backups](diagrams/architecture.svg)
+The program that runs as root has two names: the **root broker** in the code and in this guide, and the **Panel helper** in the panel and in the pictures.
+
+![The panel runs without root and asks the Panel helper, the root broker, for one of a fixed list of actions; the helper sets up the web server, the websites, DNS, email and backups. A browser signs in to the panel, a billing system comes with an API token, and backups go to another server over SSH.](diagrams/architecture.svg)
 
 | Program | Runs as | What it may do |
 | --- | --- | --- |
-| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, and, only while an admin has turned AI help on, sends cleaned error log lines, with the website's PHP limits and versions, to the service the admin chose. What the model answers runs nothing: it may suggest a change, which an admin makes through the website's own routes. On a website where an admin turned that on, the panel sends such lines and raises a PHP limit by itself, within a ceiling, through the same broker operation. It can write only its own state and the folder for certificate checks |
+| `sifruno`, the panel | `sifpanel`, no root, no capabilities | Serves the pages and the API, signs people in, decides who may do what, makes databases as a MariaDB admin, plans the nightly backups, asks Let's Encrypt for certificates, scans every website for malware once a week if an admin turned that on, and, only while an admin has turned AI help on, sends cleaned error log lines, with the website's PHP limits and versions, to the service the admin chose. What the model answers runs nothing: it may suggest a change, which an admin makes through the website's own routes. On a website where an admin turned that on, the panel sends such lines and raises a PHP limit by itself, within a ceiling, through the same broker operation. It can write only its own state and the folder for certificate checks |
 | `hostbroker`, the root broker | root | Runs one of its fixed operations when the panel asks. It has no network port and no shell |
 | `sifruno-files` | the website's own user | Started by the broker for the file manager, deploy from Git and reading `.htaccess`. Root opens no path inside a website for it |
 | `sifruno-mailcopy` | a user that exists only while it runs | Started by the broker to add a mailbox's old mail. It reaches `127.0.0.1` only |
@@ -21,17 +23,30 @@ Two rules shape the rest:
 | `panelctl` | whoever runs it | The command line. It talks to the panel on the server itself, or works on files |
 | `sifruno-update`, `sifruno-rollback`, `sifruno-uninstall` | root | Install a release, put the one before back, and take the panel off and keep the data |
 
-The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart. A server installed with `--dns-second` has one more machine beside it, a [second name server](installation.md#second-name-server) that runs PowerDNS only and copies the zones with a key.
+The services beside them come from their own projects: OpenLiteSpeed with LSPHP, MariaDB, and restic, which is a program the broker starts, not a service. The firewall is AlmaLinux's own, firewalld. fail2ban, which blocks addresses after wrong sign-ins, and ClamAV, which looks for malware, are installed when an admin asks for them on the **Security** page. phpMyAdmin and Roundcube are PHP programs that OpenLiteSpeed runs, each as a system user of its own that no website and no other program shares. PowerDNS and Stalwart are there only on a server installed with `--dns` or `--email`, and Roundcube, the webmail, comes with Stalwart. A server installed with `--dns-second` has one more machine beside it, a [second name server](installation.md#second-name-server) that runs PowerDNS only and copies the zones with a key.
 
 Without `--panel-host` the panel answers on `127.0.0.1:8080` only. With it, it also answers over HTTPS on port 8443, and phpMyAdmin on 8444, as an address of its own that shares nothing with the panel's. PowerDNS's API (`127.0.0.1:18053`) and Stalwart's (`127.0.0.1:18054`) are not reachable from outside, and only the broker holds their keys ([the two for Stalwart](#the-two-keys-for-the-mail-server)).
 
 Webmail has an address of its own too: the mail server's name, on ports 80 and 443 with the mail server's certificate, served by OpenLiteSpeed beside the websites. It signs in to Stalwart as the mailbox, with the password the person typed, and has no key of Sifruno's. When the mail server's name is also a name of the panel's, webmail stays off, because a browser would send it the panel's cookies.
 
-The panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, and the other Sifruno servers of the **Servers** page. To those it sends one `GET /api/v1/look` each, over HTTPS with a checked certificate, while the page is open ([`internal/servers`](../internal/servers/)). Where an admin saved a second token, it also sends that server a few fixed, typed requests on an admin's press: read, find, suspend or resume a website, make a WordPress website, and read how far that is. No path and no body goes through from the browser, and a change is sent once.
+Beside DNS questions, the panel makes connections of its own only to what an admin set up: Let's Encrypt, GitHub for the latest release, the alert webhook, the email server, the service that AI help uses, the old server of a move, and the other Sifruno servers of the **Servers** page.
+
+### Your other servers
+
+![An admin's Servers page uses two tokens. With the Look only token this panel reads one answer from the other server while the page is open. With the Websites token it sends one fixed request when the admin clicks; the other panel checks it and its own Panel helper does the work.](diagrams/other-servers.svg)
+
+An admin adds another Sifruno server with a token made there ([`internal/servers`](../internal/servers/)). The two tokens are kept apart, and the second one is never needed for looking:
+
+| Token | What this panel sends with it | When |
+| --- | --- | --- |
+| Look only | One `GET /api/v1/look` | While the **Servers** page is open |
+| Websites only, if the admin adds one | A few fixed, typed requests: read, find, suspend or resume a website, make a WordPress website, and read how far that is. Nothing deletes | On an admin's press |
+
+Each request goes over HTTPS with a checked certificate and follows no redirect. No path and no body goes through from the browser, and a change is sent once: when no answer comes back, the page says that it is not known what happened and looks again. The other panel treats the request like any other with that token, and its own broker does the work. Revoking the token there ends it.
 
 ## The way of a change
 
-![A change passes three checks in the panel and a fourth in the root broker before one fixed action runs, and Activity records it](diagrams/change-request.svg)
+![A change passes three checks in the panel and a fourth in the Panel helper, the root broker, before one fixed action runs, and Activity records it](diagrams/change-request.svg)
 
 Say a customer changes the PHP settings of a website.
 
@@ -52,18 +67,36 @@ The code: [`internal/api/api.go`](../internal/api/api.go) is the gate, [`custome
 Read from its routes. Each takes typed values, never a command:
 
 - **Hosting accounts:** make, suspend, resume, delete, change limits, end an operation that was cut off, SFTP keys.
-- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, PHP settings, the first page, WordPress and its updates, a test copy of one into a new website, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
-- **Files:** the file manager, deploy from Git, both as the website's own user. A preview of a pull request is a hosting account of its own, with its own user.
+- **Websites:** put one live with a PHP version and disk limit, domains and redirects, folders with a password, blocked addresses, "Always use HTTPS", certificates, temporary HTTPS, PHP settings, the first page, WordPress and its updates, a test copy of one into a new website, one sign-in to WordPress, Joomla or Nextcloud from a fixed list, an app in a container, cron jobs, logs, use.
+- **Files:** the file manager, deploy from Git, both as the website's own user. A preview of a pull request is a hosting account of its own, with its own user and a password for the whole website.
+- **Malware scanning:** install ClamAV, scan one website as its own user, move a file it found to quarantine, keep it, or put it back.
 - **Terminal:** a shell in a live website, as its own user. The request holds the website and the size of the screen, nothing else.
-- **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes.
+- **DNS and email:** zones, records, signing; mailboxes, forwarders, room; a mailbox's automatic reply and where its spam goes; the mail queue: list what waits, try it again now, or remove it. The list holds who a message is from and to and why it waits, never its subject or text.
 - **Backups:** storage, whether it refuses to delete, back up, restore, restore test, remove old ones, a copy of the server's own settings.
 - **Web application firewall**, on a server installed with `--waf`: on or off for the server, Detect only or Block, and for one website off, single rule numbers off from a checked range, and the WordPress exclusions. The broker writes the module block into `conf/sifruno.conf` and the website's lines into its virtual host through `internal/olsweb`, tests them and restarts OpenLiteSpeed gently; the rules and the base file in `/etc/sifruno/waf` come from the installer. The broker reads the root-only audit log as it grows, keeps each website's recent matches with credentials and cookies hidden, and rotates the log at 16 MiB; the panel reads them through the broker, a customer's for their own websites only. An admin can keep customers from changing the firewall on their websites.
+- **Firewall and sign-in blocking:** read what the firewall lets in, turn it on with the SSH port kept open, install fail2ban, turn blocking on or off for SSH and the panel, unblock an address, and the list of addresses never to block. No request names a port, a rule or a file.
 - **Moves:** read an old server, copy one website, make its old mailboxes, export one as a cPanel backup file.
-- **The server:** install a PHP version, start an update, restart one service of a fixed list (web server, databases, email, DNS, cron), read the end of a service's log or the server's warnings and errors. Nothing stops a service, turns one on or off or changes its settings, and SSH, the panel and the broker itself have no restart.
+- **The server:** install a PHP version, start an update, restart one service of a fixed list (web server, databases, email, DNS, cron), read the end of a service's log or the server's warnings and errors. Of these services none can be stopped, turned on or off or have its settings changed here, and SSH, the panel and the broker itself have no restart.
 
 For an app, the broker downloads one release from `update.joomla.org` or `download.nextcloud.com`, as the website's own user, over HTTPS and without following redirects, and unpacks it only when its SHA-512 is the one in [`apps.go`](../internal/hostaccounts/apps.go). A request names an app from that list and never an address.
 
 [`internal/hostaccounts/README.md`](../internal/hostaccounts/README.md) describes each one, with its limits and what happens when it fails.
+
+### What guards a website
+
+![The firewall lets in only the open ports, and sign-in blocking has it shut out an address after five wrong sign-ins. The web application firewall looks at each request before a website gets it. A malware scan reads a website's files as that website's user, and a person moves what it finds to quarantine. An admin decides in the panel; the Panel helper does the part that needs root.](diagrams/security-layers.svg)
+
+Each layer works without the others. The panel decides who may ask, and the broker does the part that needs root:
+
+| Layer | What it does | Who may change it |
+| --- | --- | --- |
+| Firewall (firewalld) | Lets in only the ports opened in it, by the installer or by you. Before the broker turns it on, the SSH port is open in it; if that cannot be seen afterwards, it is turned off again | An admin |
+| Sign-in blocking (fail2ban) | Five wrong sign-ins over SSH or to the panel within ten minutes shut an address out for an hour, and longer each time, up to a week. IPv4 only, and not for email, whose server has limits of its own | An admin |
+| Web application firewall (ModSecurity with the OWASP Core Rule Set) | Looks at each request to a website, and writes down or blocks one that looks like an attack. Only on a server installed with `--waf`; off until an admin turns it on | An admin; a customer for its own websites, unless an admin keeps that |
+| A Linux user for each website | A website that was broken into reads no other website's files | Nobody: it is how each one is made |
+| Malware scan (ClamAV) | Reads one website's files as its own user, one website at a time. It only reports: a person moves a file to quarantine, which only root can open, and can put it back for 30 days | An admin; a customer for its own websites |
+
+A scan runs with the website's own rights, so a program that controls the website can get in its way; then scan a copy from a backup. The **Security** page's "How safe is this server" goes over 13 settings, these among them, and says what to do ([`internal/securityadvice`](../internal/securityadvice/)). It reads and changes nothing.
 
 ### A terminal in the browser
 
@@ -74,6 +107,8 @@ The website's own programs can read such a terminal, and Sifruno does not claim 
 What a website's program prints is not trusted by the page either: it can draw on the terminal's screen, but not make a link, change the page's title or write to the clipboard.
 
 ### AI assistants
+
+![An AI assistant sends its API token to the panel. The gate lets it in or refuses; a tool from a fixed list makes one reading through the panel's own API with the same token. Log lines are cleaned of secrets, and the answer goes back marked as data. What the assistant passes on to its AI service has left the server.](diagrams/ai-assistant.svg)
 
 An AI assistant asks at `/mcp`, in the Model Context Protocol ([`internal/mcp`](../internal/mcp)): the revision 2026-07-28, which has no handshake, and 2025-11-25 and 2025-06-18, which have one. Each request stands by itself: there is no session and no stream, and only tools are offered. While an admin has not turned it on, the address is one the panel does not know.
 
@@ -91,7 +126,7 @@ The website's own user can read and change that file, and could catch the secret
 
 ## Who reaches what
 
-![An admin runs the whole server; a reseller, a customer and a customer's people reach only the websites they were given; a billing system's token makes, suspends and deletes websites](diagrams/people.svg)
+![An admin runs the whole server; a reseller, a customer and a customer's people reach only the websites they were given. A billing system, another Sifruno and an AI assistant come with an API token that opens only its own calls. Anyone may read the status page while it is turned on.](diagrams/people.svg)
 
 | Who | Reaches | Made by |
 | --- | --- | --- |
@@ -103,10 +138,10 @@ The website's own user can read and change that file, and could catch the secret
 | API token "Websites and client sign-in" | The same, and a sign-in link for a website's customer | An admin |
 | API token "Full admin access" | The hosting parts of the API. Not: sessions, logins, settings, backup storage, restores, moves, Git, or changing a website's files | An admin |
 | API token "Look only" | One reading for another Sifruno's Servers page: name, version, disk, memory, whether it runs websites, email and DNS, and each website's domain and state. Nothing else | An admin |
+| An AI assistant at `/mcp`, where an admin turned that on | The readings that its API token may make, in a form for assistants. It changes nothing | An admin, with one of the tokens above |
 | Anyone, without signing in | The sign-in page and its brand, a setup or sign-in link they were given, and, while an admin has it on, the status page: `GET /api/v1/status-page`, shown at `/status` | Nobody |
 
 The status page's route is the only reading of the server that is open. The gate in `internal/api/api.go` answers it before it asks who is there (`status_page_public.go`), from memory, with a limit for each address. While the page is off the gate does not know the address.
-| An AI assistant at `/mcp`, where an admin turned that on | The readings that its API token may make, in a form for assistants. It changes nothing | An admin, with one of the tokens above |
 
 The access key opens the panel on the server itself only: for the first admin, and to get back in. An admin can view the panel as a customer; it then has that customer's rights, and Activity names both.
 
@@ -150,23 +185,24 @@ SFTP keys lie in `/etc/sifruno/ssh/authorized_keys`, where the website's own use
 
 ![The New website wizard's steps: a missing certificate leaves the site on http and is asked for again later; any other failed step removes what the job made](diagrams/new-website.svg)
 
-The New website wizard is a job of the panel's, outside the request that asked for it. It makes the hosting account, puts the site live, asks for a certificate, makes the database, and installs WordPress or adds a first page.
+The New website wizard is a job of the panel's, outside the request that asked for it. It makes the hosting account, puts the site live, asks for a certificate, makes the database, and installs WordPress, Joomla or Nextcloud or adds a first page.
 
 A certificate that cannot be had does not stop it. The website is made on http, the step says why and what to do (most often: the domain does not point here yet), and the panel asks again by itself, at most every 6 hours. Any other failed step undoes the job: the panel removes the database, its user and the hosting account that this job made, and nothing else. What it could not remove, it names.
 
 A test copy of a WordPress website is the same job with another last step. Before it makes the account, the broker looks whether that WordPress can be copied and how much room it takes; at the end the broker fills the new website from it. Each step there runs as one of the two websites' users: the files go through a pipe from a `tar` that reads as the one to a `tar` that writes as the other, and the database is read and loaded with two temporary MariaDB users, each for one database. Until WordPress says that it is the copy, the new website answers 503. A copy that does not finish is taken away like any other failed job; what could not be removed is tried again until it is gone, also after the panel restarts. `copy-jobs.json` beside the jobs says which website each copy was made from.
 
-The jobs a website goes through after that have pictures of their own: [moving one here](diagrams/move-website.svg), [backing up and restoring](diagrams/backup-restore.svg) and [deploying from Git](diagrams/git-deploy.svg).
+The jobs a website goes through after that have pictures of their own: [moving one here](diagrams/move-website.svg), [backing up and restoring](diagrams/backup-restore.svg), [deploying from Git](diagrams/git-deploy.svg), [previews of pull requests](diagrams/git-previews.svg) and [the way of its email](diagrams/email-path.svg).
 
 ## Where state is kept
 
 | Where | What | Who can read it |
 | --- | --- | --- |
-| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens: `servers.json` for looking, `manage.json` for managing websites there), `php-limits/`, `terminals/` (one switch), `mcp/` (one switch: AI assistants), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `status-page/` (whether the status page is on, and its messages), `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `git-deploys/`, `git-previews/` (the previews of pull requests there are, and the password that opens each website's), `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
+| `/var/lib/sifpanel/state` | The panel's state: `operator/` (admins, customers, tokens, sessions), `activity/`, `plans/`, `alerts/`, `outmail/`, `customer-mail/` (whether customers are emailed about disk space, and who was), `servers/` (other servers and their tokens: `servers.json` for looking, `manage.json` for managing websites there), `php-limits/`, `terminals/` (one switch), `mcp/` (one switch: AI assistants), `ai-help/` (the service and its key), `ai-help-automatic/` (where AI help raises PHP limits by itself, and what it did), `host-contact/`, `brand/` (the name, logo, support link and accent colour that customers see: the server's, and each reseller's own), `customer-notice/`, `status-page/` (whether the status page is on, and its messages), `security-advice/` (the security checks an admin set aside, and why), `suspend-notes/`, `admin-notes/`, `wizard/` (jobs, so which websites there are), `dbmap.json` (whose database is whose), `own-certificates/` (which websites use a certificate of their own, without its key), `malware-weekly/` (the weekly scan), `mail-moves/` (old mail that is being copied), `git-deploys/`, `git-previews/` (the previews of pull requests there are, and the password that opens each website's), `acme/` and `tls/` (certificates), `resource-use/` and `usage-days/` (each website's CPU and memory, and its disk use and traffic by day) | `sifpanel` |
 | `/var/lib/sifpanel/db-admin.cnf` | The panel's MariaDB login | `sifpanel` |
 | `/var/lib/sifruno-broker` | The broker's journal and accounts (`hostaccounts.db`), `apps/`: each app in a container, with its variables in a file of their own, and `backup/`: the storage's SSH key and the backup password | root |
 | `/etc/sifruno` | `install-options`, SFTP keys, websites' certificates, the keys for PowerDNS and Stalwart and the DNS transfer key, the settings of phpMyAdmin and webmail | root, or the one service that needs a file |
 | `/home/USER` | A website's files | the website's user |
+| `/home/.sifruno-quarantine` | Files moved out of websites after a malware scan, for 30 days | root |
 | `/var/lib/mysql` | Databases | MariaDB |
 | `/var/lib/pdns`, `/var/lib/stalwart` | DNS zones; mail | PowerDNS; Stalwart |
 | `/var/lib/sifruno-webmail` | What webmail keeps of a mailbox: contacts, settings, open sign-ins. No mail | `sifwebmail`, webmail's user |
@@ -174,6 +210,10 @@ The jobs a website goes through after that have pictures of their own: [moving o
 | The backup storage, on another server | Websites and their databases, and a nightly copy of the panel's and the broker's state, encrypted. With an ordinary SFTP storage root here can delete them; with [storage this server can only add to](installation.md#backups-this-server-cannot-delete) it cannot | whoever has the backup password |
 
 There is no database server for Sifruno's own records: the panel keeps small files, each replaced whole, and the broker one [bbolt](https://github.com/etcd-io/bbolt) file. Website IDs and revisions come from the broker; who owns a website, what each plan holds, and Activity are the panel's.
+
+On storage this server can only add to, the limit is the storage server's own, and the broker tests each night that it holds:
+
+![The Panel helper sends encrypted backups with an SSH key that starts only rclone on the storage server. rclone adds new files and refuses to delete or change one. A nightly check tries that and says Locked, or Not locked when it was not refused. Old backups are removed on the storage server itself.](diagrams/add-only-backups.svg)
 
 [Rebuild on a new server](installation.md#rebuild-on-a-new-server) says which of these come back from the backup storage and which do not.
 
@@ -189,6 +229,7 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Certificates of websites, the panel and the mail server | Looked at twice a day, renewed 30 days before they end |
 | Deploy new Git commits, where a website has that on | Every 5 minutes, less often after a failure |
 | Make, update and remove previews of pull requests, where a website has them on | Every 5 minutes, less often after a failure |
+| Scan every website for malware and email what was found, where an admin turned that on | Once a week |
 | CPU and memory of each website | Every minute |
 | Disk use and traffic of each website, written down by day and by month | Every 15 minutes |
 | Alerts | Every 5 minutes |
@@ -198,7 +239,23 @@ All of these are part of the panel, so they stop with it. The ones that need roo
 | Copy the old mail of moved mailboxes | Until nothing is left |
 | Remove temporary phpMyAdmin logins | Every minute |
 
-The broker has four of its own: it removes the one-time pages of WordPress sign-ins, every minute, applies the rules of changed `.htaccess` files, asks the mail server again when it could not turn a suspended website's mailboxes off or on, and gives webmail the mail server's certificate after each change. Stalwart's nightly copy is a systemd timer.
+The broker has some of its own, and they go on without the panel:
+
+| Job of the broker | How often |
+| --- | --- |
+| Run the malware scans that wait, one at a time | When one is asked for |
+| Delete files that were in quarantine for 30 days, and finish a move into or out of it that was cut off | Every hour |
+| Remove the one-time pages of WordPress sign-ins | Every minute |
+| Read the web application firewall's log into each website's recent events | Every 10 seconds |
+| Apply the rules of changed `.htaccess` files | After a change |
+| Stop "Always use HTTPS" when a certificate ends | At that time |
+| End moves that were left open, with their keys, and remove export files that expired | Every 30 minutes |
+| Empty the trash of deleted websites | After a delete, and again while something is left |
+| Ask the mail server again when it could not turn a suspended website's mailboxes off or on | Until it has |
+| Give webmail the mail server's certificate | After each change |
+| Check the list of zones for the second name server | Every hour, and every 30 seconds after a failure |
+
+Each waits for its turn like a request from the panel where it changes an account. Stalwart's nightly copy is a systemd timer.
 
 ## What is frozen or being replaced
 
@@ -229,10 +286,13 @@ Some code is older than the plan above. It gets bug fixes only:
 | `internal/mailmove`, `mailcopy`, `rsynclist` | Moving old mail |
 | `internal/zonefile`, `dnssecond` | Reading a DNS zone file; asking the second name server whether it has the current zones |
 | `internal/servers` | Your other Sifruno servers: the list, asking them for what the **Servers** page shows, and the fixed changes an admin makes to websites there |
+| `internal/malwareweekly`, `owncert` | The weekly malware scan: its switch, its rounds and its emails; what the panel knows of certificates people installed themselves |
 | `internal/alerts`, `outmail`, `spacemail`, `netguard`, `activitylog` | Alerts; email through your SMTP account; the emails to customers whose website is almost full; the rule for which addresses the panel may connect to; the activity record |
 | `internal/aihelp`, `aiauto`, `logclean` | AI help: its settings, the connection to the chosen service and the form of a suggested change; the record of where it raises PHP limits by itself, which log lines are new and how often it may; taking secrets, addresses and names out of log lines |
 | `internal/mcp` | The protocol of AI assistants: what a request may be, the form of tools and answers, the limits, and the switch |
 | `internal/plans`, `phplimits`, `hostcontact`, `brand`, `customernotice`, `statuspage`, `suspendnote`, `adminnote`, `securityadvice`, `siteuse`, `usagedays`, `serverinfo` | Plans; what customers may change in PHP; the host's contact; the brand customers see; the notice to customers; the status page and the watch of its services; suspend reasons; the admin's own notes of websites; the security checks and those set aside; CPU and memory; disk use and traffic by day and by month; the server's readings |
+| `internal/platform`, `evidence` | Which systems the code is for, as `panelctl` and the API report it; reading older test captures in `panelctl`. Neither touches a website |
+| [`internal/accesspolicy`](../internal/accesspolicy/README.md) | An access policy from before there were customers. No program uses it |
 | `internal/updates`, `version`, `securestate` | Releases on GitHub; which version this is; private files on disk |
 | [`web/`](../web/README.md) | The panel's pages |
 | [`integrations/`](../integrations) | The WHMCS module and the FOSSBilling server manager |
@@ -244,8 +304,10 @@ These parts are read line by line by a person before a merge, and their commits 
 
 - **the root broker:** `cmd/hostbroker` and `internal/hostaccounts`. Start at `http.go`, then follow one operation to its `store_….go` file and from there to the program it runs;
 - **sign-in:** `internal/operator`;
-- **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), `status_page_public.go` (what anyone may read), and the token rules in `internal/api/sites.go`;
-- **credentials:** the mail server's two keys and their rights in `scripts/install/email/stalwart-setup.py`, the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`;
+- **permissions:** `internal/api/customer_routes.go` and `plan_tools.go` (what a website's plan leaves out), `status_page_public.go` (what anyone may read), the token rules in `internal/api/sites.go`, and `mcp.go` with `mcp_tools.go` (what an AI assistant may read);
+- **credentials:** the mail server's two keys and their rights in `scripts/install/email/stalwart-setup.py`, the backup password and keys in `internal/hostaccounts/backup…`, the WHM login of a move, the SMTP account in `internal/outmail`, the AI service key in `internal/aihelp`, the tokens of other servers in `internal/servers`, and the key and the check of storage this server can only add to in `internal/hostaccounts/backup_lock….go`;
+- **what an admin turns on to guard the server:** `security….go`, `malware….go` and `store_firewall.go` in `internal/hostaccounts`;
+- **accounts made without a person:** `internal/gitpreviews`, which makes and deletes the accounts of previews;
 - **the switch of a moved website:** `internal/migrateverify` and `internal/wizard/migrate.go`.
 
 [Reading guide for a reviewer](review-guide.md) puts the whole code in an order to read, with what must hold at each stop.

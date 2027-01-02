@@ -24,7 +24,7 @@
     { "id": "ssl", "type": "backend", "label": "Turn on HTTPS", "sublabel": "asks Let's Encrypt", "row": 0, "col": 3, "size": [144, 60] },
     { "id": "http", "type": "messagebus", "label": "Site uses http", "sublabel": "the step says why", "row": 1, "col": 3, "size": [144, 60] },
     { "id": "db", "type": "backend", "label": "Database", "sublabel": "if it needs one", "row": 1, "col": 2, "size": [144, 60] },
-    { "id": "wp", "type": "security", "label": "WordPress", "sublabel": "or a first page", "row": 1, "col": 1, "size": [144, 60] },
+    { "id": "wp", "type": "security", "label": "WordPress, app", "sublabel": "or a first page", "row": 1, "col": 1, "size": [144, 60] },
     { "id": "ready", "type": "cloud", "label": "Website ready", "row": 1, "col": 0, "size": [144, 60] },
     { "id": "undo", "type": "security", "label": "Removed again", "sublabel": "all this job made", "row": 2, "col": 1, "size": [144, 60] }
   ],

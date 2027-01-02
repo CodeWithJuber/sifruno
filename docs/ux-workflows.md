@@ -1,6 +1,6 @@
 # Workflows for the two roles: Admin and Customer
 
-Proposed on 2026-12-08 and mostly built since; checked against the code on 2026-12-30. This is about what each role can do, in what order, and in which words. It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
+Proposed on 2026-12-08 and mostly built since; checked against the code of release 0.9.8 on 2027-01-02. This is about what each role can do, in what order, and in which words. For a list of every feature with who can use it and how to turn it on, read [Features](features.md). It is not a visual redesign: the design system stays as [DESIGN.md](../DESIGN.md) and [design-system.md](design-system.md) describe it.
 
 Sifruno has two roles. The **Admin** runs the server, as a WHM user does. The **Customer** has websites on it, as a cPanel user does. A **Reseller** is a Customer with customers of its own, and a **Person** signs in beside the Customer that added them ([GLOSSARY.md](../GLOSSARY.md)). Three audits read every job each role does today, compared it with cPanel/WHM's public documentation and with Plesk, DirectAdmin, HestiaCP, CloudPanel, CyberPanel and Enhance, and proposed changes:
 
@@ -79,12 +79,15 @@ Server
   Backups
   DNS
   Certificates
-  Health
+  Mail queue
+  Health      its tabs: Server health, Storage, Network, Logs
   Servers     your other Sifruno servers: what each runs, and with a second token suspend, resume
               and make websites there; in the menu once there is one, before that from Settings
 This panel
-  Security    Admins, API tokens
-  Settings    your business, the brand customers see, the notice to customers, the status page, the panel's address, alerts, what customers may change, terminals, AI help
+  Security    how safe this server is, sessions, the web application firewall, malware scanning;
+              Admins, API tokens, Firewall
+  Settings    your business, the brand customers see, the notice to customers, the status page, alerts,
+              AI help, AI assistants, what customers may change, terminals, the panel's address, AI spending
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -108,7 +111,17 @@ Account       at the foot
 | See or find a domain's DNS records | Server > DNS: every website's zone, with a search; the row opens its records |
 | See which websites have no certificate, or one that ends soon | Server > Certificates: they come first, with the reason; the row opens the page where it is put right |
 | Keep DNS on two machines | `install.sh --dns-second` on the other machine; Server > Health shows the second name server, and an alert says when it falls behind |
-| See every server at once | Servers: whether each answers, its disk and memory, and its websites. It changes nothing there |
+| See every server at once | Servers: whether each answers, its disk and memory, what it runs, and its websites |
+| Suspend, resume or make a website on another server | Servers, once that server has a second token, **Websites only**. Deleting stays with that server's own panel |
+| Find out why mail does not leave, or which mailbox sends spam | Server > Mail queue: who sends most is at the top. **Try now** or remove messages there, and give the mailbox a new password on the website's Email |
+| Restart the web server or the mail server, or read its log | Server > Health: the menu beside the service, and the **Logs** tab |
+| See what makes this server safer | Security: the score, and the checks that need work first. Each opens the page that puts it right |
+| Keep out who guesses passwords | Security > **Firewall**: turn the firewall on, then sign-in blocking. **Unblock** lets an address in again |
+| Look for attacks in visitors' requests | Security, **Web application firewall**: **Detect only** first, then **Block**. The server needs `install.sh --waf` first |
+| Scan every website for malware each week | Security, **Malware scanning**: **Install ClamAV**, then the weekly scan |
+| Try a change to a WordPress website first | The website's Overview, **Test copy** |
+| Show a change in Git before it goes live | The website's Files, **Deploy from Git**: **Previews of pull requests** |
+| Let an AI assistant read about the websites | Settings, **AI assistants**: turn it on, then make an API token for it |
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |
 | Say how many mailboxes, databases and extra domains a customer can have on a website | Customers, Plans: the plan's form, **How many its customers can have on a website** |
 | Know which websites serve more than their plan is meant for | Customers, Plans: the plan's form, **Traffic a month, in GB**. Alerts tell at 80% and when it is used up; nothing is cut off |
@@ -136,8 +149,9 @@ A website's panel:
 Overview          what needs attention, every tool, use of disk and traffic now and over time, CPU and memory
 Files             the file manager, SFTP access, deploy from Git, previews of pull requests
 Databases         databases, their users, phpMyAdmin
-Domains and SSL   domains, redirects, the certificate, and the DNS records when the zone is here
-Email             mailboxes, forwarders, the catch-all and webmail, where the server hosts email; where it does not, who to ask
+Domains and SSL   domains, redirects, the certificate or one of your own, and the DNS records when the zone is here
+Protection        folders with a password, blocked addresses, the malware scan, the web application firewall
+Email             mailboxes, forwarders, the catch-all, mail health and webmail, where the server hosts email; where it does not, who to ask
 Backups           what is kept, and a restore
 Cron jobs
 Logs

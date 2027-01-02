@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 472 694" width="472" height="694" role="img" aria-labelledby="t">
+<title id="t">The website's own user reads the pull requests of its repository. For a new one the panel has a hosting account made, sets a password, then adds the files, and asks for a certificate. New commits update the files. When the pull request is closed, the account and its files are taken away.</title>
+<style>text{font-family:Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif}
+.s0{fill:#f4f8f7}
+.s1{fill:#52666b}
+.s2{fill:#087f6f}
+.s3{fill:#a3402b}
+.s4{fill:url("#grid")}
+.s5{fill:none;stroke:#ffffff;stroke-width:5.5;stroke-linecap:round;stroke-linejoin:round}
+.s6{fill:none;stroke:#52666b;stroke-width:1.5}
+.s7{fill:none;stroke:#ffffff;stroke-width:5.8;stroke-linecap:round;stroke-linejoin:round}
+.s8{fill:none;stroke:#087f6f;stroke-width:1.8}
+.s9{fill:none;stroke:#52666b;stroke-width:1.5;stroke-dasharray:4, 4}
+.sa{fill:none;stroke:#a3402b;stroke-width:1.5;stroke-dasharray:5, 5}
+.sb{fill:#ffffff}
+.sc{fill:#f3f4f5;stroke:#52666b;stroke-width:1.25}
+.sd{fill:#eceeef}
+.se{fill:none;stroke:#4b5f65;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sf{fill:#142f35;font-size:14px;font-weight:600}
+.sg{fill:#52666b;font-size:10.5px;font-weight:400}
+.sh{fill:#eef6f5;stroke:#087f6f;stroke-width:1.25}
+.si{fill:#e4f1ef}
+.sj{fill:none;stroke:#097568;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.sk{fill:#142f35;font-size:11px;font-weight:600}
+.sl{fill:#f9f2f0;stroke:#a3402b;stroke-width:1.25}
+.sm{fill:#f5eae8}
+.sn{fill:none;stroke:#923e2c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.so{fill:#142f35;font-size:12.7px;font-weight:600}
+.sp{fill:#f7f4ee;stroke:#8a6212;stroke-width:1.25}
+.sq{fill:#f2eee5}
+.sr{fill:none;stroke:#7c5c16;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.ss{fill:#52666b;font-size:9px;font-weight:400}
+.st{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.3}
+.su{fill:#40555a;font-size:10px;font-weight:500}
+.sv{fill:#ffffff;stroke:#087f6f;stroke-width:0.75;stroke-opacity:0.4}
+.sw{fill:#087f6f;font-size:10px;font-weight:500}
+.sx{fill:#ffffff;stroke:#52666b;stroke-width:0.75;stroke-opacity:0.4}
+.sy{fill:#52666b;font-size:10px;font-weight:500}
+.sz{fill:#ffffff;stroke:#a3402b;stroke-width:0.75;stroke-opacity:0.4}
+.s10{fill:#a3402b;font-size:10px;font-weight:500}
+.s11{fill:#142f35;font-size:12px;font-weight:650}
+.s12{fill:#eef6f5;stroke:#087f6f;stroke-width:1}
+.s13{fill:#f7f4ee;stroke:#8a6212;stroke-width:1}
+.s14{fill:#f9f2f0;stroke:#a3402b;stroke-width:1}
+.s15{fill:#f3f4f5;stroke:#52666b;stroke-width:1}
+@media (prefers-color-scheme:dark){.s0{fill:#142f35}
+.s1{fill:#bdd0cd}
+.s2{fill:#7fd3bc}
+.s3{fill:#f0a48f}
+.s5{stroke:#1d3b41}
+.s6{stroke:#bdd0cd}
+.s7{stroke:#1d3b41}
+.s8{stroke:#7fd3bc}
+.s9{stroke:#bdd0cd}
+.sa{stroke:#f0a48f}
+.sb{fill:#1d3b41}
+.sc{fill:#28454b;stroke:#bdd0cd}
+.sd{fill:#456064}
+.se{stroke:#c0d2d0}
+.sf{fill:#ffffff}
+.sg{fill:#bdd0cd}
+.sh{fill:#24464a;stroke:#7fd3bc}
+.si{fill:#366160}
+.sj{stroke:#85d5bf}
+.sk{fill:#ffffff}
+.sl{fill:#2c4246;stroke:#f0a48f}
+.sm{fill:#525555}
+.sn{stroke:#f1a995}
+.so{fill:#ffffff}
+.sp{fill:#2b4544;stroke:#e9c46a}
+.sq{fill:#505d4b}
+.sr{stroke:#eac771}
+.ss{fill:#bdd0cd}
+.st{fill:#1d3b41;stroke:#bdd0cd}
+.su{fill:#d8e5e2}
+.sv{fill:#1d3b41;stroke:#7fd3bc}
+.sw{fill:#7fd3bc}
+.sx{fill:#1d3b41;stroke:#bdd0cd}
+.sy{fill:#bdd0cd}
+.sz{fill:#1d3b41;stroke:#f0a48f}
+.s10{fill:#f0a48f}
+.s11{fill:#ffffff}
+.s12{fill:#24464a;stroke:#7fd3bc}
+.s13{fill:#2b4544;stroke:#e9c46a}
+.s14{fill:#2c4246;stroke:#f0a48f}
+.s15{fill:#28454b;stroke:#bdd0cd}}</style>
+<rect class="s0" x="0" y="0" width="472" height="694"/><defs><marker id="arrowhead" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-emphasis" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s2" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-security" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s3" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="arrowhead-dashed" refX="9" refY="3.5" markerWidth="10" markerHeight="7" orient="auto"><polygon class="s1" points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83"/></marker><marker id="edge-port-default" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-emphasis" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s2" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-security" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s3" cx="3" cy="3" r="2.4"/></marker><marker id="edge-port-dashed" viewBox="0 0 6 6" refX="0" refY="3" markerWidth="6" markerHeight="6" orient="auto" markerUnits="userSpaceOnUse"><circle class="s1" cx="3" cy="3" r="2.4"/></marker></defs>
+<rect class="s4" width="100%" height="100%"/><path class="s5" d="M 280 110 L 192 110"/><path class="s6" d="M 280 110 L 192 110" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/><path class="s7" d="M 356 140 L 356 196"/><path class="s8" d="M 356 140 L 356 196" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 280 226 L 192 226"/><path class="s8" d="M 280 226 L 192 226" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 116 256 L 116 312"/><path class="s8" d="M 116 256 L 116 312" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 192 342 L 280 342"/><path class="s8" d="M 192 342 L 280 342" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 356 372 L 356 428"/><path class="s8" d="M 356 372 L 356 428" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s7" d="M 280 458 L 192 458"/><path class="s8" d="M 280 458 L 192 458" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/><path class="s5" d="M 356 256 L 356 312"/><path class="s9" d="M 356 256 L 356 312" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/><path class="s5" d="M 116 488 L 116 544"/><path class="sa" d="M 116 488 L 116 544" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/><rect class="sb" x="40" y="80" width="152" height="60" rx="10"/><rect class="sc" x="40" y="80" width="152" height="60" rx="10"/><g transform="translate(49 95.5) scale(0.75)"><rect class="sd" x="-4" y="-4" width="24" height="24" rx="6.5"/><rect class="se" x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path class="se" d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/></g>
+<text class="sf" x="69" y="105.5">Pull request</text>
+<text class="sg" x="46" y="122">same repository only</text>
+<rect class="sb" x="280" y="80" width="152" height="60" rx="10"/><rect class="sh" x="280" y="80" width="152" height="60" rx="10"/><g transform="translate(289 104) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="sk" x="309" y="105.5">Website’s user</text>
+<text class="sg" x="309" y="122">has the Git key</text>
+<rect class="sb" x="280" y="196" width="152" height="60" rx="10"/><rect class="sh" x="280" y="196" width="152" height="60" rx="10"/><g transform="translate(289 211.5) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="sf" x="309" y="221.5">The panel</text>
+<text class="sg" x="286" y="238">looks every 5 minutes</text>
+<rect class="sb" x="40" y="196" width="152" height="60" rx="10"/><rect class="sl" x="40" y="196" width="152" height="60" rx="10"/><g transform="translate(49 211.5) scale(0.75)"><rect class="sm" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sn" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sn" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="so" x="69" y="221.5">Hosting account</text>
+<text class="sg" x="46" y="238">one for each preview</text>
+<rect class="sb" x="40" y="312" width="152" height="60" rx="10"/><rect class="sl" x="40" y="312" width="152" height="60" rx="10"/><g transform="translate(49 336) scale(0.75)"><rect class="sm" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sn" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sn" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="69" y="337.5">Password</text>
+<text class="sg" x="69" y="354">before any file</text>
+<rect class="sb" x="280" y="312" width="152" height="60" rx="10"/><rect class="sh" x="280" y="312" width="152" height="60" rx="10"/><g transform="translate(289 336) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="sf" x="309" y="337.5">Files</text>
+<text class="sg" x="309" y="354">of the last commit</text>
+<rect class="sb" x="280" y="428" width="152" height="60" rx="10"/><rect class="sh" x="280" y="428" width="152" height="60" rx="10"/><g transform="translate(289 443.5) scale(0.75)"><rect class="si" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sj" d="M6 3 3 8l3 5M10 3l3 5-3 5"/></g>
+<text class="sf" x="309" y="453.5">Certificate</text>
+<text class="sg" x="286" y="470">or it stays on http</text>
+<rect class="sb" x="40" y="428" width="152" height="60" rx="10"/><rect class="sp" x="40" y="428" width="152" height="60" rx="10"/><g transform="translate(49 452) scale(0.75)"><rect class="sq" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sr" d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/></g>
+<text class="so" x="69" y="453.5">Preview address</text>
+<text class="ss" x="69" y="470">prN-….sslip.io</text>
+<rect class="sb" x="40" y="544" width="152" height="60" rx="10"/><rect class="sl" x="40" y="544" width="152" height="60" rx="10"/><g transform="translate(49 568) scale(0.75)"><rect class="sm" x="-4" y="-4" width="24" height="24" rx="6.5"/><path class="sn" d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/><path class="sn" d="m5.8 8 1.5 1.5 3-3"/></g>
+<text class="sf" x="69" y="569.5">Taken away</text>
+<text class="sg" x="69" y="586">account and files</text>
+<rect class="st" x="219" y="90" width="34" height="14" rx="7"/><text class="su" x="236" y="100" text-anchor="middle">reads</text>
+<rect class="sv" x="320" y="161" width="30" height="14" rx="7"/><text class="sw" x="335" y="171" text-anchor="middle">list</text>
+<rect class="sv" x="219" y="206" width="34" height="14" rx="7"/><text class="sw" x="236" y="216" text-anchor="middle">makes</text>
+<rect class="sv" x="80" y="277" width="30" height="14" rx="7"/><text class="sw" x="95" y="287" text-anchor="middle">then</text>
+<rect class="sv" x="221" y="322" width="30" height="14" rx="7"/><text class="sw" x="236" y="332" text-anchor="middle">then</text>
+<rect class="sv" x="320" y="393" width="30" height="14" rx="7"/><text class="sw" x="335" y="403" text-anchor="middle">then</text>
+<rect class="sv" x="219" y="438" width="34" height="14" rx="7"/><text class="sw" x="236" y="448" text-anchor="middle">ready</text>
+<rect class="sx" x="306.4" y="277" width="43.6" height="14" rx="7"/><text class="sy" x="328.2" y="287" text-anchor="middle">updates</text>
+<rect class="sz" x="71.19999999999999" y="509" width="38.8" height="14" rx="7"/><text class="s10" x="90.6" y="519" text-anchor="middle">closed</text>
+<text class="s11" x="40" y="636">Legend</text>
+<rect class="s12" x="40" y="647" width="16" height="10" rx="2.5"/><text class="sy" x="62" y="656">Sifruno, without root</text>
+<rect class="s13" x="236" y="647" width="16" height="10" rx="2.5"/><text class="sy" x="258" y="656">On the server</text>
+<rect class="s14" x="40" y="669" width="16" height="10" rx="2.5"/><text class="sy" x="62" y="678">Runs as root</text>
+<rect class="s15" x="180" y="669" width="16" height="10" rx="2.5"/><text class="sy" x="202" y="678">Not on this server</text>
+</svg>

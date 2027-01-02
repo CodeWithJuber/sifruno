@@ -164,11 +164,13 @@ The programs say which Sifruno they are (`sifruno --version`, and the panel's **
 
    `--public-ip ADDR` is the public IPv4 address that DNS records should point at. Without it the installer takes the address of the server's default route when that one is public. Behind NAT it is not, so give it yourself: until the panel knows the address, a moved website cannot be marked ready for its DNS change and no DNS zone can be hosted here.
 
-   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)). `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
+   `--dns` also installs PowerDNS Authoritative 5.1 from PowerDNS's repository to host DNS zones on this server; `--dns-ns1` and `--dns-ns2` name its two name servers (see [DNS hosting](#dns-hosting)), and `--dns-second` prepares a [second name server](#second-name-server) on another machine. `--email --mail-host mail.example.com` also installs the Stalwart mail server (see [Email hosting](#email-hosting)) and [webmail](#webmail).
 
    `--containers` also installs Podman, so that an admin can run an app in a container on a website (see [Apps in containers](#apps-in-containers)).
 
    `--waf` also installs a web application firewall: OpenLiteSpeed's ModSecurity module and the OWASP Core Rule Set. It stays off until an admin turns it on (see [The web application firewall](#the-web-application-firewall)).
+
+   `--protect-signins` also installs and starts a firewall, and blocks addresses that keep failing to sign in (see [Sign-in blocking](#sign-in-blocking)).
 
 5. Keep your SSH session open. Open a second one and check that you can still sign in before you close the first.
 
@@ -295,6 +297,8 @@ Every zone, new, changed, signed or turned off, reaches the second server by its
 
 With `--email --mail-host mail.example.com` the installer sets up the mail server Stalwart 1.4.0 as a service of its own, `stalwart.service`. `--mail-host` is the mail server's own name: every hosted domain's MX record names it, and mail apps connect to it. It may be the panel's name, but then there is no [webmail](#webmail). Without `--email` nothing about email is installed, and an update from the panel adds nothing either.
 
+![A message from a mail app, webmail or a website goes to the mail server with a mailbox's password, waits in the mail queue and leaves for the other server. A message from outside passes the spam filter to a mailbox, or through a forwarder into the same queue. An admin lists the queue, tries again or removes, and sees the envelope only.](diagrams/email-path.svg)
+
 **Before you start:**
 
 - Give the mail host an A record with this server's public IPv4 address.
@@ -410,20 +414,6 @@ truncate -s 0 /etc/sifruno/mail/setup &&
 To go back to a pair with a date in its names, put those names in the second and the third line first. Paste all of it at once: each line runs only when the one before it worked, and the copies are made while the mail server still runs. If a line fails, or the power goes in the middle, put the cause right and run all of it again from the first line. As long as `/var/lib/stalwart` is missing or empty, the installer refuses to run with `--email`, so that it does not set up an empty mail server beside your mail. If the mail server is stopped and you want the newer one back meanwhile, `systemctl start stalwart` starts it as long as `/var/lib/stalwart` is there.
 
 The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer-DATE`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
-
-**Going back to the older mail server.** Going back to an older Sifruno release (`sifruno-rollback`) leaves the mail server as it is: the older release works with the newer Stalwart, but its installer refuses to run with `--email` ("The mail server here is Stalwart 1.4.0, newer than this release's 1.3.2"). To go back with the mail server too, first go back with `sifruno-rollback`, then as root:
-
-```bash
-systemctl stop stalwart
-mv /var/lib/stalwart /var/lib/stalwart.newer
-cp -a --reflink=auto /var/lib/stalwart.before-upgrade /var/lib/stalwart
-install -o root -g root -m 0755 /usr/local/lib/sifruno/stalwart.previous /usr/local/lib/sifruno/stalwart
-restorecon -R /var/lib/stalwart /usr/local/lib/sifruno/stalwart
-truncate -s 0 /etc/sifruno/mail/setup
-systemctl start stalwart
-```
-
-The mail and the mailboxes are then as they were just before the update. **Mail that came after it, and mailboxes and passwords changed since, are only in `/var/lib/stalwart.newer`**, which the older Stalwart may not be able to read. So go back this way soon after an update, or not at all.
 
 ### Webmail
 
@@ -562,6 +552,8 @@ While a website is suspended nothing is read, sent or changed. It goes on when t
 
 An AI assistant that you already use, such as Claude or Cursor, can ask this panel about the server's websites, over the Model Context Protocol (MCP). It only reads: nothing it asks here changes a website or the server. It is off until an admin turns it on. This is not AI help, where the panel itself asks a model you chose.
 
+![An AI assistant sends its API token to the panel. The gate lets it in or refuses; a tool from a fixed list makes one reading through the panel's own API with the same token. Log lines are cleaned of secrets, and the answer goes back marked as data. What the assistant passes on to its AI service has left the server.](diagrams/ai-assistant.svg)
+
 1. Turn it on under **Settings > AI assistants**. The page then shows the address, which is the panel's own with `/mcp` at the end.
 2. Make an API token for the assistant under **Security > API tokens**, one for each assistant. Its access decides what the assistant can read:
 
@@ -631,6 +623,8 @@ An older release has no terminal. It ignores the folder `terminals` in the panel
 
 A panel can show your other Sifruno servers beside its own. With the **Look only** token of the steps below it only looks, and changes nothing there. If you want more, a second token lets it also [suspend, resume and make websites there](#manage-websites-on-another-server). You sign in to each panel as before, and customers and resellers see none of it.
 
+![An admin's Servers page uses two tokens. With the Look only token this panel reads one answer from the other server while the page is open. With the Websites token it sends one fixed request when the admin clicks; the other panel checks it and its own Panel helper does the work.](diagrams/other-servers.svg)
+
 1. On the **other** server, open **Security › API tokens**, choose **New API token**, pick **Look only** and copy the token. A token works for at most a year, so it has to be replaced then. Revoke it there at any time.
 2. On **this** server, open **Settings › Other settings › Servers**, choose **Add a server**, enter the other panel's address (`https://panel.example.net:8443`) and paste the token. Once one is saved, **Servers** is in the menu.
 
@@ -665,7 +659,7 @@ This server keeps the second tokens in `servers/manage.json`, beside the list an
 
 ### More domains on a website
 
-On a website's **Domains** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
+On a website's **Domains and SSL** page, **Add domain** makes another domain show the same website. It works over `http://` at once. For `https://` its name must be on the website's certificate: with `--acme-email`, the panel asks Let's Encrypt for a new one right after the change, once the domain points to this server.
 
 For one website the panel asks at most once an hour, because Let's Encrypt limits how often a server may ask. A domain you add within an hour of the last request gets its certificate when that hour is over. Until then `https://` on that domain gives the browser's certificate warning; no server can show a page of its own there without a certificate for the name. To avoid the wait, add all domains at once. If the panel restarts during that hour, the certificate comes with a later check, within 12 hours. `journalctl -u sifruno | grep acme:` says what the panel asked for and when it asks again.
 
@@ -735,6 +729,8 @@ Putting a copy live in place of the website is not in this version. When you lik
 ### Previews of pull requests
 
 For a website that takes its files from Git, an admin can turn on **Previews of pull requests** on its **Files** page, under **Deploy from Git**, **Details**. Each open pull request (merge request on GitLab) from a branch of the same repository then gets a copy of the website's files at an address of its own. The customers of the website see the previews and their password on the same page; only an admin turns them on or off, because each takes room on the server beyond the website's plan.
+
+![The website's own user reads the pull requests of its repository. For a new one the panel has a hosting account made, sets a password, then adds the files, and asks for a certificate. New commits update the files. When the pull request is closed, the account and its files are taken away.](diagrams/git-previews.svg)
 
 - **A fork's pull request never gets one.** Anyone can open such a pull request, and its code is a stranger's. The panel asks the repository for its branches and its pull requests (`git ls-remote`), and takes only a pull request whose newest commit is the newest commit of a branch in the repository itself. What it deploys is that branch. This needs no token and no access to the Git host's API. It works with GitHub, GitLab and Gitea; Bitbucket does not list its pull requests this way, so nothing appears for it.
 - **The address** is like `pr7-3fa2c1.203-0-113-10.sslip.io`. [sslip.io](https://sslip.io) is a public service that answers each such name with the IPv4 address in it, so you make no DNS record. The panel takes the address from `--dns-ip`, and the page says so when that is missing or not an address other computers can reach. With an address inside a private network, such as an office's `192.168.1.20`, a preview opens only inside that network and gets no certificate, so its password is not protected on the way; the page says that too. Otherwise each preview gets a free certificate when websites here do. Let's Encrypt counts certificates per domain, and everyone who uses sslip.io shares that count, so it can refuse one: the preview then answers on `http://`, says so, and the panel asks again every hour.
@@ -967,6 +963,8 @@ A website's code can also come from a Git repository ([Deploy from Git](../inter
 
 With an ordinary SFTP storage, whoever gets root on this server can delete every backup too: the key for it is here. Under **Server > Backups**, **Set up backup storage** (or **Change**), choose **Storage this server can only add to** instead. Then the storage server starts [rclone](https://rclone.org/commands/rclone_serve_restic/) for this server's key and nothing else, and rclone takes new backups but refuses to delete or change one. SSH stays the only way in, and nothing new is installed on this server.
 
+![The Panel helper sends encrypted backups with an SSH key that starts only rclone on the storage server. rclone adds new files and refuses to delete or change one. A nightly check tries that and says Locked, or Not locked when it was not refused. Old backups are removed on the storage server itself.](diagrams/add-only-backups.svg)
+
 **On the storage server**, as root. The page shows these lines with your user, folder and key filled in:
 
 1. Install rclone and restic from the system's packages: `dnf install epel-release && dnf install rclone restic`, or `apt install rclone restic`. rclone has to be at `/usr/bin/rclone`. Versions 1.60.1, 1.74.4 and 1.76.1 were tried; take 1.75 or newer where you can, because it fixes a path flaw in older versions ([CVE-2026-71309](https://github.com/rclone/rclone/security/advisories/GHSA-45pq-889g-fcgh); its advisory saw no way out of a folder on a local disk).
@@ -1130,11 +1128,11 @@ To have the panel back, install Sifruno again with the options the command print
 
 A release without this command: follow **step 1 only** of [Roll back](#roll-back), then remove the programs and the panel's pages with `rm -rI -- /usr/local/lib/sifruno/bin /usr/local/lib/sifruno/ui`. Look into `/var/lib/sifruno-mailfile` first, as above.
 
-The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 12 below put each of them back.
+The settings the installer made for SSH, the firewall, OpenLiteSpeed and MariaDB stay. Steps 2 to 14 below put each of them back.
 
 ### Roll back
 
-The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this.
+The installer prints these steps with the real backup names at the end of every run. Keep one SSH session open while you do this. Steps 13 and 14 each start in the panel, so do that part while the panel still runs.
 
 1. Stop and remove Sifruno's units:
 
@@ -1232,6 +1230,21 @@ The installer prints these steps with the real backup names at the end of every 
     rm /etc/sifruno/pdns-api.key /etc/sifruno/pdns-api.hash /etc/yum.repos.d/powerdns-auth-51.repo /etc/pki/rpm-gpg/RPM-GPG-KEY-powerdns
     semanage port -d -p tcp 18053
     ```
+
+13. With `--containers`: on each website that has an app, press **Back to PHP** first, which removes the app and its image. If nothing else uses Podman, take it off:
+
+    ```bash
+    dnf remove podman
+    ```
+
+14. With `--waf`: turn the web application firewall off on the panel's Security page first, so that no website's config reads its rules. Then remove its rules, its log and, if nothing else uses it, the module:
+
+    ```bash
+    rm -rf /etc/sifruno/waf /var/log/sifruno-waf /etc/logrotate.d/sifruno-waf
+    dnf remove ols-modsecurity
+    ```
+
+    If Sifruno stays and only the firewall goes, run the installer again without `--waf` before you remove them. The same holds for `--containers`.
 
 Packages, the `sifpanel` and `sifpma` users (with `--email` also `stalwart` and `sifwebmail`), websites and databases stay. Remove them by hand if you want them gone.
 

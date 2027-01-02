@@ -25,6 +25,7 @@ customers.
 | The old server's certificate and DNS zone | Yes | Dev VM: [certificate](proofs/README.md#a-moved-website-keeps-its-certificate-from-a-slow-server-on-the-dev-vm), [zone](proofs/README.md#moves-from-cpanel-that-keep-the-old-dns-zone-on-the-dev-vm) |
 | Export, the way back | Yes | Rented servers: out of one Sifruno server and into another, never into cPanel |
 | Mailboxes from a cPanel server, on the website's Email page | Yes | [Dev VM](proofs/README.md#a-moved-websites-old-mailboxes-on-the-dev-vm), against a stand-in |
+| The same out of a cPanel backup file | Yes | [Dev VM](proofs/migrate-mail-file-vm/transcript.txt), with a file cPanel did not make |
 | A list of websites from DirectAdmin's or CyberPanel's API | No | |
 
 ![A website moves in from a cPanel server, a backup file or another Linux server. What cannot move is named before anything is made. The rest is copied and compared with the old website. A person fixes or accepts a difference, looks at the copy and switches the DNS. Email from cPanel follows. The old server is kept for 14 days, for the way back.](diagrams/move-website.svg)
@@ -1446,9 +1447,10 @@ line is not carried then.
   root-only folder; a second process would also contain a parser bug.
 - A second copy of the files and databases just before the DNS switch, for
   what changed on the old website after the first.
-- Mail as part of the move itself: the mailboxes of a cPanel server come
-  afterwards, on the website's Email page, and those of another Linux
-  server do not come.
+- Mail as part of the move itself: the mailboxes of a cPanel server, or
+  out of its backup file, come afterwards, on the website's Email page. Those
+  of another Linux server, and those in a DirectAdmin, CyberPanel or Plesk
+  file, do not come.
 - FTP accounts, PostgreSQL and addon or sub-domains with their own document
   roots: listed in `NotCarried`.
 - Plesk's own API and HestiaCP's API for discovery: their servers are moved

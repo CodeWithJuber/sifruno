@@ -135,14 +135,16 @@ panel is translated, `--strict` becomes the rule.
 - The status page that visitors read at `/status`, by the browser's language or the
   one chosen there.
 - The brand customers see, on Settings and on a reseller's Account.
+- Two parts of a website's pages: its own certificate, on Domains and SSL, and
+  the previews of pull requests, on Files.
 
 ## What is still in English
 
 - [ ] Error messages the server sends.
 - [ ] First-run setup of the panel, and the setup and sign-in link pages.
 - [ ] The admin's and reseller's Home.
-- [ ] A website's own pages: Overview, Files, Databases, Domains and SSL, Email,
-      Backups, Cron jobs, Logs, Settings.
+- [ ] The rest of a website's own pages: Overview, Files, Databases, Domains and
+      SSL, Protection, Email, Backups, Cron jobs, Logs, Terminal, Settings.
 - [ ] The rest of the account page, the rest of Security, Customers, Plans.
 - [ ] The New website wizard and moving a website here.
 - [ ] From the Websites list: the suspend and note dialogs, changes to several

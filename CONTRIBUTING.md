@@ -4,7 +4,8 @@ Thank you for helping. Sifruno is in Phase 1: it hosts WordPress and PHP sites
 on a fresh AlmaLinux 9 server, and parts of it still need an outside review.
 Small, well-tested changes are the easiest to merge.
 
-- New here? [docs/architecture.md](docs/architecture.md) says how the parts fit
+- New here? [docs/features.md](docs/features.md) lists what Sifruno can do,
+  [docs/architecture.md](docs/architecture.md) says how the parts fit
   and which folder holds what, and [docs/roadmap.md](docs/roadmap.md) what is
   done, being built and not planned.
 - Found a bug? Open an issue with the bug report form.
@@ -105,7 +106,8 @@ public repository; [AGENTS.md](AGENTS.md) lists them.
 - Keep each commit to one change, with a short subject in the imperative
   ("Fix login redirect loop") and a body that says why.
 - Add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md) for a change
-  users or operators will notice.
+  users or operators will notice. A new feature, or one that moves in the menu,
+  also changes its line in [docs/features.md](docs/features.md).
 - Fill in the pull request template: what changed, how you tested it, and
   what you did not test.
 - Say what ran where. A test that passes on your machine is not the same as a

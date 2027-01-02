@@ -85,7 +85,7 @@ An IPv4 address or network whose visitors get an error page on a whole **Website
 _Avoid_: IP blocker, banned IP, deny rule
 
 **Certificate**:
-What lets browsers open a **Domain** over HTTPS without a warning. The "Domains and SSL" page keeps "SSL" in its name only because owners look for that word.
+What lets browsers open a **Domain** over HTTPS without a warning. The **Panel** gets a free one and renews it, unless the **Website** has a certificate of its own that someone installed. The "Domains and SSL" page keeps "SSL" in its name only because owners look for that word.
 _Avoid_: SSL certificate, TLS certificate (in panel text)
 
 **Database**:
@@ -111,6 +111,10 @@ _Avoid_: scheduled job, scheduled task
 **Deploy**:
 Bringing the files of a **Website** to the newest commit of its Git branch, when someone presses "Deploy now" or by itself after a new commit.
 _Avoid_: publish, release, push
+
+**Preview** (of a pull request):
+The files of one pull request at an address of its own, behind a password, until its branch is gone. It is not a **Website** and in no list of them.
+_Avoid_: review app, staging, test copy (that is a **Website**)
 
 **App in a container**:
 A program in another language than PHP that a **Website** shows at its **Domain** in place of its own files. An **Admin** names its **Image**; **Back to PHP** takes it away again. "Another app" in New website is something else: Joomla or Nextcloud, which run on PHP.
@@ -162,6 +166,10 @@ _Avoid_: default address
 The answer a **Mailbox** gives by itself to who writes to it, once in 30 days for each, and again after it or the spam settings are changed.
 _Avoid_: autoresponder, vacation message, out-of-office
 
+**Mail queue**:
+The messages that wait to leave this **Server**, each with why it was not delivered yet.
+_Avoid_: outbox, spool
+
 **Webmail**:
 Reading and writing a **Mailbox**'s mail in the browser, at the mail server's own name.
 _Avoid_: Roundcube (outside Technical details)
@@ -193,6 +201,10 @@ _Avoid_: snapshot, archive
 **Backup storage**:
 The place off this **Server** where **Backups** are kept.
 _Avoid_: repository, repo, destination
+
+**Storage this server can only add to**:
+**Backup storage** where this **Server** can add **Backups** and not delete them, so whoever breaks in here cannot either.
+_Avoid_: immutable storage, append-only repository, WORM
 
 **Restore**:
 Putting a **Website**, or one file or folder of it, back as it was in a **Backup**.
@@ -229,13 +241,13 @@ One browser where someone is signed in. Ending a **Session** signs that browser 
 _Avoid_: login, token
 
 **API token**:
-A secret a program, such as a billing system, uses to work with the **Panel** for an **Admin**. It cannot sign in.
+A secret a program, such as a billing system, uses to work with the **Panel** for an **Admin**. Its access is one of four: "Websites only", "Websites and client sign-in", "Look only" or "Full admin access". It cannot sign in.
 _Avoid_: API key, access key
 
 ## The server
 
 **Server**:
-The one Linux machine Sifruno runs on, with everything it hosts. An **Admin** can look at other Sifruno machines from here, but each has its own **Admins** and settings.
+The one Linux machine Sifruno runs on, with everything it hosts. An **Admin** can look at other Sifruno machines from here, and with a second **API token** suspend, resume and make **Websites** there, but each has its own **Admins** and settings.
 _Avoid_: host, box, node
 
 **Panel**:
@@ -254,9 +266,41 @@ _Avoid_: login history, access log
 A problem on the **Server** that the **Panel** tells the **Admin** about by email or webhook, such as a full disk or a failed **Backup**, and tells again when it is over.
 _Avoid_: notification, warning, monitoring event
 
+**Notice to customers**:
+A message an **Admin** writes that every **Customer** reads in its **Panel**, until a time the Admin chose.
+_Avoid_: announcement, banner, broadcast
+
+**Status page**:
+A page anyone can open without signing in, which says whether what this **Server** offers works now, and what an **Admin** wrote about a problem or planned maintenance. Off until an **Admin** turns it on.
+_Avoid_: uptime page, health page (**Health** is the **Admin**'s)
+
+**Brand**:
+The name, logo, support link and colour that **Customers** and the sign-in page show in place of Sifruno's. A **Reseller**'s own is for its customers only. **Admins** always see Sifruno.
+_Avoid_: white label, theme
+
+**Firewall**:
+What lets connections from outside reach only the programs this **Server** uses. SSH always stays open.
+_Avoid_: firewalld (outside Technical details)
+
+**Sign-in blocking**:
+Refusing an address for a while after repeated failed sign-ins to SSH or the **Panel**.
+_Avoid_: brute-force protection, fail2ban, ban
+
+**Web application firewall**:
+What looks for attacks in the requests to **Websites**, and reports them ("Detect only") or refuses them ("Block"). It is not the **Firewall**.
+_Avoid_: WAF, ModSecurity (outside Technical details)
+
+**Quarantine**:
+A place outside a **Website** where a file goes that the malware scan found, when someone moves it there. It can be put back.
+_Avoid_: trash, vault
+
 **AI help**:
 What explains a **Website**'s error log and suggests a PHP limit or version, with the service and key the **Admin** chose. Off until an **Admin** turns it on. On a **Website** where an **Admin** allows it, it also raises one PHP limit by itself.
-_Avoid_: assistant, copilot, chatbot
+_Avoid_: assistant (that is an **AI assistant**), copilot, chatbot
+
+**AI assistant**:
+A program of the **Admin**'s own, outside the **Panel**, that connects with an **API token** and asks about the **Websites** and the **Server**. It only reads. Off until an **Admin** turns it on.
+_Avoid_: bot, agent, MCP client (outside the guide)
 
 **Panel helper**:
 What the **Panel** calls, to an **Admin**, the service on the **Server** that makes changes to **Hosting accounts** (`sifruno-broker`). A **Customer** is never told about it.

@@ -26,7 +26,8 @@ node --test web/src/lib/*.test.mjs
 | `src/shell/pages.ts` | Every page's name, menu place, search words and who gets it |
 | `src/shell/tools.ts` | Every tool of a website's panel: its name, heading, search words, and the part of a page it opens |
 | `src/shell/` | The menu, top bar, search, sign-in gate, Home, Activity and Settings |
-| `src/*.tsx`, `src/websites/`, `src/customers/`, `src/email/`, `src/move/`, `src/account/` | The screens |
+| `src/*.tsx`, `src/websites/`, `src/customers/`, `src/email/`, `src/move/`, `src/account/`, `src/firewall/` | The screens |
+| `src/locales/` | The panel's words in the other languages ([translations](../docs/translations.md)) |
 | `src/components/ui/` | The design system's components |
 | `src/components/` | Pieces several screens share |
 | `src/lib/` | What a screen sends, checks and says, without layout, each with a `.test.mjs` beside it |
@@ -40,13 +41,16 @@ node --test web/src/lib/*.test.mjs
 | `/` | Home: an admin's or a customer's. A customer with one website goes on to its panel |
 | `/websites`, `/websites/new`, `/websites/jobs/ID` | Websites, New website and its progress |
 | `/websites/move`, `/websites/move/ID` | Move a website here, and one move |
-| `/websites/sites/ID` | One website's panel: Overview, and the pages `files`, `databases`, `domains`, `email`, `backups`, `cron`, `logs`, `terminal` and `settings`, with a menu of their own |
+| `/websites/sites/ID` | One website's panel: Overview, and the pages `files`, `databases`, `domains`, `protection`, `email`, `backups`, `cron`, `logs`, `terminal` and `settings`, with a menu of their own |
 | `/websites/files` | Files without a website named: asks which one |
 | `/customers`, `/customers/plans` | Customers, a reseller's own customers, and plans |
 | `/email` | Email without a website named: asks which one. `?site=ID` opens that website's |
-| `/server`, `/server/storage`, `/server/network`, `/server/backups` | Server health and Backups |
-| `/security`, `/security/admins`, `/security/api-tokens` | Sessions, admins and API tokens |
+| `/server`, `/server/storage`, `/server/network`, `/server/logs` | Health and its tabs |
+| `/server/backups`, `/server/dns`, `/server/certificates`, `/server/mail-queue` | The server's Backups, DNS, Certificates and Mail queue |
+| `/servers` | Your other Sifruno servers |
+| `/security`, `/security/admins`, `/security/api-tokens`, `/security/firewall` | How safe the server is, sessions, the web application firewall and malware scanning; admins; API tokens; the firewall and sign-in blocking |
 | `/settings`, `/updates`, `/activity`, `/account` | Settings, Updates, Activity and your own account |
+| `/status` | The status page, for anyone, without the panel around it |
 | `/setup`, `/sign-in` | Where a setup link and a billing system's sign-in link open |
 | `/customers/accounts`, `/websites/static`, `/websites/static/files`, `/websites/backups` | Older screens, under More |
 

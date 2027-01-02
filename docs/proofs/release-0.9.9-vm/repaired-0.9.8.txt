@@ -1,0 +1,48 @@
+# 2027-01-02 dev VM run: the published 0.9.8 on a server with --panel-host, repaired as docs/installation.md says ("Going on from 0.9.8"), then updated to the published 0.9.9 by the program the panel's Update now starts: 12 passed, 0 failed
+# 0.9.8 was installed over the 0.9.9 build of update-failed.txt, with its websites, DNS, email and container. The updater was started with systemd-run, not by a press in the browser.
+# 2027-01-02T03:28:21Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+PASS  before: the server works
+Sifruno dev (924a175)
+  option panel_host=panel.example.test
+  option public_ip=203.0.113.10
+  option firewall=no
+  option dns=yes
+  option dns_ns1=ns1.example.test
+  option dns_ns2=ns2.example.test
+  option containers=yes
+  option email=yes
+  option mail_host=mail.example.test
+## 1. The published 0.9.8
+  install exit 1
+    Jan 02 03:30:42 sifruno-dev systemd[1]: Failed to start Sifruno account broker (root; the panel's only way to change the host).
+    Jan 02 03:30:43 sifruno-dev systemd[1]: sifruno-broker.service: Start request repeated too quickly.
+    Jan 02 03:30:43 sifruno-dev systemd[1]: sifruno-broker.service: Failed with result 'exit-code'.
+    Jan 02 03:30:43 sifruno-dev systemd[1]: Failed to start Sifruno account broker (root; the panel's only way to change the host).
+PASS  0.9.8 is installed
+PASS  its helper has --panel-public
+PASS  its helper does not answer, as on the reported server
+## 2. The guide's repair
+PASS  the panel and the helper answer
+PASS  the accounts are what they were
+## 3. Update to v0.9.9 from the panel
+  panel_host=panel.example.test
+  public_ip=203.0.113.10
+  firewall=no
+  dns=yes
+  dns_ns1=ns1.example.test
+  dns_ns2=ns2.example.test
+  containers=yes
+  email=yes
+  mail_host=mail.example.test
+state=succeeded
+tag=v0.9.9
+started=2027-01-02T03:31:08Z
+finished=2027-01-02T03:33:29Z
+exit=0
+PASS  the updater says it succeeded
+PASS  0.9.9 is installed
+PASS  the panel and the helper answer
+PASS  the helper has --panel-public again
+PASS  the accounts are what they were
+PASS  and after a restart of both
+0 failed

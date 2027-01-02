@@ -450,6 +450,7 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 	}
 	if in.Body.Plan == "" {
 		if _, on := plans.Named(saved.Plans, account.Plan); !on {
+			noteUnchanged(ctx)
 			return finish(account, account.Web.QuotaMiB), nil
 		}
 		changed, err := o.Accounts.SetPlan(ctx, account.ID, hostaccounts.PlanInput{Plan: "default", ExpectedRevision: account.Revision, Reason: "Plan taken off the website"}, siteActor(ctx))
@@ -485,6 +486,9 @@ func setWebsitePlan(ctx context.Context, o Options, in *websitePlanInput) (*webs
 	}
 	changed.Web = account.Web
 	changed.Web.QuotaMiB = quota
+	if notePlan(ctx, plan.Name); account.Plan == changed.Plan {
+		noteUnchanged(ctx) // the same plan, put on again for its new limits
+	}
 	return finish(changed, quota), nil
 }
 

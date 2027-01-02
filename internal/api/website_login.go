@@ -73,6 +73,9 @@ func registerWebsiteLogin(a huma.API, o Options) {
 		if o.Operator == nil {
 			return nil, huma.Error503ServiceUnavailable("The panel runs without operator logins, so it cannot make a customer login.")
 		}
+		if had, _ := o.Operator.CustomerState(in.Body.Username); had {
+			noteUnchanged(ctx) // the website goes to a login it has
+		}
 		login, err := o.Operator.EnsureWebsiteLogin(p.TokenID, site.AccountID, in.Body.Username, in.Body.Name, in.Body.Email)
 		noteActivityMinter(ctx)
 		if err != nil {

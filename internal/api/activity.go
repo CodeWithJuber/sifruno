@@ -261,6 +261,7 @@ type activityNote struct {
 	known     bool
 	ids       map[string]string
 	variant   string
+	event     eventNote // for the event webhooks only (webhook_events.go)
 }
 
 // noteActivity notes the principal on a request the record watches; on any
@@ -300,6 +301,7 @@ var activityVariants = map[string][]string{
 	"save-outgoing-email": {"removed"},
 	"send-test-alert":     {"not-sent"},
 	"send-test-email":     {"not-sent", "unknown"},
+	"send-test-webhook":   {"not-sent"},
 	"email-setup-link":    {"not-sent", "unknown"},
 	"deploy-website-git":  {"stopped"},
 	// What of a test copy goes live: all of it, or its files.
@@ -420,6 +422,8 @@ func sessionActs(p string) bool {
 // after every route is registered.
 type activityRecorder struct {
 	store *activitylog.Store
+	// events tells the event webhooks of a change, beside its entry.
+	events eventSource
 	// address keeps where the request came from, for the record of sign-ins.
 	address bool
 	mux     *routeMux
@@ -448,52 +452,55 @@ func (rec *activityRecorder) operations() map[string]string {
 // panic goes on.
 func (rec *activityRecorder) watch(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, *http.Request, func()) {
 	note := &activityNote{}
+	operation, route := rec.operation(r)
+	before := rec.events.before(operation, routeIDs(route, r))
 	r = r.WithContext(context.WithValue(r.Context(), activityNoteKey{}, note))
 	aw := &activityWriter{ResponseWriter: w}
 	return aw, r, func() {
 		if v := recover(); v != nil {
 			aw.status = http.StatusInternalServerError
-			rec.record(r, note, aw.status)
+			rec.record(r, note, before, aw.status)
 			panic(v)
 		}
 		status := aw.status
 		if status == 0 {
 			status = http.StatusOK
 		}
-		rec.record(r, note, status)
+		rec.record(r, note, before, status)
 	}
 }
 
-func (rec *activityRecorder) record(r *http.Request, note *activityNote, status int) {
-	note.mu.Lock()
-	known, principal, token, extra, variant := note.known, note.principal, note.token, maps.Clone(note.ids), note.variant
-	note.mu.Unlock()
-	if !known {
-		return
-	}
+// operation is the request's operation id, or its method and pattern when it
+// has none, and the pattern. Both are empty for the catch-all (no route of its
+// own) and for a route the mux does not know: there is nothing to name.
+func (rec *activityRecorder) operation(r *http.Request) (operation, route string) {
 	_, pattern := rec.mux.Handler(r)
 	method, route, found := strings.Cut(pattern, " ")
 	if !found {
 		method, route = r.Method, pattern
 	}
-	// The catch-all (no route of its own) and a route the mux does not
-	// know are not recorded: there is nothing to name.
 	if route == "" || route == "/" {
-		return
+		return "", ""
 	}
-	operation := rec.operations()[method+" "+route]
+	operation = rec.operations()[method+" "+route]
 	if operation == "" {
 		operation = method + " " + route
 	}
-	ids := map[string]string{}
-	want, got := strings.Split(route, "/"), strings.Split(r.URL.Path, "/")
-	if len(want) == len(got) {
-		for i, segment := range want {
-			if name, ok := strings.CutPrefix(segment, "{"); ok {
-				ids[strings.TrimSuffix(strings.TrimSuffix(name, "}"), "...")] = got[i]
-			}
-		}
+	return operation, route
+}
+
+func (rec *activityRecorder) record(r *http.Request, note *activityNote, before eventBefore, status int) {
+	note.mu.Lock()
+	known, principal, token, extra, variant, event := note.known, note.principal, note.token, maps.Clone(note.ids), note.variant, note.event
+	note.mu.Unlock()
+	if !known {
+		return
 	}
+	operation, route := rec.operation(r)
+	if operation == "" {
+		return
+	}
+	ids := routeIDs(route, r)
 	for name, value := range extra {
 		if _, held := ids[name]; !held {
 			ids[name] = value
@@ -508,4 +515,5 @@ func (rec *activityRecorder) record(r *http.Request, note *activityNote, status 
 	}
 	rec.store.Record(activitylog.Entry{Address: from, At: time.Now(), Actor: principal.Actor, Token: token,
 		Admin: principal.Admin, AccessKey: principal.AccessKey, TokenID: principal.TokenID, TokenName: principal.TokenName, Operation: operation, Method: r.Method, Route: route, IDs: ids, Variant: variant, Status: status})
+	rec.events.after(operation, ids, variant, status, eventBy(principal, principal.Actor), event, before)
 }

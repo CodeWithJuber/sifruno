@@ -1,0 +1,14 @@
+# A website deleted after "Put the copy live" stopped halfway, 2027-01-02, AlmaLinux 9.9 dev VM.
+# The record was left by an earlier run on this VM: the VM had stopped while the copy was
+# being put live, and the website was deleted after that. Both helpers start on the same state;
+# each is then asked to set the backup storage, 15 times at most. "revision conflict" is the
+# command line's word for the panel's "A backup, restore, drill or copy ... is running".
+# old: main at c133d996. new: 17ece377.
+# The new test fails on main's code and passes on the new.
+# Not run on the VM: the delete giving the lock back while the helper runs (a Go test does:
+# TestWordPressLiveLockOfADeletedWebsite).
+
+websites on the server: asite bsite
+live:0889293fd762704e8635af6bd14c924a state:"filling"
+old helper: refused 15 times in 35 s: broker refused: native account identity or revision conflict
+new helper: the backup storage is set at try 1, 10 s after the start

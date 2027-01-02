@@ -61,10 +61,7 @@ func statusPageRig(t *testing.T) *statusRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.activity, err = activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	r.activity = openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	r.handler = New(Options{Operator: f.manager, Accounts: broker, Wizard: runner, StatusPage: r.page, Activity: r.activity, AllowedOrigins: []string{"http://127.0.0.1:8080"}})
 	r.cookie, r.csrf = websiteSignIn(t, r.siteFixture)
 	return r

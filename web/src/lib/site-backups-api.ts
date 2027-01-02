@@ -96,6 +96,9 @@ export interface JobResult {
   // as it was, made just before it; or that this backup failed, so nothing
   // was restored.
   before?: string; before_failed?: boolean;
+  // For an update that failed: nothing was updated, so there is nothing to
+  // put back.
+  unchanged?: boolean;
 }
 export interface Snapshot { id: string; time: string; bytes: number; files: number; databases: string[] }
 // snapshots_error is why the backups could not be listed, in plain words
@@ -360,11 +363,12 @@ export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "
 export const whatLabel: Record<RestoredWhat, string> = { files: "Files", database: "Database", both: "Files and database", item: "One file or folder" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
-// "local-operator", which names no person.
+// "local-operator", which names no person, and a customer's login as
+// "customer:" and its name.
 export function actorLabel(actor: string): string {
   if (actor === "scheduler") return "the nightly schedule";
   if (!actor || actor === "local-operator") return "an admin";
-  return actor;
+  return actor.replace(/^customer:/, "");
 }
 
 export function runningLine(job: RunningJob, timezone: string): string {
@@ -533,8 +537,8 @@ function parseRunning(v: unknown): RunningJob | null | undefined {
 function parseResult(v: unknown): JobResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !text(v.kind) || !kinds.includes(v.kind) || (v.status !== "succeeded" && v.status !== "failed") || !date(v.started_at) || !date(v.finished_at) || !text(v.actor) || !text(v.message)) return undefined;
-  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && restoredWhats.includes(v.what))) || !optionalText(v.path, 1024) || !optionalText(v.copy_as, 255) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old)) || (v.before !== undefined && !validSnapshotId(v.before)) || !optionalBool(v.before_failed)) return undefined;
-  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoredWhat | undefined, ...(text(v.path) && v.path ? { path: v.path } : {}), ...(text(v.copy_as) && v.copy_as ? { copy_as: v.copy_as } : {}), message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}), ...(validSnapshotId(v.before) ? { before: v.before } : {}), ...(v.before_failed ? { before_failed: true } : {}) };
+  if (!optionalText(v.snapshot, 64) || (v.what !== undefined && !(text(v.what) && restoredWhats.includes(v.what))) || !optionalText(v.path, 1024) || !optionalText(v.copy_as, 255) || !optionalText(v.step, 32) || !optionalText(v.detail) || !optionalText(v.version, 40) || (v.old !== undefined && !bool(v.old)) || (v.before !== undefined && !validSnapshotId(v.before)) || !optionalBool(v.before_failed) || !optionalBool(v.unchanged)) return undefined;
+  return { kind: v.kind as JobKind, status: v.status, started_at: v.started_at, finished_at: v.finished_at, actor: v.actor, snapshot: v.snapshot as string | undefined, what: v.what as RestoredWhat | undefined, ...(text(v.path) && v.path ? { path: v.path } : {}), ...(text(v.copy_as) && v.copy_as ? { copy_as: v.copy_as } : {}), message: v.message, step: v.step as string | undefined, detail: v.detail as string | undefined, ...(text(v.version) && v.version ? { version: v.version } : {}), ...(v.old ? { old: true } : {}), ...(validSnapshotId(v.before) ? { before: v.before } : {}), ...(v.before_failed ? { before_failed: true } : {}), ...(v.unchanged ? { unchanged: true } : {}) };
 }
 
 function parseSnapshot(v: unknown): Snapshot | undefined {
@@ -581,7 +585,8 @@ export function listFailure(data: Pick<SiteBackups, "snapshots_error" | "snapsho
 // for each reader, and Technical details: the step, the admin's step and the
 // server's own words, then the backup's id. host is the screen's words for
 // the customer's host (hostLabel in lib/your-host.ts). A customer cannot
-// back up by itself, but can restore again, and go back to the backup made
+// back up by itself, and so cannot put right the backup that a WordPress
+// update makes first, but can restore again, and go back to the backup made
 // just before its own restore. Even a failed scheduled job says nothing
 // about whether another backup will run. A restore that only could not set the
 // database password (step config) is not to be repeated, and an old
@@ -620,7 +625,7 @@ export function jobFailure(result: Pick<JobResult, "kind" | "message" | "step" |
   return {
     why: result.message, technical,
     adminNext: technical ? `Open Technical details to see what to check, then ${again}.` : `${again[0].toUpperCase()}${again.slice(1)}. If it fails again, check the Sifruno service log.`,
-    customerNext: result.kind === "restore" ? customerRestoreNext(result, host) : `Ask ${host} to check the failure and run another backup.`,
+    customerNext: result.kind === "restore" ? customerRestoreNext(result, host) : `Ask ${host} to check the failure${result.kind === "update" ? ", then check for updates again" : " and run another backup"}.`,
   };
 }
 
@@ -719,6 +724,7 @@ function explain(operation: Operation, status: number, detail: string): { why: s
   const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
   // Each of these refusals says what to do about it.
   if ((operation === "putLive" || operation === "putBack" || operation === "keepAsItIs") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
+  if (operation === "update" && detail && ([403, 409, 422, 429].includes(status) || /\bwhoever runs this server\b/i.test(detail))) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };

@@ -131,7 +131,7 @@ The website's own user can read and change that file, and could catch the secret
 | Who | Reaches | Made by |
 | --- | --- | --- |
 | Admin, up to 16, all equal | Everything | The first one with the server's access key, the others by an admin |
-| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on. The website's plan can leave out more: Files and SFTP, Git, Backups, more domains, DNS records, Email, Databases, Cron jobs, Logs, the WordPress admin sign-in | An admin, or the billing system on a client's first sign-in |
+| Customer | Its own websites, 1 to 64 of them. Not: making, suspending or deleting them, plans, or turning DNS or email on. The website's plan can leave out more: Files and SFTP, Git, Backups, more domains, DNS records, Email, Databases, Cron jobs, Logs, the WordPress admin sign-in, WordPress updates | An admin, or the billing system on a client's first sign-in |
 | Reseller | As a customer, and it gives logins to customers of its own, for some of its websites, and makes websites when an admin lets it | An admin, from a customer |
 | Person | The websites of the customer it belongs to. It adds nobody | The customer or an admin, up to 10 for each customer |
 | API token "Websites only" | The calls a billing module makes: list, make, suspend, resume, resize and delete websites | An admin |

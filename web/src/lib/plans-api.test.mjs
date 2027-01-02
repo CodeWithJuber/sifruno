@@ -41,7 +41,7 @@ test("a plan says what it leaves out, in the panel's own words for each tool", (
 
 test("the form lists every tool the server can leave out, in its order", () => {
   const go = source("../../../internal/plans/plans.go");
-  const named = new Map([...go.matchAll(/^\t(Tool[A-Za-z]+)\s*= "([a-z]+)"/gm)].map((m) => [m[1], m[2]]));
+  const named = new Map([...go.matchAll(/^\t(Tool[A-Za-z]+)\s*= "([a-z_]+)"/gm)].map((m) => [m[1], m[2]]));
   const order = /var Tools = \[\]string\{([^}]+)\}/.exec(go)[1].split(",").map((name) => name.trim()).filter(Boolean).map((name) => named.get(name));
   assert.equal(order.length, named.size);
   assert.deepEqual(api.planTools.map((tool) => tool.id), order);

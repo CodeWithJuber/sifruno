@@ -23,7 +23,8 @@ import (
 // scan them for malware and move what a scan found to quarantine, keep it
 // or put it back (website_malware.go),
 // databases (phpMyAdmin included), open its WordPress admin signed in
-// (website_wordpress_login.go), files,
+// (website_wordpress_login.go), check its WordPress for updates and install
+// them, after a backup (website_wordpress_updates.go), files,
 // the SSH keys that open those files over SFTP, and scheduled jobs, read
 // and change their PHP settings, read their logs, usage and CPU and memory use,
 // check where their domains point, read
@@ -40,7 +41,9 @@ import (
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or limits,
-// install the malware scanner or turn on the weekly scan, see or change the named plans, take a backup by itself, set up backup storage, see the
+// install the malware scanner or turn on the weekly scan, see or change the named plans,
+// take a backup by itself (the one before a restore or a WordPress update is the
+// server's), set up backup storage, see the
 // server, use API tokens, see other customers, run the New website wizard,
 // move a website here from another server, or use the older static sites.
 // One exception: a reseller an admin lets make websites runs the wizard, on
@@ -229,9 +232,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/note":                            adminOnly, // and never in a customer's answer
 	"POST /api/v1/websites/sites/{account_id}/sign-in-link":                    adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/customer-login":                  adminOnly,
-	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                adminOnly,
+	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":                ownWebsite,
 	"GET /api/v1/websites/sites/{account_id}/dns":                              ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/wordpress-updates":               ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/wordpress-login":                 ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/dns/enable":                      adminOnly,
 	"POST /api/v1/websites/sites/{account_id}/dns/records":                     ownWebsite,

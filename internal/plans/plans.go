@@ -88,10 +88,12 @@ const (
 	ToolCron      = "cron"
 	ToolLogs      = "logs"
 	ToolWordPress = "wordpress" // opening WordPress admin without its password
+
+	ToolWordPressUpdates = "wordpress_updates" // checking for them and installing them
 )
 
 // Tools are all of them, in the order the panel lists them.
-var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, ToolEmail, ToolDatabases, ToolCron, ToolLogs, ToolWordPress}
+var Tools = []string{ToolFiles, ToolGit, ToolBackups, ToolDomains, ToolDNS, ToolEmail, ToolDatabases, ToolCron, ToolLogs, ToolWordPress, ToolWordPressUpdates}
 
 // MaxCount is the most a plan can name of one thing. The server has limits of
 // its own, which hold either way.

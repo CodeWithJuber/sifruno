@@ -269,7 +269,9 @@ function toolPlace(tool: Tool, site: PaletteWebsite, segment: (tab: SiteTabId) =
 // A tool this login may not open, or one with no place for the website
 // (WordPress admin on a PHP website), is left out. So is one that the plans
 // of all its websites leave out; else it opens the first website that has it. Password and security
-// is the login's own and needs no website. A website panel's menu filters
+// is the login's own and needs no website. One that only some websites have
+// (WordPress updates: a WordPress website that runs) opens the first that has
+// it. A website panel's menu filters
 // that one website's tools; tools is then the viewer's own list of them.
 export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAccess, tools: readonly Tool[] = customerSearchTools): PaletteCommand[] {
   const usable = websites.filter((site) => site.state !== "partly_deleted").sort(byDomain);
@@ -278,7 +280,7 @@ export function toolCommands(websites: readonly PaletteWebsite[], access: ToolAc
     if (!access.opens(tool)) return [];
     const base = { id: `tool-${tool.id}`, label: tool.label, hint: msg("Tool"), search: toolSearchText(tool) };
     if (tool.target.kind === "account") return [{ ...base, to: "/account" }];
-    const first = usable.find((site) => !leftOut(tool, access.toolsOff?.(site)));
+    const first = usable.find((site) => !leftOut(tool, access.toolsOff?.(site)) && (!tool.kind || toolPlace(tool, site, access.segment)));
     if (!first) return [];
     if (several && tool.plan === "files") return [{ ...base, to: "/websites/files" }];
     const place = toolPlace(tool, first, access.segment);

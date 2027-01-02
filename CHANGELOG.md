@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Customers can check their own WordPress website for updates** and install
+  them from its Overview, after a backup. Plans have a new entry, **WordPress
+  updates**, which is on for every plan, also existing ones. Before going back to
+  an older release, tick it on each plan.
 - **A page for one customer.** On **Customers**, a customer's username opens a page
   of its own: details, last sign-in, websites with their state, plan and disk, the
   people who sign in for it, a reseller's customers, and the last ten changes.

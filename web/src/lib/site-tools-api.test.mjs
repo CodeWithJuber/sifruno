@@ -273,3 +273,36 @@ test("a job's last run is read strictly and said in words", () => {
   assert.match(api.cronRunWords({ ...cron().jobs[0], last_run: failed })[0].next, /whole path/);
   assert.equal(api.cronRunWords({ ...cron().jobs[0], last_run: { ...failed, exit_code: 1 } })[0].next, undefined);
 });
+
+test("Run now names the saved job, never its command, with a new value for each press", async () => {
+  const id = "0123456789abcdef";
+  const listed = cron({ recorded: true });
+  listed.jobs[0].id = id;
+  const sent = [];
+  await withFetch(async (url, options) => {
+    if (url === "/api/v1/session") return json(session);
+    sent.push([url, options.method, options.headers["X-CSRF-Token"], JSON.parse(options.body)]);
+    return json(listed);
+  }, async () => {
+    assert.equal((await api.runCron(accountId, 7, id)).jobs[0].id, id);
+    await api.runCron(accountId, 7, id);
+  });
+  const [url, method, csrf, body] = sent[0];
+  assert.deepEqual([url, method, csrf], [`/api/v1/websites/sites/${accountId}/cron/run`, "POST", session.csrf_token]);
+  assert.deepEqual(Object.keys(body).sort(), ["expected_revision", "job", "request"]);
+  assert.equal(body.job, id);
+  assert.match(body.request, /^[a-f0-9]{32}$/);
+  assert.notEqual(body.request, sent[1][3].request);
+  // The server's own words say why nothing started.
+  await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ detail: "This job is running already." }, 409), async () => {
+    await assert.rejects(api.runCron(accountId, 7, id), (e) => e.message === "The job was not started." && e.why === "This job is running already." && /Reload/.test(e.next));
+  });
+  assert.equal(api.parseWebsiteCron({ ...listed, jobs: [{ ...listed.jobs[0], id: "rm -rf" }] }), undefined);
+});
+
+test("a run that ended says how long it took", () => {
+  const took = (ended, result = "worked") => api.cronRunWords({ ...cron().jobs[0], last_run: { result, started: "2026-11-24T10:05:00+04:00", ...(ended ? { ended } : {}), exit_code: result === "failed" ? 1 : 0 } }, "en-GB")[0].took;
+  assert.equal(took("2026-11-24T10:05:00+04:00"), "Took less than 1\u00a0s");
+  assert.equal(took("2026-11-24T10:06:30+04:00", "failed"), "Took 1\u00a0min 30\u00a0s");
+  assert.equal(took(undefined, "stopped"), undefined);
+});

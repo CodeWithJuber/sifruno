@@ -582,6 +582,11 @@ if [ -n "$SERVICES" ]; then
       echo "  the mail server went from Stalwart $mail_was to $(mail_version); it did not answer at: ${no:-never}"
       check "mail was away in one stretch only, and answered before and after it ($yes times)" test "$(grep '^mail' "$DIR/answers" | cut -d' ' -f2 | uniq | paste -sd ' ' -)" = "yes no yes"
       check "the older mail server's program and data are kept, and the update is finished" test -x "$INSTALLED/stalwart.previous" -a -d /var/lib/stalwart.before-upgrade -a ! -e "$INSTALLED/stalwart.upgrading"
+    elif [ "$name" = mail ] && [ -n "$no" ] && grep -q "the mail server's settings set for" "$DIR/update.log"; then
+      # The same mail server with new settings (0.9.8 lets Sifruno manage the
+      # queue): it is stopped once while they are set.
+      echo "  the mail server got new settings; it did not answer at: $no"
+      check "mail was away in one stretch only, and answered before and after it ($yes times)" test "$(grep '^mail' "$DIR/answers" | cut -d' ' -f2 | uniq | paste -sd ' ' -)" = "yes no yes"
     else
       check "$name answered each time meanwhile ($yes times${no:+; not at $no})" test "$yes" -gt 0 -a -z "$no"
     fi

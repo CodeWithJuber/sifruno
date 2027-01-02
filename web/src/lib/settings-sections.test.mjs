@@ -28,6 +28,7 @@ test("the page's sections, in its order, each with the id its address names and 
     ["customer-notice", "Notice to customers", "customer-notice-heading"],
     ["status-page", "Status page", "status-page-heading"],
     ["alerts", "Alerts", "alerts-heading"],
+    ["tell-programs", "Tell other programs", "tell-programs-heading"],
     ["ai-help", "AI help", "ai-help-heading"],
     ["ai-assistants", "AI assistants", "ai-assistants-heading"],
     ["customers-php", "What customers may change", "customers-php-heading"],
@@ -39,6 +40,7 @@ test("the page's sections, in its order, each with the id its address names and 
   // Alerts reads the route the Alerts section reads (alerts-api.ts readRoute).
   assert.match(read("./alerts-api.ts"), new RegExp(`readRoute = "${alertsRead}"`));
   assert.equal(sections.sectionById("alerts").needs, alertsRead);
+  assert.match(read("./webhooks-api.ts"), new RegExp(`readRoute = "${sections.sectionById("tell-programs").needs}"`));
   assert.match(read("./php-limits-api.ts"), new RegExp(`readRoute = "${sections.sectionById("customers-php").needs}"`));
   assert.match(read("./terminal-api.ts"), new RegExp(`readRoute = "${sections.sectionById("terminals").needs}"`));
   assert.match(read("./terminal-api.ts"), /terminalsSection = "terminals"/);
@@ -46,7 +48,7 @@ test("the page's sections, in its order, each with the id its address names and 
 });
 
 test("which sections a viewer gets: Alerts only where its route is allowed", () => {
-  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "status-page", "alerts", "ai-help", "ai-assistants", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
+  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "status-page", "alerts", "tell-programs", "ai-help", "ai-assistants", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
   assert.deepEqual(sections.sectionsFor((route) => customerRoutes.has(route)).map((s) => s.id), ["your-business", "ai-spending", "other-settings"]);
   assert.ok(!customerRoutes.has(alertsRead), "a customer's session (and an admin viewing as one) may not read alerts");
 });
@@ -79,7 +81,8 @@ const customer = { pages: pages.visiblePages("customer"), placeLabel: (p) => pag
 
 test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings there", () => {
   for (const [query, section] of [["Alerts", "alerts"], ["Webhook", "alerts"], ["Your business", "your-business"], ["Support email", "your-business"], ["AI spending", "ai-spending"],
-    ["alert settings", "alerts"], ["business name", "your-business"], ["phone", "your-business"], ["notifications", "alerts"], ["MCP", "ai-assistants"], ["assistant", "ai-assistants"]]) {
+    ["alert settings", "alerts"], ["business name", "your-business"], ["phone", "your-business"], ["notifications", "alerts"], ["MCP", "ai-assistants"], ["assistant", "ai-assistants"],
+    ["tell other programs", "tell-programs"], ["events", "tell-programs"], ["automation", "tell-programs"]]) {
     const first = firstFor(admin, query);
     assert.deepEqual(first && { id: first.id, to: first.to, toHash: first.toHash, toSearch: first.toSearch }, { id: `settings-${section}`, to: "/settings", toHash: section, toSearch: undefined }, query);
     assert.equal(first.hint, "Settings");
@@ -87,7 +90,7 @@ test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings
   assert.equal(firstFor(admin, "alerts").label, "Settings › Alerts");
   // The section list waits for something typed, and lists only what matches.
   assert.ok(!palette.paletteGroups({ ...admin, query: "" }).some((g) => g.value === "Settings"));
-  assert.deepEqual(palette.paletteGroups({ ...admin, query: "webhook" }).find((g) => g.value === "Settings").items.map((c) => c.id), ["settings-alerts"]);
+  assert.deepEqual(palette.paletteGroups({ ...admin, query: "webhook" }).find((g) => g.value === "Settings").items.map((c) => c.id), ["settings-alerts", "settings-tell-programs"]);
   assert.ok(!palette.paletteGroups({ ...admin, query: "shop" }).some((g) => g.value === "Settings"));
   // What people type for other screens still finds those first.
   for (const [query, to] of [["disk", "/server/storage"], ["password", "/account"], ["backup", "/server/backups"], ["api token", "/security/api-tokens"], ["settings", "/settings"]]) {

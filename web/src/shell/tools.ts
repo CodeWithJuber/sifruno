@@ -258,13 +258,13 @@ export function websiteToolGroups(input: ToolListInput): ToolTileGroup[] {
 // ---- The admin's Settings, by its parts -------------------------------------------
 //
 // Search also opens Settings at one of its sections ("webhook" finds
-// Settings › Alerts). The list is here, beside the customer's tools, so
+// Settings › Alerts and Settings › Tell other programs). The list is here, beside the customer's tools, so
 // palette.ts reads it from the one module it already imports; the page's
 // own rules for it (which sections a viewer gets, the address, the jump)
 // are lib/settings-sections.ts. `id` is the section element's id and the
 // address's hash (/settings#alerts), `heading` its heading's id.
 
-export type SettingsSectionId = "your-business" | "brand" | "customer-notice" | "status-page" | "alerts" | "ai-help" | "ai-assistants" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
+export type SettingsSectionId = "your-business" | "brand" | "customer-notice" | "status-page" | "alerts" | "tell-programs" | "ai-help" | "ai-assistants" | "customers-php" | "terminals" | "panel-address" | "ai-spending" | "other-settings";
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -285,6 +285,7 @@ export const settingsSections: readonly SettingsSection[] = [
   { id: "customer-notice", label: msg("Notice to customers"), heading: "customer-notice-heading", keywords: "message all customers announcement maintenance holiday banner email all users tell everyone", needs: "POST /api/v1/customer-notice" },
   { id: "status-page", label: msg("Status page"), heading: "status-page-heading", keywords: "uptime outage incident problem down maintenance public services work is it down", needs: "GET /api/v1/status-page/settings" },
   { id: "alerts", label: msg("Alerts"), heading: "alerts-heading", keywords: "alert webhook notifications notify messages server checks email smtp outgoing mail", needs: "GET /api/v1/alerts" },
+  { id: "tell-programs", label: msg("Tell other programs"), heading: "tell-programs-heading", keywords: "webhook webhooks events event notify program billing chat automation integration signature secret", needs: "GET /api/v1/webhooks" },
   { id: "ai-help", label: msg("AI help"), heading: "ai-help-heading", keywords: "ai help explain error log claude anthropic model", needs: "GET /api/v1/ai-help" },
   { id: "ai-assistants", label: msg("AI assistants"), heading: "ai-assistants-heading", keywords: "mcp ai assistant connect claude cursor model context protocol", needs: "GET /api/v1/mcp" },
   { id: "customers-php", label: msg("What customers may change"), heading: "customers-php-heading", keywords: "customers' php settings allow highest", needs: "GET /api/v1/websites/php-limits" },

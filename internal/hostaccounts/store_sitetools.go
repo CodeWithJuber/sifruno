@@ -34,8 +34,11 @@ type siteToolsSystem interface {
 	VerifyCron(r record, content []byte) error
 	// CronRecords reads the records of these names (cronRecordName) in the
 	// home, in their order; one that is missing or not admitted is empty.
-	// It also says whether the file that writes them is in place.
-	CronRecords(a Account, names []string) ([]cronRecord, bool)
+	// It also says since when the file that writes them is in place, in
+	// seconds since 1970, and 0 when it is not.
+	CronRecords(a Account, names []string) ([]cronRecord, int64)
+	// InstallCronRun puts that file in place, where it is not.
+	InstallCronRun() error
 	// TailLog reads the end of a site's access or error log.
 	TailLog(ctx context.Context, site, kind string) (LogTail, error)
 	// QuotaUsage reads the XFS user quota of these account UIDs.
@@ -140,7 +143,9 @@ func cronResult(a Account, jobs []CronJob) CronResult {
 
 // addCronRuns adds to a job list how the jobs' last runs ended. It reads the
 // home, where the account's user may write, so it runs without the store
-// lock, and it cannot fail: what is not known is left out.
+// lock, and it cannot fail: what is not known is left out. While the
+// installed crontab keeps no record, an older one is left out too: the job
+// may have run since, so that is not its last run.
 func (s *store) addCronRuns(out *CronResult) {
 	jobs, names := make([]CronJob, len(out.Jobs)), make([]string, len(out.Jobs))
 	for i, j := range out.Jobs {
@@ -150,13 +155,17 @@ func (s *store) addCronRuns(out *CronResult) {
 		out.Recorded = true
 		return
 	}
-	records, ready := s.native.CronRecords(out.Account, names)
+	records, since := s.native.CronRecords(out.Account, names)
 	// A crontab directory that cannot be read says nothing about the file.
 	e := s.native.VerifyCron(record{Account: out.Account}, renderCrontab(jobs))
-	out.Recorded = ready && (e == nil || errors.Is(e, ErrUnavailable))
+	out.RecordFault = since == 0
+	out.Recorded = since != 0 && (e == nil || errors.Is(e, ErrUnavailable))
+	if !out.Recorded {
+		return
+	}
 	now := time.Now()
 	for i := range records {
-		out.Jobs[i].LastRun, out.Jobs[i].RunningSince = cronRunOf(records[i], now)
+		out.Jobs[i].LastRun, out.Jobs[i].RunningSince = cronRunOf(records[i], since, now)
 	}
 }
 
@@ -252,13 +261,17 @@ func (s *store) setCron(ctx context.Context, id string, in CronInput, actor stri
 	// An unchanged set is a no-op only while the installed crontab still
 	// holds it; one edited outside the broker, or written by one that kept
 	// no record of the runs, is rewritten through the journaled path, which
-	// also moves the revision on. So is one whose cron_run.sh is gone, since
-	// SetCron puts that file back.
-	_, ready := s.native.CronRecords(r.Account, nil)
+	// also moves the revision on. cron_run.sh is the server's, not the
+	// account's, so putting it back is not a change of the account. Without
+	// it the lines run their jobs all the same, unrecorded, so it never stops
+	// a save, and the list says that nothing is kept.
+	if len(next) > 0 {
+		_ = s.native.InstallCronRun()
+	}
 	switch e := s.native.VerifyCron(r, renderCrontab(current)); {
 	case errors.Is(e, ErrUnavailable), errors.Is(e, ErrConflict), errors.Is(e, ErrInvalid):
 		return CronResult{}, e
-	case e == nil && digest == cronDigest(current) && (ready || len(current) == 0):
+	case e == nil && digest == cronDigest(current):
 		return cronResult(r.Account, current), nil
 	}
 	if r.Account.Revision == ^uint64(0) {

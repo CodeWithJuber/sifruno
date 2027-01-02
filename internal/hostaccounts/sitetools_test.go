@@ -30,14 +30,18 @@ type fakeSiteTools struct {
 	cronDirGone   bool
 	cronObjectBad bool
 	// cronRecords are the records the accounts' homes hold, by name.
-	// cronRunGone stands for a broker that cannot write cron_run.sh.
-	cronRecords map[string]cronRecord
-	cronRunGone bool
-	logs        map[string]LogTail
-	quota       map[int]quotaUsage
-	quotaCalls  [][]int
-	dirs        map[string]*memLogDir
-	states      map[string][]byte
+	// cronRunGone stands for a server without cron_run.sh, cronRunStuck for
+	// one where it cannot be written either. cronSince is since when it is
+	// there.
+	cronRecords  map[string]cronRecord
+	cronRunGone  bool
+	cronRunStuck bool
+	cronSince    int64
+	logs         map[string]LogTail
+	quota        map[int]quotaUsage
+	quotaCalls   [][]int
+	dirs         map[string]*memLogDir
+	states       map[string][]byte
 }
 
 func (f *fakeNative) tools() *fakeSiteTools {
@@ -76,12 +80,24 @@ func (f *fakeNative) VerifyCron(r record, content []byte) error {
 	return ErrRecovery
 }
 
-func (f *fakeNative) CronRecords(_ Account, names []string) ([]cronRecord, bool) {
+func (f *fakeNative) CronRecords(_ Account, names []string) ([]cronRecord, int64) {
 	t, out := f.tools(), make([]cronRecord, len(names))
 	for i, name := range names {
 		out[i] = t.cronRecords[name]
 	}
-	return out, !t.cronRunGone
+	if t.cronRunGone {
+		return out, 0
+	}
+	return out, max(t.cronSince, 1)
+}
+
+func (f *fakeNative) InstallCronRun() error {
+	t := f.tools()
+	if t.cronRunGone && t.cronRunStuck {
+		return ErrUnavailable
+	}
+	t.cronRunGone = false
+	return nil
 }
 
 func (f *fakeNative) TailLog(_ context.Context, site, kind string) (LogTail, error) {
@@ -279,11 +295,13 @@ func TestStoredCronWithFormatCharactersStillReads(t *testing.T) {
 
 func TestCrontabContent(t *testing.T) {
 	jobs := []CronJob{{Schedule: "*/5 * * * *", Command: "php ~/public_html/wp-cron.php > /dev/null 2>&1"}, {Schedule: "0 3 * * 1-5", Command: "~/bin/report.sh"}}
-	end := `';[ -r /usr/local/lib/sifruno/bin/cron-run.sh ]&&. /usr/local/lib/sifruno/bin/cron-run.sh;exec /bin/sh -c "$c"` + "\n"
+	end := func(j CronJob) string {
+		return `';[ -r /usr/local/lib/sifruno/bin/cron-run.sh ]&&c="$c" exec /bin/sh /usr/local/lib/sifruno/bin/cron-run.sh ` + cronRecordName(j) + `;exec /bin/sh -c "$c"` + "\n"
+	}
 	want := "# Managed by Sifruno. The panel rewrites this file from its list of scheduled jobs.\n" +
 		"MAILTO=\"\"\n" +
-		"*/5 * * * * f=" + cronRecordName(jobs[0]) + " c='php ~/public_html/wp-cron.php > /dev/null 2>&1" + end +
-		"0 3 * * 1-5 f=" + cronRecordName(jobs[1]) + " c='~/bin/report.sh" + end
+		"*/5 * * * * c='php ~/public_html/wp-cron.php > /dev/null 2>&1" + end(jobs[0]) +
+		"0 3 * * 1-5 c='~/bin/report.sh" + end(jobs[1])
 	if got := string(renderCrontab(jobs)); got != want {
 		t.Fatalf("crontab\n%s\nwant\n%s", got, want)
 	}

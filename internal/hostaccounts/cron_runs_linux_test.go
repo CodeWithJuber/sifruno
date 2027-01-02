@@ -5,6 +5,7 @@ package hostaccounts
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,12 +90,9 @@ func (c crondRun) run(t *testing.T, command string) (string, int) {
 // line is the command field of the job's line in the crontab, with the
 // fixture's shell and file.
 func (c crondRun) line(job CronJob) string {
-	line := strings.TrimPrefix(string(renderCrontab([]CronJob{job})), cronFileHeader+job.Schedule+" ")
-	head, ok := strings.CutSuffix(strings.TrimSuffix(line, "\n"), cronLineEnd)
-	if !ok {
-		panic(line)
-	}
-	return head + strings.NewReplacer(cronRunPath, c.script, "/bin/sh", c.sh).Replace(cronLineEnd)
+	line := strings.TrimSuffix(strings.TrimPrefix(string(renderCrontab([]CronJob{job})), cronFileHeader+job.Schedule+" "), "\n")
+	at := strings.LastIndex(line, cronLineRun)
+	return line[:at] + strings.NewReplacer(cronRunPath, c.script, "/bin/sh", c.sh).Replace(line[at:])
 }
 
 func (c crondRun) record(t *testing.T, job CronJob) cronRecord {
@@ -182,7 +180,7 @@ func TestCronLineRunsTheCommandAsBefore(t *testing.T) {
 					if len(got) != len(want) {
 						t.Errorf("files %v, want %v", got, want)
 					}
-					run, running := cronRunOf(recorded.record(t, job), time.Now())
+					run, running := cronRunOf(recorded.record(t, job), 1, time.Now())
 					if run == nil || running != "" || run.ExitCode != wantCode || (run.Result == CronWorked) != (wantCode == 0) {
 						t.Fatalf("record %+v %q", run, running)
 					}
@@ -200,6 +198,91 @@ func TestCronLineRunsTheCommandAsBefore(t *testing.T) {
 						t.Errorf("output %q, want %q", run.Output, cronOutput(wantOut))
 					}
 				})
+			}
+		})
+	}
+}
+
+// A job that counts itself, so as not to run twice, finds the same number of
+// processes with its command in their arguments as under crond alone: one,
+// whether or not the line finds cron_run.sh.
+func TestCronLineCountsOnceInTheProcessList(t *testing.T) {
+	const command = "pgrep -fc count-me-in-HOME > n; true"
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			count := func(what string, recorded, file bool) {
+				t.Helper()
+				c := newCrondRun(t, sh)
+				if !file && os.Remove(c.script) != nil {
+					t.Fatal("fixture")
+				}
+				// The home's name keeps it apart from every other test's.
+				line := strings.ReplaceAll(command, "HOME", filepath.Base(filepath.Dir(c.home))+filepath.Base(c.home))
+				if recorded {
+					line = c.line(CronJob{"* * * * *", line})
+				}
+				if _, code := c.run(t, line); code != 0 || c.files(t)["n"] != "1\n" {
+					t.Errorf("%s: exit %d, counted %q", what, code, c.files(t)["n"])
+				}
+			}
+			count("plain", false, true)
+			count("recorded", true, true)
+			count("without the file", true, false)
+		})
+	}
+}
+
+// Where the file is gone the command sees what it sees under crond, and no
+// variable of the line.
+func TestCronLineWithoutTheFileIsThePlainCommand(t *testing.T) {
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			const command = "env | grep -v '^_=' | sort; echo $0 $# [$c]; ls /proc/self/fd | wc -l; exit 3"
+			plain, c := newCrondRun(t, sh), newCrondRun(t, sh)
+			if os.Remove(c.script) != nil {
+				t.Fatal("fixture")
+			}
+			want, _ := plain.run(t, command)
+			got, code := c.run(t, c.line(CronJob{"* * * * *", command}))
+			if strings.ReplaceAll(got, c.home, "HOME") != strings.ReplaceAll(want, plain.home, "HOME") || code != 3 {
+				t.Fatalf("exit %d, got\n%s\nwant\n%s", code, got, want)
+			}
+		})
+	}
+}
+
+// Records of jobs that were changed or removed go when a new job first runs;
+// nothing else in the folder does.
+func TestCronRecordsAreBounded(t *testing.T) {
+	for name, sh := range shells(t) {
+		t.Run(name, func(t *testing.T) {
+			c := newCrondRun(t, sh)
+			folder := filepath.Join(c.home, cronRunsFolder)
+			if os.Mkdir(folder, 0700) != nil || os.WriteFile(filepath.Join(folder, "notes"), nil, 0600) != nil {
+				t.Fatal("fixture")
+			}
+			start := time.Now().Add(-1000 * time.Hour)
+			file := func(i int, end string) string { return filepath.Join(folder, fmt.Sprintf("%016x", i)+end) }
+			for i := range 150 {
+				for _, end := range []string{".run", ".end"} {
+					at := start.Add(time.Duration(i) * time.Hour)
+					if os.WriteFile(file(i, end), []byte("0\n"), 0600) != nil || os.Chtimes(file(i, end), at, at) != nil {
+						t.Fatal("fixture")
+					}
+				}
+			}
+			if os.Chtimes(filepath.Join(folder, "notes"), start, start) != nil {
+				t.Fatal("fixture")
+			}
+			count := func() int { entries, _ := os.ReadDir(folder); return len(entries) }
+			job := CronJob{"* * * * *", "exit 1"}
+			c.run(t, c.line(job))
+			exists := func(path string) bool { _, e := os.Stat(path); return e == nil }
+			if count() != 201 || exists(file(0, ".run")) || !exists(file(149, ".end")) || !exists(filepath.Join(folder, "notes")) {
+				t.Fatalf("%d files", count())
+			}
+			if run, _ := cronRunOf(c.record(t, job), 1, time.Now()); run == nil || run.ExitCode != 1 {
+				t.Fatalf("the new job's record: %+v", run)
 			}
 		})
 	}
@@ -241,7 +324,7 @@ func TestCronRecordsStaySmallAndCurrent(t *testing.T) {
 			for range 3 {
 				c.run(t, c.line(job))
 			}
-			run, _ := cronRunOf(c.record(t, job), time.Now())
+			run, _ := cronRunOf(c.record(t, job), 1, time.Now())
 			if run == nil || run.Result != CronFailed || !strings.HasSuffix(run.Output, "99999\n100000") || strings.Count(run.Output, "\n") != maxCronOutputLines-1 {
 				t.Fatalf("%+v", run)
 			}
@@ -262,7 +345,7 @@ func TestCronRecordsStaySmallAndCurrent(t *testing.T) {
 				t.Fatal("fixture")
 			}
 			c.run(t, c.line(job))
-			if run, running := cronRunOf(c.record(t, job), time.Now()); run == nil || run.Result != CronWorked || run.Output != "" || running != "" {
+			if run, running := cronRunOf(c.record(t, job), 1, time.Now()); run == nil || run.Result != CronWorked || run.Output != "" || running != "" {
 				t.Fatalf("%+v %q", run, running)
 			}
 		})
@@ -285,13 +368,13 @@ func TestCronRunning(t *testing.T) {
 				}
 				wait(t, func() bool {
 					r := c.record(t, job)
-					_, running := cronRunOf(r, time.Now())
+					_, running := cronRunOf(r, 1, time.Now())
 					return running != "" && strings.HasPrefix(string(r.Mark), strconv.Itoa(cmd.Process.Pid)+" ")
 				})
 				return cmd
 			}
 			first := begin()
-			if run, _ := cronRunOf(c.record(t, job), time.Now()); run != nil {
+			if run, _ := cronRunOf(c.record(t, job), 1, time.Now()); run != nil {
 				t.Fatalf("ended already: %+v", run)
 			}
 			// Starts count in seconds, so the next one starts in the next.
@@ -307,7 +390,7 @@ func TestCronRunning(t *testing.T) {
 			}
 			_, _ = first.Process.Wait()
 			_, _ = second.Process.Wait()
-			if run, running := cronRunOf(c.record(t, job), time.Now()); run == nil || run.Result != CronFailed || running != "" {
+			if run, running := cronRunOf(c.record(t, job), 1, time.Now()); run == nil || run.Result != CronFailed || running != "" {
 				t.Fatalf("both over: %+v %q", run, running)
 			}
 			time.Sleep(1100 * time.Millisecond)
@@ -316,7 +399,7 @@ func TestCronRunning(t *testing.T) {
 			// A suspend or a restart ends every process of the website.
 			_ = third.Process.Kill()
 			_, _ = third.Process.Wait()
-			if run, running := cronRunOf(c.record(t, job), time.Now()); run == nil || run.Result != CronStopped || running != "" {
+			if run, running := cronRunOf(c.record(t, job), 1, time.Now()); run == nil || run.Result != CronStopped || running != "" {
 				t.Fatalf("stopped: %+v %q", run, running)
 			}
 			if os.WriteFile(filepath.Join(c.home, "go"), nil, 0600) != nil {

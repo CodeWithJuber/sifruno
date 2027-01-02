@@ -34,34 +34,43 @@ func (n *linuxSystem) InstallCronRun() error {
 	return writeAt(dir, filepath.Base(n.cronRun), cronRunScript, fileMeta{uid: 0, gid: 0, mode: 0644})
 }
 
-func (n *linuxSystem) cronRunInstalled() bool {
+func (n *linuxSystem) cronRunInstalled() bool { return n.cronRunSince() > 0 }
+
+// cronRunSince is when the file this broker knows came to its place, by the
+// time the kernel keeps for its inode, or 0 when it is not there. A release
+// put back with its folder brings the file as a copy, so that time is new
+// where the copied one is not.
+func (n *linuxSystem) cronRunSince() int64 {
 	if authority(filepath.Dir(n.cronRun)) != nil {
-		return false
+		return 0
 	}
 	dir, e := openRootDir(filepath.Dir(n.cronRun))
 	if e != nil {
-		return false
+		return 0
 	}
 	defer dir.Close()
-	b, m, ok, e := readAt(dir, filepath.Base(n.cronRun))
-	return e == nil && ok && bytes.Equal(b, cronRunScript) && m == fileMeta{uid: 0, gid: 0, mode: 0644}
+	name := filepath.Base(n.cronRun)
+	b, m, ok, e := readAt(dir, name)
+	var st unix.Stat_t
+	if e != nil || !ok || !bytes.Equal(b, cronRunScript) || m != (fileMeta{uid: 0, gid: 0, mode: 0644}) ||
+		unix.Fstatat(int(dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		return 0
+	}
+	return st.Ctim.Sec
 }
 
-func (n *linuxSystem) CronRecords(a Account, names []string) ([]cronRecord, bool) {
-	out := make([]cronRecord, len(names))
-	if len(names) == 0 {
-		return out, n.cronRunInstalled()
-	}
-	if !validUsername(a.Username) || a.UID < firstAccountID || a.UID > lastAccountID || authority(n.opts.HomesDir) != nil {
-		return out, n.cronRunInstalled()
+func (n *linuxSystem) CronRecords(a Account, names []string) ([]cronRecord, int64) {
+	out, since := make([]cronRecord, len(names)), n.cronRunSince()
+	if since == 0 || !validUsername(a.Username) || a.UID < firstAccountID || a.UID > lastAccountID || authority(n.opts.HomesDir) != nil {
+		return out, since
 	}
 	homes, e := openRootDir(n.opts.HomesDir)
 	if e != nil {
-		return out, n.cronRunInstalled()
+		return out, since
 	}
 	defer homes.Close()
 	readCronRecords(homes, a.Username, a.UID, names, out)
-	return out, n.cronRunInstalled()
+	return out, since
 }
 
 // readCronRecords reads homes/<username>/.sifruno-cron. The account's user

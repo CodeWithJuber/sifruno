@@ -3296,26 +3296,35 @@ job starts and one when it ends, and only debug-prints the exit status
 (`do_command.c`), so the journal has no answer either. The run has to say so
 itself.
 
-- **The line.** `<schedule> f=<name> c='<command>';[ -r F ]&&. F;exec /bin/sh
-  -c "$c"`, where F is `/usr/local/lib/sifruno/bin/cron-run.sh`. The
-  command's quotes are the only thing written differently (`'` as `'\''`);
-  the line holds no `%`. The shell crond starts, already the account's user,
-  reads F, which runs `/bin/sh -c "$c"` in a session of its own, as crond
-  does, and exits with the command's code. Where F is missing the same shell
-  becomes the command, as before this existed. The command sees the same
-  user, folder, variables, input at its end and open files;
-  `TestCronLineRunsTheCommandAsBefore` runs some thirty commands both ways,
-  under bash and dash, and compares. Two things differ: crond is told 128 and
-  the signal's number for a job a signal ended, as a shell says it, where it
-  was told the signal (it uses neither), and a job's output no longer reaches
-  crond, which threw it away (`MAILTO=""`) unless an admin runs it with `-s`.
+- **The line.** `<schedule> c='<command>';[ -r F ]&&c="$c" exec /bin/sh F
+  <name>;exec /bin/sh -c "$c"`, where F is
+  `/usr/local/lib/sifruno/bin/cron-run.sh`. The command's quotes are the only
+  thing written differently (`'` as `'\''`); the line holds no `%`. The shell
+  crond starts, already the account's user, becomes F, which takes the
+  command out of its environment, runs `/bin/sh -c` with it in a session of
+  its own, as crond does, and exits with the command's code. Where F is
+  missing the line's shell becomes the command, as before this existed. The
+  command sees the same user, folder, variables, input at its end and open
+  files; `TestCronLineRunsTheCommandAsBefore` runs some thirty commands both
+  ways, under bash and dash, and compares.
+- **One process has the command in its arguments** while the job runs, the
+  command's own shell, as under crond: a job that counts itself with `pgrep
+  -f`, so as not to run twice, counts the same
+  (`TestCronLineCountsOnceInTheProcessList`). That is why the command goes to
+  F in a variable and not as an argument.
+- **What differs.** crond is told 128 and the signal's number for a job a
+  signal ended, as a shell says it, where it was told the signal (it uses
+  neither). A job's output no longer reaches crond, which threw it away
+  (`MAILTO=""`) unless an admin runs it with `-s`.
 - **Why a file, and root's.** The line could carry all of it, but crond logs
   the whole line twice for each run, and a fix would have to rewrite every
   crontab. F is public, root 0644 in a folder that is root's along its path,
-  and written whole (`InstallCronRun`) at start and before a crontab is
-  written. Root writes it and never runs it. It holds nothing of any account.
-  A failed write stops neither the start nor a change: the jobs run, and
-  `recorded` is false.
+  and written whole (`InstallCronRun`) at start and before a job list is
+  saved. Root writes it and never runs it. It holds nothing of any account,
+  so writing it is no change of an account and not journaled. A failed write
+  stops neither the start nor a save: the jobs run, and the list answers
+  `recorded: false` with `record_fault: true`. Saving the same list again
+  then tries the file once more and is otherwise a no-op.
 - **The record.** `~/.sifruno-cron/<name>.run` names the process and start of
   a run that goes on; `<name>.end` has the start, end and exit code of the
   last one, and for a failed one the last 2000 bytes it printed (standard
@@ -3325,6 +3334,18 @@ itself.
   leaves two small files, and a record that exists can be renewed when the
   disk limit is used up (the blocks are there; inferred for XFS, not run).
   Overlapping runs: the newest start holds the mark, the last end the result.
+- **How much there is.** A job that is changed is another job with a record
+  of its own, and the old one stays. So a job's first run, as the account's
+  user, keeps the 200 files renewed last (two for each of at most 50 jobs,
+  and as many again) and removes the others that have a record's name: under
+  1 MiB in all. Root deletes nothing there. A job that runs once a year can
+  lose its record when more than 50 other jobs were new since; it is then
+  "not known yet".
+- **Only what may be the last run is listed.** While `recorded` is false no
+  job has a run in the answer, and neither has one whose record ended before
+  F came to its place (its inode's change time): later runs may have gone by
+  unrecorded. One case is left: an account that replaces its own crontab and
+  has it saved again shows the record of before until the job runs next.
 - **What an account can forge.** All of it: the files are in its home, as its
   commands are. It can only change what its own job list says. The broker
   acts on none of it, and reads it as hostile (`readCronRecords`): each step
@@ -3349,12 +3370,20 @@ itself.
   apart again, and only those this rendering gives back byte for byte.
 - **Update and rollback.** An update rewrites no crontab: the old lines run
   on and the list answers `recorded: false` until the jobs are next saved.
-  After a rollback the earlier broker finds a file that is not its own
-  rendering, which it treats as one edited outside: the jobs run and are
-  recorded, its list shows the same jobs, and its next save writes plain
-  lines. F stays where it is; an uninstall removes it, and the jobs run.
-- **Costs.** Each run has a few more short processes (two shells, `setsid`,
-  `tail`, `date` and, once, `mkdir`), counted in the account's own limits. A
+  `sifruno-rollback` puts the whole programs folder of the release it goes
+  back to in place, so F is gone with a release that has none, as it is after
+  an uninstall: the jobs run through the line's last part and nothing is
+  recorded, until a broker that knows F starts again. The earlier broker
+  finds a crontab that is not its own rendering, which it treats as one
+  edited outside: its list shows the same jobs, and its next save writes
+  plain lines.
+- **An earlier Sifruno that moves a website from this server** does not know
+  these lines and copies each as the job's command. It runs there, through
+  the line's last part, but the job list shows the whole line, and the
+  `c='...'` has to be taken out by hand. Update the other server first.
+- **Costs.** Each run has a few more processes: two shells and `tail` while
+  the job runs, `date` twice, and at a job's first run `mkdir`, `ls` and `rm`,
+  counted in the account's own limits. A
   job that leaves a process behind with its output open counts as running
   until that one ends, as crond also waits for it.
 

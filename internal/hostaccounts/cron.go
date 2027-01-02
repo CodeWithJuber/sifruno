@@ -75,6 +75,10 @@ type CronResult struct {
 	// its jobs end: an earlier broker wrote it, or the account's user did.
 	// Saving the list again writes one that does.
 	Recorded bool `json:"recorded"`
+	// RecordFault is true when this server cannot keep a record of any job:
+	// cron_run.sh is not in place and could not be written. Saving again
+	// tries once more and changes nothing else.
+	RecordFault bool `json:"record_fault,omitempty"`
 }
 
 // cronDigestPattern is a job set's journal target: the SHA-256 of its job

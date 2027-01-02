@@ -90,12 +90,6 @@ func (n *linuxSystem) SetCron(ctx context.Context, r record, content []byte) err
 		return e
 	}
 	defer dir.Close()
-	if content != nil {
-		// Put back if someone removed it since the start. Without it the
-		// lines run their jobs all the same, unrecorded, so it never stops a
-		// save, and the list says that nothing is kept.
-		_ = n.InstallCronRun()
-	}
 	name, temp := r.Account.Username, cronTempName(r.Account.ID)
 	if e := crontabObject(dir, name, r.Account.UID); e != nil {
 		return e

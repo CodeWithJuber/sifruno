@@ -31,29 +31,33 @@ import (
 // leave it out.
 const cronRunsFolder = ".sifruno-cron"
 
-// cronRunPath is cron_run.sh as the crontab lines read it, beside the
-// broker's own program: an uninstall takes it, an update or a rollback to an
-// earlier release leaves it.
+// cronRunPath is cron_run.sh as the crontab lines run it, beside the
+// broker's own program. An update leaves it. An uninstall takes it, and so
+// does going back to a release that has none, since sifruno-rollback puts the
+// whole folder of that release in place: the jobs then run without it, until a
+// broker that knows it starts.
 const cronRunPath = "/usr/local/lib/sifruno/bin/cron-run.sh"
 
 //go:embed cron_run.sh
 var cronRunScript []byte
 
-// A line sets the record's name and the command, reads cron_run.sh, which
-// runs the command and ends the shell, and where that file is gone runs the
-// command as crond would have. It holds no "%", which crond would change,
-// and it is short: crond logs the whole line twice for each run.
+// A line sets the command, and its shell becomes cron_run.sh, with the
+// record's name as its argument and the command in its environment: one
+// process has the command in its arguments while the job runs, the command's
+// own shell, as under crond. Where that file is gone the line's shell becomes
+// the command itself. The line holds no "%", which crond would change, and it
+// is short: crond logs it twice for each run.
 const (
-	cronLineName    = "f="
-	cronLineCommand = " c='"
-	cronLineEnd     = "';[ -r " + cronRunPath + " ]&&. " + cronRunPath + `;exec /bin/sh -c "$c"`
+	cronLineCommand = "c='"
+	cronLineRun     = "';[ -r " + cronRunPath + ` ]&&c="$c" exec /bin/sh ` + cronRunPath + " "
+	cronLineEnd     = `;exec /bin/sh -c "$c"`
 	cronQuote       = `'\''`
 )
 
 // maxCrontabBytes bounds the file renderCrontab makes of an admitted set: at
 // worst every byte of the jobs is a quote, which takes four. One line stays
 // far below cronie's MAX_COMMAND, 128 KiB (macros.h).
-const maxCrontabBytes = len(cronFileHeader) + len(cronQuote)*maxCronLines + MaxCronJobs*(len(cronLineName)+cronNameLength+len(cronLineCommand)+len(cronLineEnd))
+const maxCrontabBytes = len(cronFileHeader) + len(cronQuote)*maxCronLines + MaxCronJobs*(len(cronLineCommand)+len(cronLineRun)+cronNameLength+len(cronLineEnd))
 
 const cronNameLength = 16
 
@@ -65,7 +69,7 @@ func cronRecordName(j CronJob) string {
 }
 
 func recordedCommand(j CronJob) string {
-	return cronLineName + cronRecordName(j) + cronLineCommand + strings.ReplaceAll(j.Command, "'", cronQuote) + cronLineEnd
+	return cronLineCommand + strings.ReplaceAll(j.Command, "'", cronQuote) + cronLineRun + cronRecordName(j) + cronLineEnd
 }
 
 // plainCrontab gives the lines recordedCommand made their job's own command
@@ -74,15 +78,16 @@ func recordedCommand(j CronJob) string {
 func plainCrontab(crontab []byte) []byte {
 	lines := strings.Split(string(crontab), "\n")
 	for i, line := range lines {
-		rest, ok := strings.CutSuffix(line, cronLineEnd)
-		if !ok {
+		at := strings.LastIndex(line, cronLineRun)
+		if at < 0 {
 			continue
 		}
+		rest := line[:at]
 		fields := strings.SplitN(rest, " ", 6)
 		if len(fields) != 6 {
 			continue
 		}
-		_, quoted, ok := strings.Cut(fields[5], cronLineCommand)
+		quoted, ok := strings.CutPrefix(fields[5], cronLineCommand)
 		if !ok {
 			continue
 		}
@@ -160,13 +165,15 @@ func cronEnd(b []byte) (started, ended int64, code int, output string, ok bool) 
 
 // cronRunOf says what a record holds. The account's user can write anything
 // there, so a record is taken whole or not at all, and a time that is still
-// to come is no record.
-func cronRunOf(r cronRecord, now time.Time) (last *CronRun, runningSince string) {
+// to come is no record. since is when this server could keep records last
+// began (CronRecords): what ended before it may not be the last run, because
+// later ones may have gone by unrecorded.
+func cronRunOf(r cronRecord, since int64, now time.Time) (last *CronRun, runningSince string) {
 	clock := func(t int64) string { return time.Unix(t, 0).In(now.Location()).Format(time.RFC3339) }
 	// A minute for a clock that was set back.
 	latest := now.Add(time.Minute).Unix()
 	started, ended, code, output, over := cronEnd(r.End)
-	if over = over && started <= latest && ended <= latest; over {
+	if over = over && started <= latest && ended <= latest && ended >= since; over {
 		last = &CronRun{Result: CronWorked, Started: clock(started), Ended: clock(ended), ExitCode: code}
 		if code != 0 {
 			last.Result, last.Output = CronFailed, cronOutput(output)
@@ -179,6 +186,9 @@ func cronRunOf(r cronRecord, now time.Time) (last *CronRun, runningSince string)
 	}
 	if r.Alive {
 		return last, clock(mark)
+	}
+	if mark < since {
+		return last, ""
 	}
 	return &CronRun{Result: CronStopped, Started: clock(mark)}, ""
 }

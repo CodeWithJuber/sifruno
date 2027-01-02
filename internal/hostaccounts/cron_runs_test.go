@@ -44,7 +44,7 @@ func TestPlainCrontab(t *testing.T) {
 	line := strings.Split(string(renderCrontab(jobs[:1])), "\n")[2]
 	// Lines the panel did not write exactly so are left as they are.
 	for _, other := range []string{"", "# a note", "*/5 * * * * true", "@daily true", "MAILTO=x",
-		strings.Replace(line, "f=", "f=0", 1), strings.Replace(line, "*/5", "*/6", 1), strings.Replace(line, "php", "'; id; '", 1), line + " ", "c='x" + cronLineEnd} {
+		strings.Replace(line, "cron-run.sh ", "cron-run.sh 0", 2), strings.Replace(line, "*/5", "*/6", 1), strings.Replace(line, "php", "'; id; '", 1), line + " ", "c='x" + cronLineRun + "0123456789abcdef" + cronLineEnd} {
 		if got := string(plainCrontab([]byte(other + "\n"))); got != other+"\n" {
 			t.Errorf("%q became %q", other, got)
 		}
@@ -63,26 +63,29 @@ func TestCronRunOf(t *testing.T) {
 		last    *CronRun
 		running string
 	}{
-		"nothing yet":           {},
-		"worked":                {cronRecord{Mark: []byte("0\n9 1\n"), End: []byte(at + " " + done + " 0\x00old output\n\x00")}, &worked, ""},
-		"failed":                {cronRecord{Mark: []byte("0\n"), End: []byte(at + " " + done + " 3\nno such table\n\x00older and longer")}, &failed, ""},
-		"first run goes on":     {cronRecord{Mark: []byte("77 1799999500\n"), Alive: true}, nil, clock(1799999500)},
-		"goes on after one":     {cronRecord{Mark: []byte("77 1799999500\n"), Alive: true, End: []byte(at + " " + done + " 3\nno such table\n\x00")}, &failed, clock(1799999500)},
-		"stopped":               {cronRecord{Mark: []byte("77 1799999500\n"), End: []byte(at + " " + done + " 0\x00")}, &CronRun{Result: CronStopped, Started: clock(1799999500)}, ""},
-		"mark still to go":      {cronRecord{Mark: []byte("77 " + at + "\n"), End: []byte(at + " " + done + " 0\x00")}, &worked, ""},
-		"no output":             {cronRecord{End: []byte(at + " " + done + " 127\x00")}, &CronRun{Result: CronFailed, Started: worked.Started, Ended: worked.Ended, ExitCode: 127}, ""},
-		"half written":          {record: cronRecord{End: []byte(at + " " + done + " 3\nno such")}},
-		"time to come":          {record: cronRecord{Mark: []byte("77 1800009999\n"), Alive: true, End: []byte(at + " 1800009999 0\x00")}},
-		"start to come":         {record: cronRecord{End: []byte("1800009999 " + done + " 0\x00")}},
-		"code out of range":     {record: cronRecord{End: []byte(at + " " + done + " 256\x00")}},
-		"signs and spaces":      {record: cronRecord{Mark: []byte("-7 1799999500\n"), End: []byte(at + "  " + done + " 0\x00")}},
-		"text":                  {record: cronRecord{Mark: []byte("<script>\n"), End: []byte("<script>alert(1)</script>\x00")}},
-		"trailing words":        {record: cronRecord{End: []byte(at + " " + done + " 0 root\x00")}},
-		"process 1 is no mark":  {record: cronRecord{Mark: []byte("1 1799999500\n"), Alive: true}},
-		"a mark that is no row": {record: cronRecord{Mark: []byte("77 1799999500"), Alive: true}},
+		"nothing yet":                      {},
+		"worked":                           {cronRecord{Mark: []byte("0\n9 1\n"), End: []byte(at + " " + done + " 0\x00old output\n\x00")}, &worked, ""},
+		"failed":                           {cronRecord{Mark: []byte("0\n"), End: []byte(at + " " + done + " 3\nno such table\n\x00older and longer")}, &failed, ""},
+		"ended before records were kept":   {record: cronRecord{End: []byte(at + " 1799999009 3\x00")}},
+		"stopped before records were kept": {record: cronRecord{Mark: []byte("77 1799999009\n")}},
+		"goes on since before":             {cronRecord{Mark: []byte("77 1799999009\n"), Alive: true}, nil, clock(1799999009)},
+		"first run goes on":                {cronRecord{Mark: []byte("77 1799999500\n"), Alive: true}, nil, clock(1799999500)},
+		"goes on after one":                {cronRecord{Mark: []byte("77 1799999500\n"), Alive: true, End: []byte(at + " " + done + " 3\nno such table\n\x00")}, &failed, clock(1799999500)},
+		"stopped":                          {cronRecord{Mark: []byte("77 1799999500\n"), End: []byte(at + " " + done + " 0\x00")}, &CronRun{Result: CronStopped, Started: clock(1799999500)}, ""},
+		"mark still to go":                 {cronRecord{Mark: []byte("77 " + at + "\n"), End: []byte(at + " " + done + " 0\x00")}, &worked, ""},
+		"no output":                        {cronRecord{End: []byte(at + " " + done + " 127\x00")}, &CronRun{Result: CronFailed, Started: worked.Started, Ended: worked.Ended, ExitCode: 127}, ""},
+		"half written":                     {record: cronRecord{End: []byte(at + " " + done + " 3\nno such")}},
+		"time to come":                     {record: cronRecord{Mark: []byte("77 1800009999\n"), Alive: true, End: []byte(at + " 1800009999 0\x00")}},
+		"start to come":                    {record: cronRecord{End: []byte("1800009999 " + done + " 0\x00")}},
+		"code out of range":                {record: cronRecord{End: []byte(at + " " + done + " 256\x00")}},
+		"signs and spaces":                 {record: cronRecord{Mark: []byte("-7 1799999500\n"), End: []byte(at + "  " + done + " 0\x00")}},
+		"text":                             {record: cronRecord{Mark: []byte("<script>\n"), End: []byte("<script>alert(1)</script>\x00")}},
+		"trailing words":                   {record: cronRecord{End: []byte(at + " " + done + " 0 root\x00")}},
+		"process 1 is no mark":             {record: cronRecord{Mark: []byte("1 1799999500\n"), Alive: true}},
+		"a mark that is no row":            {record: cronRecord{Mark: []byte("77 1799999500"), Alive: true}},
 	}
 	for name, c := range cases {
-		last, running := cronRunOf(c.record, now)
+		last, running := cronRunOf(c.record, 1799999010, now)
 		if running != c.running || (last == nil) != (c.last == nil) || last != nil && *last != *c.last {
 			t.Errorf("%s: %+v %q", name, last, running)
 		}
@@ -149,22 +152,50 @@ func TestCronListCarriesTheLastRuns(t *testing.T) {
 	// next save of the same list writes the ones that are recorded.
 	jobs := []CronJob{{"0 3 * * *", "worked"}, {"0 4 * * *", "failed"}, {"0 5 * * *", "new"}}
 	f.tools().crontabs[a.Username] = append([]byte(cronFileHeader), cronLines(jobs)...)
-	if out := call("GET", ""); out.Recorded || len(out.Jobs) != 3 {
-		t.Fatalf("earlier crontab: %+v", out)
+	unrecorded := func(name string, out CronResult, fault bool) {
+		t.Helper()
+		if out.Recorded || out.RecordFault != fault || len(out.Jobs) != 3 {
+			t.Fatalf("%s: %+v", name, out)
+		}
+		// What a record of before says is not how the last run ended.
+		for _, j := range out.Jobs {
+			if j.LastRun != nil || j.RunningSince != "" {
+				t.Fatalf("%s: a run is listed: %+v", name, j)
+			}
+		}
 	}
+	unrecorded("earlier crontab", call("GET", ""), false)
 	again := save(first.Account.Revision)
 	if !again.Recorded || again.Account.Revision == first.Account.Revision || string(f.tools().crontabs[a.Username]) != string(renderCrontab(jobs)) {
 		t.Fatalf("renewed: %+v", again)
 	}
-	f.tools().cronRunGone = true
-	if call("GET", "").Recorded {
-		t.Fatal("recorded without the file that records")
+	// The file the lines run is gone and cannot be written. Saving the same
+	// list says so each time and changes nothing of the account.
+	revision, writes, rows := again.Account.Revision, f.tools().cronWrites, len(historyRows(t, s, a.ID))
+	f.tools().cronRunGone, f.tools().cronRunStuck = true, true
+	unrecorded("no file", call("GET", ""), true)
+	for range 3 {
+		out := save(revision)
+		unrecorded("save without the file", out, true)
+		if out.Account.Revision != revision {
+			t.Fatal("a save that gains nothing moved the revision on")
+		}
 	}
-	// Saving the same list goes to SetCron, which puts that file back.
-	writes := f.tools().cronWrites
-	if save(again.Account.Revision); f.tools().cronWrites != writes+1 {
-		t.Fatal("the file that records is not put back")
+	// Once it can be written, the same save puts it back, still without a
+	// change of the account.
+	f.tools().cronRunStuck = false
+	if out := save(revision); !out.Recorded || out.RecordFault || out.Account.Revision != revision || out.Jobs[1].LastRun == nil {
+		t.Fatalf("file put back: %+v", out)
 	}
+	if f.tools().cronWrites != writes || len(historyRows(t, s, a.ID)) != rows {
+		t.Fatal("a save that gains nothing was journaled")
+	}
+	// Since the file came back, no run was recorded.
+	f.tools().cronSince = 1700000002
+	if out := call("GET", ""); !out.Recorded || out.Jobs[1].LastRun != nil {
+		t.Fatalf("a run of before the file came back: %+v", out)
+	}
+	f.tools().cronSince = 0
 	// The list does not depend on the crontab directory.
 	f.tools().cronRunGone, f.tools().cronDirGone = false, true
 	if out := call("GET", ""); !out.Recorded || len(out.Jobs) != 3 {

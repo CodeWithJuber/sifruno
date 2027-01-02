@@ -4,6 +4,9 @@
 
 ## [0.9.12] - 2027-01-02
 
+A customer who forgot the password can choose a new one, a database can be
+downloaded, and updates and backups recover from more kinds of interruption.
+
 ### Added
 
 - **Download a database.** The menu beside each database on a website's Databases

@@ -248,6 +248,9 @@ make_workdir() {
       "It downloads and unpacks the release there." \
       "Check that ${TMPDIR:-/tmp} exists and has free space, then run get.sh again."
   trap cleanup EXIT
+  # The installer may still be putting the release from before back: bash runs
+  # these once it has ended, so the folder it works from stays until then.
+  trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM
 }
@@ -468,7 +471,10 @@ run_installer() { # run_installer DIR
   say "Running the release's install.sh${PASS[*]:+ with: ${PASS[*]}}"
   echo
   (cd "$1" && umask 022 && bash ./install.sh ${PASS[@]+"${PASS[@]}"}) || rc=$?
-  if [ "$rc" -ne 0 ]; then
+  if [ "$rc" -eq 20 ]; then
+    # install.sh's WENT_BACK: it put the release from before back and said why.
+    printf '\nget.sh: this server is back on the release from before. get.sh removes the downloaded release now.\n' >&2
+  elif [ "$rc" -ne 0 ]; then
     printf '\nget.sh: install.sh ended with exit status %s. Its messages above say what happened and what to do.\n' "$rc" >&2
     printf 'get.sh removes the downloaded release now. Once you have fixed the cause, run the same command again.\n' >&2
   fi

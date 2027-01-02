@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Added
+
+- **An update that does not work goes back by itself.** When the new release's
+  Panel helper or panel does not start, the installer puts the release from before
+  back: programs, units and options. Websites keep running and the panel's records
+  stay. **Updates** says that the server went back and what stopped the update.
+  Before, the server stayed on the release that did not work until somebody signed
+  in over SSH.
+
+### Fixed
+
+- `sifruno-rollback`, and running the installer again, work right after a release
+  that did not start. systemd refused the start for up to five minutes because of
+  the failed ones before.
+- **Updates** no longer says that the new release "is installed" while the update
+  is still going on, and it shows an update that ended with an error also when the
+  panel already is the new release.
+
 ## [0.9.9] - 2027-01-02
 
 A repair of 0.9.8 for servers whose panel opens from other computers, those

@@ -104,7 +104,7 @@ test("what is ticked, and what the dialog and the outcome say", () => {
   assert.equal(api.removeQuestion(12), "Remove 12 messages from the queue?");
   for (const n of [1, 12]) assert.match(api.removeWords(n), /not told.*cannot be undone/);
   assert.equal(api.changeWords("remove", { done: 2, gone: 1, failed: 0 }), "2 messages removed. 1 message was not in the queue any more.");
-  assert.match(api.changeWords("retry", { done: 0, gone: 0, failed: 2 }), /^2 messages were being sent at that moment and stay as they are\./);
+  assert.match(api.changeWords("retry", { done: 0, gone: 0, failed: 2 }), /^2 messages were being sent at that moment and stay as they are\. Try again in a few minutes\.$/);
 });
 
 test("the requests name ids only, and a change needs a session", async () => {

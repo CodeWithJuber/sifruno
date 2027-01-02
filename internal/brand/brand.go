@@ -38,7 +38,7 @@ const (
 
 // maxFileBytes bounds what a read takes from a file: the largest logo in
 // base64, and the rest.
-const maxFileBytes = 256 << 10
+const maxFileBytes = 400 << 10
 
 // Brand is what customers see. Without a Name nothing is set, and the panel
 // shows Sifruno's own; the other fields are then empty too.
@@ -362,6 +362,9 @@ func (s *Store) loadFile(name string) (file, bool, error) {
 			return no("%v", err)
 		}
 		if len(v.Brand.Logo) > 0 {
+			if len(v.Brand.Logo) > maxKept {
+				return no("a logo of %d bytes", len(v.Brand.Logo))
+			}
 			if err := checkLogo(v.Brand.Logo); err != nil {
 				return no("%v", err)
 			}

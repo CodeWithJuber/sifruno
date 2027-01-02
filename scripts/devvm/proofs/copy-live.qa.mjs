@@ -10,9 +10,11 @@
 // and the panel is killed in the middle: the website is put back by itself, with
 // every order it took, also when PHP never looks again at a file it has read. One
 // that cannot be put back, with 40 MB left in its disk limit, says so, is not backed up, and
-// is whole again once the admin presses "Put the website back". Last it answers on https only, and a copy whose pages fail
+// is whole again once the admin presses "Put the website back". One that its owner
+// opens by hand meanwhile is left alone, also when wp-config.php is deleted then,
+// until the admin presses that button. Last it answers on https only, and a copy whose pages fail
 // there does not stay live.
-// It deletes its websites however it ends, and stops itself after 150 minutes.
+// It deletes its websites however it ends, and stops itself after 180 minutes.
 // It prints no password, key, link or code.
 //   node copy-live.qa.mjs <origin> <key-file> <out-dir> <domain> <guest-command> [chrome]
 import { execFileSync } from "node:child_process";
@@ -27,7 +29,7 @@ mkdirSync(outDir, { recursive: true });
 const copyDomain = `test.${domain}`;
 const customer = `client${Date.now().toString(36).slice(-4)}`;
 const title = "Sifruno copy live proof";
-const deadline = Date.now() + 150 * 60 * 1000;
+const deadline = Date.now() + 180 * 60 * 1000;
 // What is left of the run, at most `ms`: no wait outlasts the run.
 const within = (ms) => Math.max(1000, Math.min(ms, deadline - Date.now()));
 const checks = [], errors = [];
@@ -65,7 +67,7 @@ const admins = page.context();
 // gone, the step that needs it fails, and the end of the run cleans up.
 const stop = (why) => { console.log(`  stopped: ${why}`); void page.close(); };
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => stop(signal));
-const watchdog = setTimeout(() => stop("150 minutes are over"), within(Infinity));
+const watchdog = setTimeout(() => stop("180 minutes are over"), within(Infinity));
 process.stdout.on("error", () => {});
 const by = (id) => page.getByTestId(id);
 
@@ -365,7 +367,7 @@ try {
   need("it starts", await start(copy.account_id, "both") === 202);
   need("the website is being filled", await reaches(id, "filling"));
   need("its files are being replaced", guest("marker-wait", user) === "replaced");
-  need("what the Panel helper goes back with is gone", guest("hide-way-back", id) === "moved");
+  need("the backup storage is away", guest("hide-storage", domain) === "moved");
   guest("restart-broker");
   const closed = await result(id);
   check("the page says that it is closed, and can be put back", closed?.website === "closed" && closed.put_back === true, JSON.stringify(closed));
@@ -378,7 +380,7 @@ try {
   let refusedBackup;
   for (let tries = 0; tries < 60 && Date.now() < deadline; tries++) { const now = (await call("GET", `/api/v1/websites/sites/${id}/backups`)).json; if (now && !now.running) { refusedBackup = now.last_backup; break; } await sleep(3000); }
   check("no backup is made of it, and the page says why", noBackup.status === 202 && refusedBackup?.status === "failed" && /closed to visitors/.test(refusedBackup.message), `HTTP ${noBackup.status} ${JSON.stringify(refusedBackup)}`);
-  need("what it goes back with is there again", guest("show-way-back", id) === "moved");
+  need("the backup storage is there again", guest("show-storage", domain) === "moved");
   await by("put-back-open").click();
   await by("put-back-form").waitFor();
   await shoot("put-back");
@@ -389,6 +391,39 @@ try {
   check("it is put back within that limit", again?.website === "restored" && !again.put_back, JSON.stringify(again));
   check("its files and its database are as they were, and it answers", guest("digest", user) === whole && (await visit(domain)).ok);
   guest("empty-limit", user);
+
+  console.log("## One that is opened by hand is left alone, also without its wp-config.php");
+  guest("marker", user);
+  const own = guest("digest", user);
+  need("it starts", await start(copy.account_id, "both") === 202);
+  need("the website is being filled", await reaches(id, "filling"));
+  need("its files are being replaced", guest("marker-wait", user) === "replaced");
+  need("the backup storage is away", guest("hide-storage", domain) === "moved");
+  guest("restart-broker");
+  const left = await result(id);
+  need("it is closed", left?.website === "closed" && left.put_back === true, JSON.stringify(left));
+  need("its owner opens it", guest("open-by-hand", user, id) === "opened");
+  need("the backup storage is there again", guest("show-storage", domain) === "moved");
+  let told;
+  for (let tries = 0; tries < 60 && Date.now() < deadline; tries++) { told = (await live(id))?.last; if (told?.website === "live") break; await sleep(3000); }
+  check("the page says that it is open, and not put back", told?.website === "live" && told.put_back === true, JSON.stringify(told));
+  need("its owner deletes wp-config.php", guest("no-config", user) === "deleted");
+  const half = guest("digest", user);
+  // The panel's first try by itself would be due 15 minutes after it ended.
+  const due = Date.parse(left.finished_at) + 17 * 60_000;
+  await sleep(within(Math.max(2 * 60_000, due - Date.now())));
+  const after = await live(id);
+  check("nothing of it was touched", guest("digest", user) === half && !after?.running && after?.last?.website === "live" && after.last.finished_at === left.finished_at, JSON.stringify(after));
+  await page.goto(`${origin}/websites/sites/${id}#test-copy`);
+  await shows("keep-open");
+  await shoot("opened-by-hand");
+  await by("put-back-open").click();
+  await by("put-back-confirm").fill(domain);
+  await by("put-back-start").click();
+  await shows("put-live-running");
+  const pressed = await result(id);
+  check("a person's press puts it back", pressed?.website === "restored" && !pressed.put_back, JSON.stringify(pressed));
+  check("its files and its database are as they were, and it answers", guest("digest", user) === own && (await visit(domain)).ok);
 
   console.log("## The website answers on https, and the copy's pages fail there");
   site = await siteOf(domain);

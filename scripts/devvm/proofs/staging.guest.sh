@@ -44,9 +44,12 @@
 #   staging.guest.sh marker USER          a file in its public_html
 #   staging.guest.sh marker-wait USER     wait until that is gone: its files are
 #                                         being replaced
-#   staging.guest.sh hide-way-back ID | show-way-back ID  the wp-config.php the
-#                                         Panel helper keeps to go back with is
-#                                         somewhere else, and is there again
+#   staging.guest.sh hide-storage DOMAIN | show-storage DOMAIN  the backup storage
+#                                         of the run is somewhere else, and is
+#                                         there again
+#   staging.guest.sh open-by-hand USER ID  its own wp-config.php is written back, as
+#                                         its owner can do over SFTP
+#   staging.guest.sh no-config USER       its wp-config.php is deleted
 #   staging.guest.sh fill-limit USER      files beside public_html until its disk
 #                                         limit has 40 MB left
 #   staging.guest.sh empty-limit USER     they are gone
@@ -73,6 +76,7 @@ ORDERS=/run/sifruno-proof-orders.seen
 ORDERER=/run/sifruno-proof-orders.pid
 OPCACHE=99-sifruno-proof.ini
 WAYBACK=/var/lib/sifruno-broker/backup/live
+STORAGE=/srv/sifruno-backup-target
 
 valid_user() { [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]] && id -u "$1" >/dev/null 2>&1; }
 need_user() { valid_user "$1" || { echo "no such website user" >&2; exit 2; }; }
@@ -308,11 +312,21 @@ ORDER
     done
     echo "not replaced"
     ;;
-  hide-way-back | show-way-back)
-    [[ "$2" =~ ^[a-f0-9]{32}$ ]] || exit 2
-    from="$WAYBACK/$2/wp-config.php" to="/root/sifruno-proof-way-back"
-    [ "$1" = hide-way-back ] || { from="$to" to="$WAYBACK/$2/wp-config.php"; }
-    mv -- "$from" "$to" && echo moved
+  hide-storage | show-storage)
+    [[ "${2%%.*}" =~ ^stag[0-9]+$ ]] || exit 2
+    from="$STORAGE/${2%%.*}"
+    to="$from.away"
+    [ "$1" = hide-storage ] || { to="$from" from="$from.away"; }
+    [ ! -e "$to" ] && mv -- "$from" "$to" && echo moved
+    ;;
+  open-by-hand)
+    need_user "$2"
+    [[ "$3" =~ ^[a-f0-9]{32}$ ]] || exit 2
+    runuser -u "$2" -- tee "/home/$2/public_html/wp-config.php" < "$WAYBACK/$3/wp-config.php" >/dev/null && echo opened
+    ;;
+  no-config)
+    need_user "$2"
+    runuser -u "$2" -- rm -- "/home/$2/public_html/wp-config.php" && echo deleted
     ;;
   fill-limit)
     need_user "$2"
@@ -382,14 +396,14 @@ HTTPS
     watch_stop
     order_stop
     opcache_normal
-    rm -f -- "$SEEN" "$ORDERS" /root/sifruno-proof-way-back
+    rm -f -- "$SEEN" "$ORDERS"
     # The backups proof.sh copy-live made.
-    [[ "${1%%.*}" =~ ^stag[0-9]+$ ]] && rm -rf -- "/srv/sifruno-backup-target/${1%%.*}"
+    [[ "${1%%.*}" =~ ^stag[0-9]+$ ]] && rm -rf -- "${STORAGE:?}/${1%%.*}" "${STORAGE:?}/${1%%.*}.away"
     # Deletes the accounts with these domains and stops both.
     exec "$BIN/wordpress-login.guest.sh" finish "$@"
     ;;
   *)
-    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | plain DOMAIN | watch-start DOMAIN | watch-stop | fill USER | empty USER | storage KEY | kept USER | mark USER | marked USER | close-folder USER NAME | order-start USER DOMAIN | order-wait USER | order-stop USER SINCE | opcache-forever USER DOMAIN | opcache-normal USER | marker USER | marker-wait USER | hide-way-back ID | show-way-back ID | fill-limit USER | empty-limit USER | link-uploads USER | unlink-uploads USER | break-https USER | mend-https USER | restart-broker | restart-panel | left DOMAIN USER | finish DOMAIN..." >&2
+    echo "usage: staging.guest.sh start DIR PORT | seed USER DOMAIN | state USER | digest USER | names USER DOMAIN SOURCE-USER | secrets USER OTHER | mail USER | post USER TITLE | page DOMAIN [PATH] | plain DOMAIN | watch-start DOMAIN | watch-stop | fill USER | empty USER | storage KEY | kept USER | mark USER | marked USER | close-folder USER NAME | order-start USER DOMAIN | order-wait USER | order-stop USER SINCE | opcache-forever USER DOMAIN | opcache-normal USER | marker USER | marker-wait USER | hide-storage DOMAIN | show-storage DOMAIN | open-by-hand USER ID | no-config USER | fill-limit USER | empty-limit USER | link-uploads USER | unlink-uploads USER | break-https USER | mend-https USER | restart-broker | restart-panel | left DOMAIN USER | finish DOMAIN..." >&2
     exit 2
     ;;
 esac

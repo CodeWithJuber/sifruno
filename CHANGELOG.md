@@ -38,8 +38,9 @@
   and DNS. When a step fails, or the panel restarts, the website is put back by
   itself: its files from that backup, and its database with every order that came
   until it was closed. If that cannot be done yet, the panel goes on trying, and
-  the page has **Put the website back**. Afterwards the page leads to that backup, which is the way
-  back. Whoever has both websites can do it, customers too.
+  the page has **Put the website back**. A website that somebody has opened
+  meanwhile is never changed by itself: you put it back, or choose **Keep it as it
+  is**. Afterwards the page leads to that backup, which is the way back. Whoever has both websites can do it, customers too.
 
 ### Fixed
 

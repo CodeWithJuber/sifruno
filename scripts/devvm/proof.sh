@@ -305,12 +305,14 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 to never look again at a file it has read. A website that
                 cannot be put back, with 40 MB left in its disk limit, says so,
                 is not backed up, and is whole again after "Put the website
-                back". A folder that only the copy closes is closed on the
+                back". One that is opened by hand meanwhile, and whose
+                wp-config.php is then deleted, is left alone until that button
+                is pressed. A folder that only the copy closes is closed on the
                 website too, and an uploads folder that is a link is refused
                 with "Files only". On
                 https with a certificate of its own, a copy whose pages fail
                 there does not stay live. A customer without the copy is
-                refused. Stops itself after 150 minutes and deletes its
+                refused. Stops itself after 180 minutes and deletes its
                 websites. Needs the same as staging, and openssl.
   whm-token     Root makes and revokes WHM API tokens with panelctl while the
                 panel runs as its own user: each counts at the next request.

@@ -62,8 +62,8 @@ func (s *store) homeReady(ctx context.Context, id string, write bool, claim func
 	if ctx.Err() != nil || s.healthy() != nil {
 		return record{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return record{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return record{}, err
 	}
 	items, err := s.records()
 	if err != nil {

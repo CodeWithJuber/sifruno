@@ -105,6 +105,13 @@ func logFailure(operation, account, step string, cause error) {
 	fmt.Fprintf(recoveryLog, "sifruno broker: %s: account=%s step=%q error=%q\n", operation, account, step, errorClass(cause))
 }
 
+// logBusy says that a request ended before it began, for lack of time.
+func logBusy(cause error) {
+	recoveryLogMu.Lock()
+	defer recoveryLogMu.Unlock()
+	fmt.Fprintf(recoveryLog, "sifruno broker: busy: a request's time ran out before every account was checked; nothing was changed: error=%q\n", errorClass(cause))
+}
+
 // recovery logs why an operation answers ErrRecovery, and answers it.
 func recovery(operation string, r record, step string, cause error) error {
 	logRecovery(operation, r, step, cause)
@@ -119,16 +126,27 @@ func (s *store) recoveryRequired(r record, p pending, step string, cause error) 
 	_, _ = s.resultEvent(r, p, "recovery_required")
 }
 
-// refreshed is refresh for an operation that answers ErrRecovery whenever
-// refresh fails. What refresh refused it logged where it refused; a refresh
-// that could not finish its checks (the time ran out, or a check's program
-// failed) is logged here.
+// refreshed is refresh for an operation that begins with it. What refresh
+// refused is ErrRecovery, logged where it refused. A refresh that ran out of
+// time found nothing wrong: most often the request waited for the accounts
+// while a longer operation held them. That is ErrBusy, since ErrRecovery would
+// send an admin to look for a fault there is not. A check's program that
+// failed in another way is logged here and stays ErrRecovery.
 func (s *store) refreshed(ctx context.Context) error {
 	e := s.refresh(ctx, false)
 	if e == nil {
 		return nil
 	}
 	if !errors.Is(e, ErrRecovery) {
+		// Nobody waits for the answer of a cancelled request.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return ErrBusy
+		}
+		var command *commandError
+		if ctx.Err() != nil || errors.As(e, &command) && command.stopped {
+			logBusy(e)
+			return ErrBusy
+		}
 		logRecovery("check", record{}, "check every account", e)
 	}
 	if homes := (*HomesError)(nil); errors.As(e, &homes) {

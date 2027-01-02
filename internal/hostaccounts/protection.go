@@ -617,8 +617,8 @@ func (s *store) protection(ctx context.Context, id string) (ProtectionView, erro
 	if s.healthy() != nil {
 		return ProtectionView{}, ErrUnavailable
 	}
-	if s.refreshed(ctx) != nil {
-		return ProtectionView{}, ErrRecovery
+	if err := s.refreshed(ctx); err != nil {
+		return ProtectionView{}, err
 	}
 	items, err := s.records()
 	if err != nil {

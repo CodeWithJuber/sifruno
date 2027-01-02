@@ -14,6 +14,12 @@ import (
 	"unicode/utf8"
 )
 
+// requestTime is how long a request has in the broker unless its route says
+// otherwise. It is over before the 45 seconds that the client waits (client.go)
+// and the listener writes (broker_linux.go), or ErrBusy would come too late for
+// anybody to read it.
+const requestTime = 43 * time.Second
+
 func handler(s *store) http.Handler { return handlerWithWebPreview(s, nil) }
 
 func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
@@ -24,7 +30,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			writeError(w, ErrInvalid)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), requestTime)
 		defer cancel()
 		switch {
 		case fileRoutePattern.MatchString(r.URL.Path):
@@ -1153,7 +1159,7 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			if !backupDeadline(w, backupListTimeout) {
 				return
 			}
-			// On the request's own time, not ctx's 45 seconds: a large
+			// On the request's own time, not ctx's (requestTime): a large
 			// backup takes longer, and a reader who leaves ends it.
 			list, err := s.listBackupFiles(r.Context(), id, in.Input)
 			answerBackup(w, list, err)
@@ -1439,6 +1445,8 @@ func writeError(w http.ResponseWriter, err error) {
 		code, status = "recovery", 503
 	case errors.Is(err, ErrDeleteStopped):
 		code, status = "delete_stopped", 503
+	case errors.Is(err, ErrBusy):
+		code, status = "busy", 503
 	}
 	var address string
 	if at := (*ForwardAddressError)(nil); errors.As(err, &at) {

@@ -34,7 +34,7 @@ func (s *store) installWordPress(ctx context.Context, id string, in WordPressInp
 		s.refreshAfterInstall(r, started, wordpressTimeout)
 		// The firewall's WordPress exclusions are on for it from now on, on
 		// the web operation's own limit: the install has outlasted the
-		// request's (45 seconds, http.go), and a change under that limit
+		// request's (requestTime, http.go), and a change under that limit
 		// would be refused before it starts.
 		markCtx, markCancel := webContext(ctx)
 		s.markFirewallWordPress(markCtx, id)

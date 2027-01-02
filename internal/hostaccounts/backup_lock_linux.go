@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -197,11 +196,14 @@ func (e *resticEngine) ask(ctx context.Context, t BackupTarget, hosts string, wo
 }
 
 // storageREST speaks restic's REST protocol with the key's program over one
-// ssh connection.
+// ssh connection. Every request goes over that one: an http.Client may ask for
+// a second connection while the first is between two requests, and there is
+// none to give.
 type storageREST struct {
-	ctx  context.Context
-	line *remoteLine
-	http *http.Client
+	ctx       context.Context
+	line      *remoteLine
+	transport *http.Transport
+	conn      *http.ClientConn // from the first request on
 }
 
 // lineConn makes the line a net.Conn. Time limits are the context's, which
@@ -228,22 +230,12 @@ func (e *resticEngine) openREST(ctx context.Context, t BackupTarget, hosts strin
 	}
 	var protocols http.Protocols
 	protocols.SetUnencryptedHTTP2(true)
-	conns := make(chan net.Conn, 1)
-	conns <- lineConn{line}
-	return &storageREST{ctx: ctx, line: line, http: &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		Transport: &http.Transport{Protocols: &protocols, DisableCompression: true, DialContext: func(context.Context, string, string) (net.Conn, error) {
-			select {
-			case c := <-conns:
-				return c, nil
-			default:
-				return nil, errors.New("the connection to the backup storage ended")
-			}
-		}}}}, nil
+	return &storageREST{ctx: ctx, line: line, transport: &http.Transport{Protocols: &protocols, DisableCompression: true,
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return lineConn{line}, nil }}}, nil
 }
 
 // do sends one request and answers the status with at most max bytes of the
-// body, or 0 when no answer came.
+// body, or 0 when no answer came. A redirect is an answer, and not followed.
 func (r *storageREST) do(method, path, body string, max int64) (int, []byte) {
 	var content io.Reader
 	if method == http.MethodPost {
@@ -254,7 +246,12 @@ func (r *storageREST) do(method, path, body string, max int64) (int, []byte) {
 		return 0, nil
 	}
 	req.Header.Set("Accept", restAccept)
-	res, err := r.http.Do(req)
+	if r.conn == nil {
+		if r.conn, err = r.transport.NewClientConn(r.ctx, "http", "storage:80"); err != nil {
+			return 0, nil
+		}
+	}
+	res, err := r.conn.RoundTrip(req)
 	if err != nil {
 		return 0, nil
 	}

@@ -26,6 +26,9 @@
 
 ### Fixed
 
+- **A backup storage that answers is no longer called "not reached".** Now and
+  then, the nightly look at whether this server could delete its own backups
+  gave up between two questions and showed **Not known** until the next night.
 - **A busy server says that it is busy.** While a long job held the websites, a
   page that had waited too long said that the hosting accounts wait for a check,
   or that somebody changed them outside Sifruno, and sent you to a log that named

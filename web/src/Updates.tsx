@@ -174,7 +174,9 @@ export function Updates() {
   const replacing = confirming === "replace";
   const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
   // The state first; where there is none to tell, the installed version leads.
-  const headline = running || justUpdated ? ""
+  // A release this server just took back is not announced as ready again.
+  const tookBack = run.kind === "problem" && release.kind === "available" && run.wentBack === release.tag;
+  const headline = running || justUpdated || tookBack ? ""
     : release.kind === "available" ? `Sifruno ${release.tag} is ready`
     : release.kind === "current" ? report.installed.version === release.tag ? `Sifruno ${release.tag} is the newest` : "Sifruno is up to date"
     : "";
@@ -197,7 +199,7 @@ export function Updates() {
         </>}
       </div>
 
-      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
+      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged || report.installed.version === run.tag} onAskAgain={model.reload} />}
       {running && model.gaveUp && recoveryGuide}
       {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
         <CircleCheck aria-hidden="true" />
@@ -214,7 +216,7 @@ export function Updates() {
       </Alert>}
       {run.kind === "problem" && <div className="flex flex-col gap-3">
         <ProblemAlert problem={run.problem} testId="update-failed" />
-        {recoveryGuide}
+        {!run.wentBack && recoveryGuide}
       </div>}
       {model.following && !model.followGaveUp && <Alert variant="info" role="status" data-testid="update-following">
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
@@ -229,7 +231,7 @@ export function Updates() {
       </Alert>}
       {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
 
-      {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
+      {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} tookBack={tookBack} />}
       {model.startProblem && !running && run.kind !== "succeeded" && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
     </section>
 
@@ -288,7 +290,7 @@ function CheckAgain({ checking, onCheck }: { checking: boolean; onCheck: () => v
   </Button>;
 }
 
-function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate }: { report: UpdatesReport; release: ReturnType<typeof releaseView>; checking: boolean; canStart: boolean; onCheck: () => void; onUpdate: () => void }) {
+function ReleaseAction({ report, release, checking, canStart, tookBack, onCheck, onUpdate }: { report: UpdatesReport; release: ReturnType<typeof releaseView>; checking: boolean; canStart: boolean; tookBack: boolean; onCheck: () => void; onUpdate: () => void }) {
   const checkAgain = <CheckAgain checking={checking} onCheck={onCheck} />;
   switch (release.kind) {
     case "available":
@@ -303,7 +305,7 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
       return <div className="flex flex-col gap-3" data-testid="updates-available">
         <div className="text-sm text-foreground">The panel restarts during the update and may not answer for a minute or two. Websites keep running, and the release running now is kept to go back to.</div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Update now</Button>
+          <Button type="button" variant={tookBack ? "outline" : "default"} disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />{tookBack ? "Try this update again" : "Update now"}</Button>
           {checkAgain}
         </div>
       </div>;

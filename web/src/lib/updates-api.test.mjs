@@ -119,6 +119,8 @@ test("the running or last update: progress, success, failure in the panel's erro
   assert.match(interrupted.problem.technical, /has no output yet/);
   // The new release did not start and the server put the old one back.
   const back = api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 20, log: "the helper did not start\n" } }), now).problem;
+  assert.equal(api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 20 } }), now).wentBack, "v1.3.0");
+  assert.equal(api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 1 } }), now).wentBack, undefined);
   assert.equal(back.what, "Sifruno v1.3.0 did not start, so this server went back to v1.2.3");
   assert.match(back.next, /nothing you need to do now/);
   assert.match(back.technical, /the helper did not start/);

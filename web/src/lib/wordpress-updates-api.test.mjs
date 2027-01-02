@@ -216,6 +216,12 @@ test("after a reload a running update is followed, and a result is announced for
   for (const other of [{ status: "failed" }, { what: "item" }, { started_at: "2027-01-02T09:00:00Z" }]) assert.equal(view({ last_update: broke, last_restore: { ...restore, ...other } }).kind, "result", JSON.stringify(other));
 });
 
+test("until the server has answered, the page says that the update is starting, not that the backup is under way", () => {
+  assert.doesNotMatch(api.updateProgress("starting"), /backing up/i);
+  assert.match(api.updateProgress("starting"), /keep this page open/i);
+  assert.equal(api.updateProgress("running"), api.updatingLabel);
+});
+
 test("the backup is the way back only from an update that may have changed something", () => {
   assert.equal(api.mayHaveChanged(broke), true);
   assert.equal(api.mayHaveChanged({ ...broke, unchanged: true }), false, "busy, invalid, no WordPress, no WP-CLI");

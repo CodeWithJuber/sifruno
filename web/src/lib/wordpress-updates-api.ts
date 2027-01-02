@@ -150,7 +150,12 @@ export function updateView(backups: Pick<SiteBackups, "running" | "last_update" 
   return ago >= quietMs ? { kind: "none" } : { kind: ago < recentMs ? "result" : "quiet", result };
 }
 
+// What the page says while an update is on. The server works on its own only
+// once it has answered: leaving the page before that can stop the start, so
+// the page does not say "Backing up" yet.
+export const startingLabel = msg("Starting the update. Keep this page open until the backup starts.");
 export const updatingLabel = msg("Backing up the website, then updating WordPress. This can take several minutes.");
+export const updateProgress = (phase: "starting" | "running") => phase === "starting" ? startingLabel : updatingLabel;
 
 // ---- Errors -------------------------------------------------------------------
 

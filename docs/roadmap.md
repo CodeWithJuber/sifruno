@@ -66,7 +66,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | The panel in Roman Urdu and Hindi: sign-in, menus, the customer's Home, the Websites list ([translations](translations.md)) | Done: [run](proofs/release-0.9.7-vm/translations.txt) |
 | The same screens in Arabic, and the whole panel laid out from right to left ([translations](translations.md#a-right-to-left-language)) | Built, not yet run on the dev VM (`proof.sh translations`) |
 | A test copy of a WordPress website | Done: [run](proofs/release-0.9.7-vm/staging.txt). Putting the copy live, over its website: Built, not yet run on the dev VM (`proof.sh copy-live`) |
-| WordPress "Check for updates" and "Update all" | Done for admins: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm). For customers, on their own website: Built and tested, not yet run on the dev VM |
+| WordPress "Check for updates" and "Update all" | Done for admins: [run](proofs/README.md#wordpress-updates-from-the-websites-page-on-the-dev-vm). For customers, on their own website: [run](proofs/release-0.9.10-vm/wordpress-updates.txt) |
 | Webmail, at the mail server's own name | Done: [run](proofs/README.md#webmail-on-the-dev-vm). Not shown: mail to and from the internet |
 | Mail health on a website's Email page: MX, SPF, DKIM, DMARC and the reverse name, with the way to fix each | Done: [run](proofs/release-0.9.7-vm/email-health.txt) |
 | Scan a website for malware with ClamAV, move what it finds to a quarantine or keep it, and a weekly scan of every website | Built, not yet run on the dev VM (`proof.sh security-malware`) |
@@ -78,7 +78,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
-| A page for one customer with its websites, people, last sign-in and recent activity, and Activity for one customer. Open: making a login, making its website and starting to view as it are recorded without the customer's name, so they are not in it | Built, not yet run on the dev VM |
+| A page for one customer with its websites, people, last sign-in and recent activity, and Activity for one customer. Open: making a login, making its website and starting to view as it are recorded without the customer's name, so they are not in it | Done: [run](proofs/release-0.9.10-vm/customer-login.txt) |
 | Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | Your own limits for alerts: from which percent a disk, a website's disk space or its traffic needs attention | Built, not yet run on the dev VM |

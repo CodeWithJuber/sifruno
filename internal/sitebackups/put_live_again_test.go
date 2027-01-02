@@ -73,7 +73,7 @@ func TestLiveDueCorrectsWhatIsTold(t *testing.T) {
 		left    bool // it can still be put back
 	}{
 		"put back by an earlier try": {hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, DatabaseFrom: &at}}, LiveRestored, "from 30 Dec 2026, 08:15 UTC on are lost", false},
-		"restored without the panel": {hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, ByRestore: true}}, LiveRestored, "was restored from a backup", false},
+		"restored without the panel": {hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, ByRestore: "both"}}, LiveRestored, "was restored from a backup", false},
 		"its files alone are back":   {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Replaced: true, Database: true}, LivePut, "its database is still the one", true},
 		"opened by hand":             {hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Replaced: true, Files: true}, LivePut, "is open, but has files of", true},
 		"it stays":                   {hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true}, LivePut, "stays like that", false},
@@ -191,7 +191,7 @@ func TestARestoreOfAClosedWebsiteIsLookedAt(t *testing.T) {
 	if r := m.Live(live.ID).Last; r == nil || r.Website != LivePut || !strings.Contains(r.Message, "its database is still") || !r.PutBack {
 		t.Fatalf("its files alone: %+v", r)
 	}
-	b.tells = &hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, ByRestore: true}}
+	b.tells = &hostaccounts.WordPressLiveState{State: hostaccounts.LiveUndone, Undone: &hostaccounts.WordPressLiveUndoResult{Restored: true, ByRestore: "both"}}
 	if _, err := m.Restore(context.Background(), live, snap, "database", "admin", false); err != nil {
 		t.Fatal(err)
 	}

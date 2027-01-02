@@ -290,7 +290,7 @@ func TestUndoWordPressLiveOfAWebsiteThatWasOnlyClosed(t *testing.T) {
 	if err = b.s.wordPressCopies.KeepConfig(b.live.ID, config); err != nil {
 		t.Fatal(err)
 	}
-	if err = b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, Database: "fixtureacct_wp", State: LiveFilling, Shut: true, At: time.Now()}); err != nil {
+	if err = b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, Database: "fixtureacct_wp", State: LiveFilling, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = b.s.closeWordPressLive(context.Background(), recordFor(t, b.s, b.live.ID), recordFor(t, b.s, b.copied.ID), config); err != nil || !b.closed(t) {
@@ -647,7 +647,7 @@ func TestRestoreEndsAStoppedWordPressLive(t *testing.T) {
 			t.Errorf("with its files alone: %+v", state)
 		}
 	}
-	if state := b.liveState(t, false); state.State != LiveUndone || state.Undone == nil || !state.Undone.ByRestore {
+	if state := b.liveState(t, false); state.State != LiveUndone || state.Undone == nil || state.Undone.ByRestore != restoredBoth {
 		t.Errorf("state: %+v", state)
 	}
 }

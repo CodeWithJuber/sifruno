@@ -298,6 +298,7 @@ type fakeBackup struct {
 	restores    []RestoreInput
 	cleaned     []string
 	failCleanup bool
+	kept        []string
 	failRestore error
 	copying     func()             // while a restore writes into the home
 	files       []RestoreFileInput // single files and folders restored
@@ -377,6 +378,9 @@ func (f *fakeBackup) Restore(_ context.Context, _ BackupTarget, _ record, _ []st
 	if f.copying != nil {
 		f.copying()
 	}
+	if in.Files && in.copied != nil {
+		in.copied()
+	}
 	return ConfigNone, f.failRestore
 }
 func (f *fakeBackup) ListFiles(ctx context.Context, _ BackupTarget, r record, in BackupFilesInput) (BackupFiles, error) {
@@ -431,7 +435,8 @@ func (f *fakeBackup) Drill(_ context.Context, _ BackupTarget, r record, _ backup
 	d.AccountID, d.CheckedAt = r.Account.ID, now
 	return d, nil
 }
-func (f *fakeBackup) Prune(context.Context, BackupTarget) (PruneResult, error) {
+func (f *fakeBackup) Prune(_ context.Context, _ BackupTarget, keep []string) (PruneResult, error) {
+	f.kept = keep
 	return PruneResult{Removed: 2}, nil
 }
 func (f *fakeBackup) BackupServer(_ context.Context, _ BackupTarget, state serverState) (ServerCopy, error) {

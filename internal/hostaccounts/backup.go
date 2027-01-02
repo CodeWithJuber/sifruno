@@ -220,6 +220,8 @@ type RestoreInput struct {
 	// clear, when set, runs after that: what a closed website has of its test
 	// copy goes before the first file is written, so both never have to fit.
 	clear func() error
+	// copied runs once the files are in the home, whatever comes after them.
+	copied func()
 	// back is the broker's own too: a website goes back to how it was before a
 	// test copy was put live (undoWordPressLive).
 	back *websiteBack
@@ -539,6 +541,34 @@ func backupArgs(a Account, dumps string, dbs []string) []string {
 
 func snapshotsArgs(id string) []string {
 	return []string{"snapshots", "--json", "--no-lock", "--host", backupHost, "--tag", accountTag(id)}
+}
+
+// forgetOneArgs removes snapshots by their full IDs, as forgetArgs would.
+func forgetOneArgs(ids []string) []string {
+	return append([]string{"forget", "--json", "--prune"}, ids...)
+}
+
+// pruneList is what restic answers that forgetArgs would remove, by full ID.
+func pruneList(out []byte) ([]string, bool) {
+	var groups []struct {
+		Remove []struct {
+			ID string `json:"id"`
+		} `json:"remove"`
+	}
+	start := strings.Index(string(out), "[")
+	if start < 0 || json.NewDecoder(strings.NewReader(string(out[start:]))).Decode(&groups) != nil {
+		return nil, false
+	}
+	var ids []string
+	for _, g := range groups {
+		for _, s := range g.Remove {
+			if !snapshotIDPattern.MatchString(s.ID) {
+				return nil, false
+			}
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids, true
 }
 
 func forgetArgs() []string {
@@ -875,4 +905,20 @@ func backupDetail(out []byte, secrets ...string) string { return installDetail(o
 
 func backupFailed(step string, out []byte, secrets ...string) error {
 	return &BackupError{Step: step, Detail: backupDetail(out, secrets...)}
+}
+
+// errNotItsBackup: the storage answered, and has no such snapshot of the account.
+var errNotItsBackup = &BackupError{Step: "snapshot", Detail: "That backup is not one of this site's backups."}
+
+// alsoFailed is one error for two parts of a restore that may both have
+// failed: the first one's step, and what both say.
+func alsoFailed(first, second error) error {
+	if first == nil {
+		return second
+	}
+	var a, b *BackupError
+	if errors.As(first, &a) && errors.As(second, &b) {
+		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
+	}
+	return first
 }

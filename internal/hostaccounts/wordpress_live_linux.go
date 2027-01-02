@@ -280,11 +280,16 @@ func (c *siteCopier) KeepDatabase(ctx context.Context, r record, db string, l ba
 	return nil
 }
 
+func (c *siteCopier) KeptDatabase(id, db string) bool {
+	info, err := os.Lstat(filepath.Join(c.e.dir, wayBackFolder, id, dumpName(db)))
+	return err == nil && info.Mode().IsRegular()
+}
+
 func (c *siteCopier) LoadKept(ctx context.Context, r record, db string, l backupLeftover) error {
 	if c.tools() != nil {
 		return ErrUnavailable
 	}
-	gone := &BackupError{Step: "snapshot", Detail: "The copy of the database " + db + " made when the website was closed is not on the server any more."}
+	gone := wayBackGone("database " + db)
 	d, err := c.wayBack(r.Account.ID, false)
 	if err != nil {
 		return err

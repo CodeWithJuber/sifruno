@@ -44,7 +44,7 @@ func serveWordPressLive(w http.ResponseWriter, r *http.Request, s *store) {
 			Actor string                 `json:"actor"`
 		}
 		limit = 2 * backupTimeout
-		err = decodeBody(w, r, &in, []string{"expected_revision", "backup", "reason"})
+		err = decodeBody(w, r, &in, []string{"expected_revision", "backup", "only_if_closed", "reason"})
 		run = func(ctx context.Context, id string) (any, error) {
 			return s.undoWordPressLive(ctx, id, in.Input, in.Actor)
 		}
@@ -149,7 +149,8 @@ func (c *client) WordPressLiveState(ctx context.Context, id string, in WordPress
 	if err := c.wordPressLive(ctx, wordPressCopyAskTimeout, "/v1/accounts/"+id+"/wordpress-live/progress", in, actor, &out); err != nil {
 		return WordPressLiveState{}, err
 	}
-	live := out.State == LiveDone || out.State == LiveKept
+	// One that stopped halfway and stays has no result.
+	live := out.State == LiveDone || out.State == LiveKept && out.Result != nil
 	if !slices.Contains([]string{LiveNone, LiveFilling, LiveDone, LiveKept, LiveUndone}, out.State) || live && (out.Result == nil || !out.Result.valid()) || out.State == LiveUndone && out.Undone == nil {
 		return WordPressLiveState{}, ErrUnavailable
 	}

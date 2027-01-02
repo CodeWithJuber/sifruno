@@ -58,10 +58,12 @@ type WordPressLiveResult struct {
 }
 
 // WordPressLiveUndoInput takes back what PutWordPressLive did with Backup,
-// finished or not.
+// finished or not. OnlyIfClosed is for whoever asks without a person: a website
+// that stopped halfway and has been open since it was closed is left alone.
 type WordPressLiveUndoInput struct {
 	ExpectedRevision uint64 `json:"expected_revision"`
 	Backup           string `json:"backup"`
+	OnlyIfClosed     bool   `json:"only_if_closed"`
 	Reason           string `json:"reason"`
 }
 
@@ -70,30 +72,34 @@ type WordPressLiveUndoInput struct {
 // backup. FilesFrom: files that were added or changed from then on are not there
 // any more. DatabaseFrom: nor is what came into the database from then on, when
 // the website had opened with its copy's content. Nil: nothing of it is lost.
-// ByRestore: an ordinary restore of a backup did it, and that says what came back.
+// ByRestore is what an ordinary restore of a backup brought back instead: files,
+// database or both. What came after that backup is not in it.
 type WordPressLiveUndoResult struct {
 	Restored     bool       `json:"restored"`
 	FilesFrom    *time.Time `json:"files_from,omitempty"`
 	DatabaseFrom *time.Time `json:"database_from,omitempty"`
-	ByRestore    bool       `json:"by_restore,omitempty"`
+	ByRestore    string     `json:"by_restore,omitempty"`
 }
 
 // WordPressLiveStateInput asks how far PutWordPressLive came with Backup. Keep
-// says that the filled website is to stay: the way back is taken away, and
-// nothing undoes it any more.
+// says that the website is to stay as it is, filled, or open with a part of its
+// copy: the way back is taken away, and nothing undoes it any more.
 type WordPressLiveStateInput struct {
 	Backup string `json:"backup"`
 	Keep   bool   `json:"keep"`
 }
 
 // WordPressLiveState is how far it came: LiveNone, or one of the others. Closed:
-// its visitors get 503. Replaced: its files or its database may be the copy's, all
-// or some of them; Files and Database say which. Busy: something has the website
+// its visitors get 503. SeenOpen: it has been open since it was closed, so only a
+// person has it put back. Replaced: its files or its database may be the copy's, all
+// or some of them; Files and Database say which. A website that is open with
+// nothing replaced has no wp-config.php. Busy: something has the website
 // at this moment, such as an undo that is not finished. Result is that of a
 // PutWordPressLive that ended well, and Undone that of an UndoWordPressLive.
 type WordPressLiveState struct {
 	State    string                   `json:"state"`
 	Closed   bool                     `json:"closed"`
+	SeenOpen bool                     `json:"seen_open"`
 	Replaced bool                     `json:"replaced"`
 	Files    bool                     `json:"files"`
 	Database bool                     `json:"database"`
@@ -152,8 +158,8 @@ const (
 	// wordPressLiveFresh is how long after it began an unfinished one has the
 	// backup lock kept for it. The panel has given up by then.
 	wordPressLiveFresh = 8 * time.Hour
-	// wordPressLiveOld is how long a website that people use again, with its
-	// files back but the copy's database, keeps the dump of its own.
+	// wordPressLiveOld is how long a website that people use again, with a part
+	// of its copy, keeps its way back.
 	wordPressLiveOld = 30 * 24 * time.Hour
 )
 
@@ -171,18 +177,22 @@ type wordPressLiveRecord struct {
 	// Taken is when the backup was begun, and Need what public_html took.
 	Taken time.Time `json:"taken"`
 	Need  uint64    `json:"need"`
-	// Shut: its wp-config.php may be one that answers 503. Tables and Files: its
-	// tables, its files may be others than its own. All three are set before the
-	// first of them is touched.
-	Shut   bool `json:"shut"`
+	// Tables and Files: its tables, its files may be others than its own. Both
+	// are set before the first of them is touched.
 	Tables bool `json:"tables"`
 	Files  bool `json:"files"`
 	// Changed: some of its files are newer than the backup.
 	Changed bool `json:"changed"`
-	// Opened is when it opened with the copy's content; zero before that.
-	Opened time.Time                `json:"opened"`
-	Result *WordPressLiveResult     `json:"result,omitempty"`
-	Undone *WordPressLiveUndoResult `json:"undone,omitempty"`
+	// Opened is when it opened with the copy's content, or the earliest moment
+	// that can have been; zero before that.
+	Opened time.Time `json:"opened"`
+	// SeenOpen is when somebody saw it open, or opened it, since it was closed.
+	// Nothing puts it back by itself from then on. Closing it makes it zero.
+	SeenOpen time.Time `json:"seen_open"`
+	// ByRestore is what an ordinary restore brought back: files or database.
+	ByRestore string                   `json:"by_restore,omitempty"`
+	Result    *WordPressLiveResult     `json:"result,omitempty"`
+	Undone    *WordPressLiveUndoResult `json:"undone,omitempty"`
 	// State is one of WordPressLiveState's.
 	State  string    `json:"state"`
 	Actor  string    `json:"actor"`
@@ -206,10 +216,10 @@ func (r wordPressLiveRecord) whole() bool {
 }
 
 // left: nobody said that the copy is to stay, and people have used the website
-// for so long that nothing takes it back any more. closed: it answers 503.
-func (r wordPressLiveRecord) left(closed bool) bool {
+// for so long that nothing takes it back any more.
+func (r wordPressLiveRecord) left() bool {
 	if r.State == LiveFilling {
-		return !closed && !r.Opened.IsZero() && time.Since(r.Opened) > wordPressLiveOld
+		return !r.SeenOpen.IsZero() && time.Since(r.SeenOpen) > wordPressLiveOld
 	}
 	return r.State == LiveDone && !r.unsettled()
 }
@@ -238,20 +248,50 @@ func (r wordPressLiveRecord) keep() []string {
 	return nil
 }
 
-// reopened: a website that was to stay closed until it was whole has been open,
-// by a restore or by hand. Nobody knows since when, so what may be lost is
-// counted from the earliest moment it can have been.
-func (r *wordPressLiveRecord) reopened() {
-	before := r.Undone
+// sawOpen: a website that was to stay closed until it was whole is open, by a
+// restore or by hand. Nobody knows since when, so what may be lost is counted
+// from the earliest moment it can have been.
+func (r *wordPressLiveRecord) sawOpen() {
+	if r.SeenOpen.IsZero() {
+		r.SeenOpen = time.Now().UTC()
+	}
 	if r.Opened.IsZero() {
 		r.Opened = r.At
 	}
+}
+
+// reopened counts again what is lost of a website that has been open.
+func (r *wordPressLiveRecord) reopened() {
+	before := r.Undone
+	r.sawOpen()
 	r.Undone = r.lost()
 	if before != nil {
 		r.Undone.FilesFrom = earlier(r.Undone.FilesFrom, before.FilesFrom)
 		r.Undone.DatabaseFrom = earlier(r.Undone.DatabaseFrom, before.DatabaseFrom)
 	}
 }
+
+// restored says what an ordinary restore brought back, in place of what is lost
+// of that part: the restore's own backup says that.
+func (r wordPressLiveRecord) restored() {
+	if r.Undone == nil || r.ByRestore == "" {
+		return
+	}
+	r.Undone.ByRestore = r.ByRestore
+	if r.ByRestore != restoredDatabase {
+		r.Undone.FilesFrom = nil
+	}
+	if r.ByRestore != restoredFiles {
+		r.Undone.DatabaseFrom = nil
+	}
+}
+
+// What WordPressLiveUndoResult.ByRestore can be.
+const (
+	restoredFiles    = "files"
+	restoredDatabase = "database"
+	restoredBoth     = "both"
+)
 
 func earlier(a, b *time.Time) *time.Time {
 	if a == nil || b != nil && b.Before(*a) {

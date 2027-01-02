@@ -526,7 +526,7 @@ func backWords(domain, what string, undone hostaccounts.WordPressLiveUndoResult)
 		files += " outside the uploads folder"
 	}
 	lost := ""
-	if undone.ByRestore {
+	if undone.ByRestore == "both" {
 		return domain + " was restored from a backup, and is open again."
 	}
 	if undone.FilesFrom != nil {

@@ -67,8 +67,9 @@ type wordPressCopier interface {
 	KeepOwn(id string, files map[string][]byte) error
 	KeptOwn(id string) (map[string][]byte, error)
 	// KeepDatabase adds the database as it is now, and LoadKept puts that back
-	// in place of what the database has then.
+	// in place of what the database has then. KeptDatabase: it is there.
 	KeepDatabase(ctx context.Context, r record, db string, l backupLeftover) error
+	KeptDatabase(id, db string) bool
 	LoadKept(ctx context.Context, r record, db string, l backupLeftover) error
 	// DropWayBack removes it; WaysBack are the accounts that have one.
 	DropWayBack(id string) error

@@ -115,7 +115,7 @@ func TestUndoThatOnlyReopensFreesTheLock(t *testing.T) {
 	if err = b.s.wordPressCopies.KeepConfig(b.live.ID, config); err != nil {
 		t.Fatal(err)
 	}
-	if err = b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, Database: "fixtureacct_wp", State: LiveFilling, Shut: true, At: time.Now()}); err != nil {
+	if err = b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, Database: "fixtureacct_wp", State: LiveFilling, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if err = b.s.closeWordPressLive(context.Background(), recordFor(t, b.s, b.live.ID), recordFor(t, b.s, b.copied.ID), config); err != nil {
@@ -165,7 +165,7 @@ func TestABackupLooksAgainOnceItHasTheLock(t *testing.T) {
 		_, err := b.s.backupAccount(context.Background(), b.live.ID, BackupInput{Databases: []string{}, Reason: "Every night"}, "panel")
 		return err
 	})
-	if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, State: LiveFilling, Shut: true, Files: true, At: time.Now()}); err != nil {
+	if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), wordPressLiveRecord{Backup: liveBackup, State: LiveFilling, Files: true, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	putTree(t, b.live.PublicHTML, map[string]string{"wp-config.php": string(sitesource.WPConfigFilling)})
@@ -447,7 +447,7 @@ func TestUndoWhoseLastSaveFailed(t *testing.T) {
 		if _, err := b.s.readBackup(wordPressLiveKey(b.live.ID), &was); err != nil {
 			t.Fatal(err)
 		}
-		was.State, was.Shut = LiveFilling, true
+		was.State = LiveFilling
 		if err := b.s.writeBackup(wordPressLiveKey(b.live.ID), was); err != nil {
 			t.Fatal(err)
 		}
@@ -490,9 +490,9 @@ func TestOldWaysBackAreSwept(t *testing.T) {
 	}{
 		"live, new":                 {func(*wordPressLiveRecord) {}, false},
 		"live, old":                 {func(was *wordPressLiveRecord) { was.At = was.At.Add(-wordPressLiveFresh) }, true},
-		"open with its copy's, new": {func(was *wordPressLiveRecord) { was.State, was.Files = LiveFilling, false }, false},
+		"open with its copy's, new": {func(was *wordPressLiveRecord) { was.State, was.Files, was.SeenOpen = LiveFilling, false, time.Now() }, false},
 		"open with its copy's, old": {func(was *wordPressLiveRecord) {
-			was.State, was.Files, was.Opened = LiveFilling, false, was.Opened.Add(-wordPressLiveOld)
+			was.State, was.Files, was.SeenOpen = LiveFilling, false, time.Now().Add(-wordPressLiveOld)
 		}, true},
 	} {
 		b := newLiveBench(t)

@@ -72,6 +72,7 @@ type fakeTools struct {
 	ran       []ranCommand
 	sql       []string
 	snapshots string
+	forgets   string
 	failSQL   string // a statement prefix that fails
 	missingDB bool   // the database a restore names is gone
 	failCopy  bool
@@ -210,7 +211,11 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 	case "unlock":
 		return nil, 0, nil
 	case "forget":
-		io.WriteString(c.stdout, `[{"remove":[{}]}]`)
+		list := f.forgets
+		if list == "" {
+			list = `[{"remove":[{}]}]`
+		}
+		io.WriteString(c.stdout, list)
 		return nil, 0, nil
 	}
 	return nil, 1, nil
@@ -908,7 +913,7 @@ func TestDrillComparesTheRestoredTree(t *testing.T) {
 
 func TestPruneKeepsSevenDailyAndFourWeekly(t *testing.T) {
 	e, tools, _ := testEngine(t)
-	got, err := e.Prune(context.Background(), engineTarget(t))
+	got, err := e.Prune(context.Background(), engineTarget(t), nil)
 	if err != nil || got.Removed != 1 {
 		t.Fatalf("prune: %+v %v", got, err)
 	}

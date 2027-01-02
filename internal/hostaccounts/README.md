@@ -2117,14 +2117,36 @@ copy above the other way round: the same steps, run by the same two users, over
 a website that has content. `CheckWordPressLive` (`.../wordpress-live/check`, the
 same input without `backup` and `reason`) looks whether it can and changes
 nothing. `UndoWordPressLive` (`.../wordpress-live/undo`, `expected_revision`,
-`backup`, `reason`) puts the website back. `WordPressLiveState`
+`backup`, `reason`, `only_if_closed`) puts the website back. `WordPressLiveState`
 (`.../wordpress-live/progress`, `backup`, `keep`) says how far it came with that
 backup: nothing changed, `filling`, `live`, `kept` or `undone`; whether visitors
 get 503, which it reads from the website's `wp-config.php`; whether its files and
 its database are the copy's, or partly (`files`, `database`, and `replaced` for
-either); and whether a step runs at this moment (`busy`). A website that is open
-and of which nothing is the copy's is `undone` from that question on. With `keep` a copy that is live stays: nothing undoes it from then
+either); whether a step runs at this moment (`busy`); and when it was first seen
+open since it was closed (`seen_open`). A website that is open with a
+`wp-config.php` and of which nothing is the copy's is `undone` from that question
+on. With `keep` the website stays as it is, a copy that is live or an open one that
+stopped halfway: what would put it back is deleted, and nothing undoes it from then
 on.
+
+Two rules hold for all of this:
+
+- Nothing that no person asked for touches a website that has been open since it
+  was closed. Whoever sees it open first, this question, an undo, an ordinary
+  restore or the `.htaccess` watcher, writes `SeenOpen` in the record, and only an
+  undo that a person asked for takes it away. An undo of the panel's own comes with
+  `only_if_closed` and is refused then (step `open`).
+- Nothing closes an open website, and nothing of it is deleted, before what brings
+  it back is there: its kept `wp-config.php`, the dump, and its files, unpacked
+  from the backup.
+
+Closed is a website whose `wp-config.php` is there and is the one that answers 503
+(`websiteDoor`). One without the file counts as open: its owner may have deleted it
+to install something else. So when that file goes while it is closed, the panel
+leaves the website alone too, says so, and a person puts it back. One that is no
+plain text, or a link, is not ours either, so backups and restores take the website
+as open; an undo that would have to close it is refused and names the file (step
+`config`).
 
 - The broker does not know which website is the copy of which; the panel does,
   and asks only for a pair it made itself and a login that has both. What the
@@ -2158,10 +2180,11 @@ on.
   the dump, and none can come after. PHP is ended again whenever the website
   opens. The same pass ends the user's open terminals, SFTP sessions and cron jobs.
 - The way back goes when the copy is kept, when the website is back, and when an
-  ordinary restore puts back the website or a part of a copy that is live. Every
+  ordinary restore puts back the website or a part of a copy that is live. A prune
+  leaves the backup that a website still goes back to. Every
   backup operation also sweeps (`sweepWordPressLive`): for a deleted account; for
   a live copy that nobody kept in eight hours, which is kept then; and for a
-  website that stopped halfway and has been open for 30 days
+  website that stopped halfway and was first seen open 30 days ago
   (`wordPressLiveOld`). One that is closed keeps its way back.
 - In this order: the folders the copy closes with `.htaccess` are closed beside
   the website's own; its own `wp-config.php` gets a few lines that answer 503
@@ -2202,21 +2225,29 @@ on.
   half of each.
 - Undo puts back only what was replaced, and the website's own `wp-config.php`
   last. Nothing replaced: it only opens the website, without the lock and without
-  the backup storage. Else it closes the website and puts the files back from
-  `backup` (`websiteBack`: restic unpacks public_html alone), then the database
-  from the way back's dump, and empties the object cache through WP-CLI as well as
-  the page cache. It goes on when the caller goes away, and after a failure it can
-  be asked for again and goes on where it stopped.
+  the backup storage. Else it looks for the kept `wp-config.php` and the dump,
+  unpacks the files from `backup` (`websiteBack`: restic unpacks public_html alone),
+  closes the website if it is open, puts the files back, then the database, and
+  empties the object cache through WP-CLI as well as the page cache. Just before it
+  deletes or replaces something, files and database each, it reads
+  `wp-config.php` again, because the wait and the unpacking can take hours: a
+  website that somebody opened meanwhile is left as it is (step `open`), whoever
+  asked. What is not there any more is told, with nothing changed: the backup (step
+  `gone`), or what was kept on the server (step `kept`). It goes on when the caller
+  goes away, and after a failure it can be asked for again and goes on where it
+  stopped.
 - Undo on a full disk limit: what the copy brought is deleted before the first file
-  comes back. A website that is open with the copy's content has to be closed first;
+  comes back, and after all of them are unpacked in the staging folder. A website that is open with the copy's content has to be closed first;
   when the limit refuses even that small file, the copy's files go before it
   (`closeCopied`), and for that moment visitors get an error of the web server. One
   that cannot be closed stays open, and its record says so.
 - An ordinary restore (`RestoreAccount`) of a website that answers 503 also deletes
   what the copy brought first, when it restores the files (`clearClosed`). After it
   the broker reads `wp-config.php`: a website that is open again and has its files
-  and its database back is `undone`, with `by_restore`; one with only its files back
-  is open, its database counts as the copy's still, and undo can put that back; one
+  and its database back is `undone`, with `by_restore` `both`; one with only its files
+  back, also because its database failed, is open, its database counts as the copy's
+  still, and undo can put that back; the undo then answers `by_restore` `files`, or
+  `database` for the other way round, because that part is as old as the backup; one
   that is closed still, because that backup was made of it while it was closed, keeps
   its record and its way back.
 - No backup is made of a website that answers 503 after this (step `closed`): put
@@ -2682,7 +2713,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies, and the one that a website still goes back to after a test copy. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long

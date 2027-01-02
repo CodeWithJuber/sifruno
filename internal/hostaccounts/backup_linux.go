@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -845,7 +846,7 @@ func (e *resticEngine) snapshotFor(ctx context.Context, t BackupTarget, r record
 			return s, nil
 		}
 	}
-	return Snapshot{}, &BackupError{Step: "snapshot", Detail: "That backup is not one of this site's backups."}
+	return Snapshot{}, errNotItsBackup
 }
 
 // Restore restores into a fresh root-owned staging folder outside every
@@ -983,6 +984,9 @@ func (e *resticEngine) Restore(ctx context.Context, t BackupTarget, r record, ot
 		if err != nil || code != 0 {
 			return "", backupFailed("copy", out)
 		}
+		if in.copied != nil {
+			in.copied()
+		}
 		if out, err := e.stagedModes(ctx, stage, r, r.Account.Home); err != nil {
 			return "", &BackupError{Step: "copy", Detail: "The files were restored, but some kept a group read bit the backup did not have. " + backupDetail(out)}
 		}
@@ -1046,19 +1050,6 @@ func (e *resticEngine) restoreDatabases(ctx context.Context, r record, stage *os
 		failed = alsoFailed(failed, e.makeObjects(ctx, r, stage, stagePath, o, l))
 	}
 	return failed
-}
-
-// alsoFailed is one error for two parts of a restore that may both have
-// failed: the first one's step, and what both say.
-func alsoFailed(first, second error) error {
-	if first == nil {
-		return second
-	}
-	var a, b *BackupError
-	if errors.As(first, &a) && errors.As(second, &b) {
-		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
-	}
-	return first
 }
 
 func contains(items []string, item string) bool {
@@ -1313,7 +1304,10 @@ func compareRestored(root string, list io.Reader) (uint64, string) {
 	return n, ""
 }
 
-func (e *resticEngine) Prune(ctx context.Context, t BackupTarget) (PruneResult, error) {
+// Prune removes the snapshots that are old enough, and not those in keep, which
+// a website still goes back to. restic keeps none by its ID, so then it says
+// first what it would remove, and the rest of that is removed by name.
+func (e *resticEngine) Prune(ctx context.Context, t BackupTarget, keep []string) (PruneResult, error) {
 	if e.prepare() != nil || e.tools() != nil {
 		return PruneResult{}, ErrUnavailable
 	}
@@ -1321,6 +1315,25 @@ func (e *resticEngine) Prune(ctx context.Context, t BackupTarget) (PruneResult, 
 	// a broker that stopped mid-run.
 	_, _, _ = e.restic(ctx, t, knownHosts, backupListTimeout, nil, "unlock")
 	stdout := &boundedBuffer{max: 16 << 20}
+	if len(keep) > 0 {
+		args := append(slices.DeleteFunc(forgetArgs(), func(arg string) bool { return arg == "--prune" }), "--dry-run")
+		out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, args...)
+		old, read := pruneList(stdout.b)
+		if err != nil || code != 0 || !read {
+			return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
+		}
+		if slices.ContainsFunc(old, func(id string) bool { return slices.Contains(keep, id) }) {
+			old = slices.DeleteFunc(old, func(id string) bool { return slices.Contains(keep, id) })
+			for part := range slices.Chunk(old, 200) {
+				stdout = &boundedBuffer{max: 16 << 20}
+				if out, code, err = e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetOneArgs(part)...); err != nil || code != 0 {
+					return PruneResult{}, backupFailed("prune", append(stdout.b, out...))
+				}
+			}
+			return PruneResult{Removed: len(old)}, nil
+		}
+		stdout = &boundedBuffer{max: 16 << 20}
+	}
 	out, code, err := e.restic(ctx, t, knownHosts, backupTimeout, stdout, forgetArgs()...)
 	if err != nil || code != 0 {
 		return PruneResult{}, backupFailed("prune", append(stdout.b, out...))

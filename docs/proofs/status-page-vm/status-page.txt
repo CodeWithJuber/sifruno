@@ -1,0 +1,106 @@
+# 2027-01-02 dev VM run: proof.sh status-page: 77 passed, 0 failed
+# The code of release 0.9.11 with the fixes after it up to 17ece377.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:44009 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+## Admin: first-run setup
+## A website and a customer login for it
+PASS  the website is made
+PASS  the customer login is made
+## Off: as an address that does not exist
+PASS  the same answer, HTTP 401
+PASS  so for a signed-in admin
+PASS  in a browser there is the sign-in page and no status page
+## On, from Settings
+PASS  Settings says it is off
+PASS  a visitor reads it, without a cookie set
+PASS  it has the panel's security headers
+## The groups, against what systemd says
+      websites: works
+      email: works
+      databases: works
+      dns: unknown
+      panel: unknown
+PASS  the groups are the five, in their order
+PASS  websites: works, and lsws is active
+PASS  databases: works, and mariadb is active
+PASS  email: works, and stalwart is active
+PASS  dns: unknown, and pdns is not
+PASS  the control panel's helper is not seen here, so it is not said to work
+## mariadb is stopped for real
+      mariadb is stopped
+PASS  Databases has a problem, after 35 s, and says since when
+PASS  Websites does not
+PASS  a visitor reads it in a browser
+PASS  problem 1440 light: nothing scrolls sideways
+PASS  problem 1440 dark: nothing scrolls sideways
+PASS  problem 390 light: nothing scrolls sideways
+PASS  problem 390 dark: nothing scrolls sideways
+      mariadb runs
+PASS  Databases works again, after 45 s
+## lsws is stopped for real
+      lsws is stopped
+PASS  Websites has a problem, after 55 s, and says since when
+      lsws runs
+PASS  Websites works again, after 50 s
+## The admin's words
+PASS  an empty message is not sent
+PASS  settings 1440 light: nothing scrolls sideways
+PASS  settings 1440 dark: nothing scrolls sideways
+PASS  settings 390 light: nothing scrolls sideways
+PASS  settings 390 dark: nothing scrolls sideways
+PASS  a visitor reads both texts, the markup as text
+PASS  and the planned maintenance
+PASS  messages 1440 light: nothing scrolls sideways
+PASS  messages 1440 dark: nothing scrolls sideways
+PASS  messages 390 light: nothing scrolls sideways
+PASS  messages 390 dark: nothing scrolls sideways
+PASS  closed, it stays readable
+PASS  Activity has the changes, without the words
+PASS  its file and folder are the panel's alone
+## In Hindi and Roman Urdu, by the browser
+PASS  hi-IN: सर्वर की स्थिति
+PASS  hi 1440 light: nothing scrolls sideways
+PASS  hi 1440 dark: nothing scrolls sideways
+PASS  hi 390 light: nothing scrolls sideways
+PASS  hi 390 dark: nothing scrolls sideways
+PASS  ur-PK: Server ka haal
+PASS  ur-Latn 1440 light: nothing scrolls sideways
+PASS  ur-Latn 1440 dark: nothing scrolls sideways
+PASS  ur-Latn 390 light: nothing scrolls sideways
+PASS  ur-Latn 390 dark: nothing scrolls sideways
+## What the page gives away
+PASS  the answer has the known fields and no other
+PASS  the answer names no host, address, website, customer or program
+PASS  the answer has no version or address
+PASS  the page names no host, address, website, customer or program
+PASS  the page has no version or address
+PASS  the visitor got no cookie
+## Who may change it, and how it may be asked for
+PASS  the customer is signed in
+PASS  an API token is made
+PASS  refused to a customer, an API token and a visitor: GET /api/v1/status-page/settings
+PASS  refused to a customer, an API token and a visitor: POST /api/v1/status-page/settings
+PASS  refused to a customer, an API token and a visitor: POST /api/v1/status-page/messages
+PASS  refused to a customer, an API token and a visitor: POST /api/v1/status-page/messages/update
+PASS  refused to a customer, an API token and a visitor: POST /api/v1/status-page/messages/close
+PASS  refused to a customer, an API token and a visitor: POST /api/v1/status-page/messages/remove
+PASS  nothing changed
+PASS  POST from another site is refused
+PASS  PUT from another site is refused
+PASS  DELETE from another site is refused
+PASS  OPTIONS from another site is refused
+## A flood, while the Panel helper hangs
+      the Panel helper does not answer
+PASS  300 requests in 0.7 s: 242 answered, 58 told to wait
+      the Panel helper answers
+## Off again
+PASS  the address does not exist again
+PASS  no page error
+
+0 failed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

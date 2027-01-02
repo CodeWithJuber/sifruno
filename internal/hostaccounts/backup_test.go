@@ -234,7 +234,7 @@ func TestObjectWords(t *testing.T) {
 func TestResticArguments(t *testing.T) {
 	id := strings.Repeat("a", 32)
 	got := backupArgs(Account{ID: id, Username: "fixtureacct", Domain: "fixture.example", Home: "/home/fixtureacct"}, "/state/backup/dump/"+id, []string{"fixtureacct_wp"})
-	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "--exclude", "/home/fixtureacct/.sifruno-container", "/home/fixtureacct", "/state/backup/dump/" + id}
+	want := []string{"backup", "--json", "--host", "sifruno", "--tag", "sifruno,acct-" + id + ",site-fixture.example,db-fixtureacct_wp", "--one-file-system", "--exclude", "/home/fixtureacct/.sifruno-container", "--exclude", "/home/fixtureacct/.sifruno-cron", "/home/fixtureacct", "/state/backup/dump/" + id}
 	if !slices.Equal(got, want) {
 		t.Fatalf("backup arguments %q", got)
 	}

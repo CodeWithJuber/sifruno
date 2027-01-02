@@ -74,6 +74,8 @@ type linuxSystem struct {
 	// fields for the same reason.
 	cronDir string
 	logRoot string
+	// cronRun is cronRunPath (cron_runs.go), a field for the same reason.
+	cronRun string
 	// panelHosts are WebOptions.PanelHosts: every render maps them to the
 	// challenge-only vhost.
 	panelHosts []string
@@ -119,7 +121,7 @@ func newLinuxSystem(opts BrokerOptions, web *WebOptions) (*linuxSystem, error) {
 	if e != nil || supportedNSS() != nil || supportedUseraddDefaults() != nil {
 		return nil, ErrUnavailable
 	}
-	n := &linuxSystem{opts: opts, tools: tools, sshDir: sshKeysDir, mailDir: mailSpoolDir, tlsDir: olsweb.TLSRoot, unitDir: systemdUnitDir, cronDir: cronSpoolDir, logRoot: olsweb.LogRoot}
+	n := &linuxSystem{opts: opts, tools: tools, sshDir: sshKeysDir, mailDir: mailSpoolDir, tlsDir: olsweb.TLSRoot, unitDir: systemdUnitDir, cronDir: cronSpoolDir, logRoot: olsweb.LogRoot, cronRun: cronRunPath}
 	if web != nil && n.enableWeb(web) != nil {
 		return nil, ErrUnavailable
 	}

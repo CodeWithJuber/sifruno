@@ -558,13 +558,14 @@ func databaseTag(db string) string { return "db-" + db }
 func dumpDir(dir, id string) string { return dir + "/dump/" + id }
 
 // backupArgs leaves out the image of an app in a container: it is downloaded
-// again. What the app keeps is in app-data, which is in.
+// again. What the app keeps is in app-data, which is in. It also leaves out
+// how the cron jobs' last runs ended, which is true only of now and here.
 func backupArgs(a Account, dumps string, dbs []string) []string {
 	tags := []string{"sifruno", accountTag(a.ID), siteTag(a.Domain)}
 	for _, db := range dbs {
 		tags = append(tags, databaseTag(db))
 	}
-	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", "--exclude", a.Home + "/" + containerFolder, a.Home, dumps}
+	return []string{"backup", "--json", "--host", backupHost, "--tag", strings.Join(tags, ","), "--one-file-system", "--exclude", a.Home + "/" + containerFolder, "--exclude", a.Home + "/" + cronRunsFolder, a.Home, dumps}
 }
 
 func snapshotsArgs(id string) []string {

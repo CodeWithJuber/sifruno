@@ -14,7 +14,7 @@ const latest = { state: "found", tag: "v0.9.11", published_at: ago(300), notes_u
 const at = (v, more) => ({ installed: { version: v, release: true }, latest, update_available: v !== "v0.9.11", release_installable: false, can_update: true, run: null, ...more });
 const run = (state, more) => ({ state, tag: "v0.9.11", started_at: ago(6), ...more });
 const cases = {
-  back: [at("v0.9.10", { run: run("failed", { finished_at: ago(2), exit_status: 20, log: "==> Going back to v0.9.10, the release from before this update\nRestored 20270102-031500-000000000. Both services are active.\n" }) }), /v0\.9\.11 did not start, so this server went back to v0\.9\.10/],
+  back: [at("v0.9.10", { run: run("failed", { finished_at: ago(2), exit_status: 20, log: "==> Going back to v0.9.10, the release from before this update\nRestored 20270102-031500-000000000. Both services are active.\n" }) }), /v0\.9\.11 did not work, so this server went back to v0\.9\.10/],
   half: [at("v0.9.11", { run: run("failed", { finished_at: ago(2), exit_status: 1, log: "install.sh: The broker did not start.\n" }) }), /v0\.9\.11 stopped before it finished/],
   going: [at("v0.9.11", { run: run("running") }), /The update is not finished yet/],
   none: [at("v0.9.10"), /v0\.9\.11 is ready/],

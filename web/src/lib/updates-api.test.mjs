@@ -121,9 +121,11 @@ test("the running or last update: progress, success, failure in the panel's erro
   const back = api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 20, log: "the helper did not start\n" } }), now).problem;
   assert.equal(api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 20 } }), now).wentBack, "v1.3.0");
   assert.equal(api.runView(parse({ run: { state: "failed", tag: "v1.3.0", exit_status: 1 } }), now).wentBack, undefined);
-  assert.equal(back.what, "Sifruno v1.3.0 did not start, so this server went back to v1.2.3");
+  assert.equal(back.what, "The update to Sifruno v1.3.0 did not work, so this server went back to v1.2.3");
   assert.match(back.next, /nothing you need to do now/);
   assert.match(back.technical, /the helper did not start/);
+  // A later release was installed on the server since.
+  for (const state of ["failed", "interrupted"]) assert.deepEqual(api.runView(parse({ installed: { version: "v1.10.0", release: true }, update_available: false, run: { state, tag: "v1.9.0", ...(state === "failed" ? { exit_status: 20 } : {}) } }), now), { kind: "quiet" });
   // The panel is the new release, but the update ended with an error: the page
   // says so, and no longer once it is old, or has no time.
   const half = { installed: { version: "v1.3.0", release: true }, update_available: false, run: { state: "failed", tag: "v1.3.0", exit_status: 1, finished_at: "2026-12-09T09:03:00Z" } };

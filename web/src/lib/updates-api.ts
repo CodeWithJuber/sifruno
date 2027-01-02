@@ -158,14 +158,25 @@ export type RunView =
   | { kind: "quiet" }
   | { kind: "running"; tag: string; startedAt?: string }
   | { kind: "succeeded"; tag: string; finishedAt?: string; panelBehind: boolean }
-  // wentBack: the release that did not start, when the server took it back by itself.
+  // wentBack: the release that did not work here, when the server took it back by itself.
   | { kind: "problem"; problem: Problem; wentBack?: string };
+
+// Whether release a is newer than release b, both as vMAJOR.MINOR.PATCH.
+function newerRelease(a: string, b: string): boolean {
+  const parts = (tag: string) => /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag)?.slice(1).map(Number);
+  const x = parts(a), y = parts(b);
+  if (!x || !y) return false;
+  const i = x.findIndex((n, at) => n !== y[at]);
+  return i >= 0 && x[i]! > y[i]!;
+}
 
 export function runView(report: UpdatesReport, now: Date = new Date(), watched = false): RunView {
   const run = report.run;
   if (!run) return { kind: "quiet" };
   const target = run.tag ? `Sifruno ${run.tag}` : "the new release";
   const installedNow = report.installed.version === run.tag;
+  // A later release was installed on the server since: what went wrong before is over.
+  if ((run.state === "failed" || run.state === "interrupted") && newerRelease(report.installed.version, run.tag)) return { kind: "quiet" };
   const recent = watched || (run.finished_at !== undefined && now.getTime() - Date.parse(run.finished_at) < recentMs);
   const technical = [run.exit_status !== undefined ? `exit status ${run.exit_status}` : "", run.log ? `Last lines of ${updateLogPath}:\n${run.log}` : `${updateLogPath} has no output yet.`].filter(Boolean).join("\n");
   switch (run.state) {
@@ -176,7 +187,7 @@ export function runView(report: UpdatesReport, now: Date = new Date(), watched =
       // step. Later it is a line under the release: it may have been finished
       // on the server since.
       if (installedNow) return recent ? { kind: "problem", problem: { what: `The update to ${target} stopped before it finished`, why: `The panel runs ${target}, but the update ended${run.exit_status !== undefined ? ` with exit status ${run.exit_status}` : ""} before its last step, so a part of the server may still be on the release from before.`, next: `If you have finished it on the server since, there is nothing to do. Otherwise read the output under Technical details, fix what it names, and update from the command line (${updateDocs}).`, technical, status: 0 } } : { kind: "quiet" };
-      if (run.exit_status === wentBackStatus && report.installed.release) return { kind: "problem", wentBack: run.tag, problem: { what: `${target} did not start, so this server went back to ${report.installed.version}`, why: "The update put the release from before it back by itself. Websites kept running, and your customers, settings and websites are as they were.", next: "There is nothing you need to do now. Report the output under Technical details to Sifruno, and wait for the next release before you update again.", technical, status: 0 } };
+      if (run.exit_status === wentBackStatus && report.installed.release) return { kind: "problem", wentBack: run.tag, problem: { what: `The update to ${target} did not work, so this server went back to ${report.installed.version}`, why: "The new release could not be put in place or did not start, and the update put the release from before it back by itself. Websites kept running, and your customers, settings and websites are as they were.", next: "There is nothing you need to do now. Report the output under Technical details to Sifruno, and wait for the next release before you update again.", technical, status: 0 } };
       return { kind: "problem", problem: { what: `The update to ${target} failed`, why: `The update stopped${run.exit_status !== undefined ? ` with exit status ${run.exit_status}` : ""} before it finished. This panel still runs ${report.installed.release ? `Sifruno ${report.installed.version}` : "the build it ran before"}.`, next: `Read the output under Technical details and fix what it names, then press Update now again, or update from the command line (${updateDocs}).`, technical, status: 0 } };
     case "interrupted":
       if (installedNow) return { kind: "quiet" };

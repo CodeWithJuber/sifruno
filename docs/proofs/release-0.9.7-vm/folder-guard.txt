@@ -1,0 +1,200 @@
+# 2027-01-01 dev VM run at 8742a736 (main, with pull requests #235 to #240): 125 passed, 0 failed
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:54673 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. Two websites, two visitors
+visitors 192.0.2.2 192.0.2.3, this server 192.0.2.1, openlitespeed-1.9.6-2.el9.x86_64, firewalld does not run
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the website cl26307.proof.test is made
+PASS  the website other-cl26307.proof.test is made
+PASS  the admin makes a login for a customer of the first one
+PASS  the website has a folder members, with pages, pictures of them and a page that is kept in the page cache
+PASS  it has a second domain
+PASS  both visitors open the website
+
+## 2. Before: everybody opens the folder
+PASS  the website's own rewrite rule leads into it
+  200 shown /members/
+  200 shown /members/page.txt
+  200 shown /members/page.txt?x=1
+  200 shown /members/page.php
+  200 shown /members/page.php?x=1
+  200 shown /members/inner/deep.php
+  200 shown /door
+  200 shown /members/page.php/extra
+  200 shown //members/page.txt
+  200 shown /members//page.php
+  200 shown /%6dembers/page.txt
+  404 -     /%256dembers/page.txt
+  200 shown /members/%70age.php
+  200 shown /./members/page.txt
+  200 shown /members/../members/page.php
+  301 -     /members
+  404 -     /members/inner/
+  200 shown ///members///page.txt
+  200 shown /%6D%65mbers/page.php
+  200 shown /members%2fpage.txt
+  200 shown /x/../members/page.txt
+  400 -     /%2e%2e/members/page.txt
+  200 shown /members/%2e/page.txt
+  200 shown /members%2F..%2Fmembers%2Fpage.txt
+  404 -     /members/page.txt/
+  400 -     /members/page.txt%00
+  404 -     /members;x/page.txt
+  404 -     /members%5cpage.txt
+  200 shown /members/.%2fpage.php
+  404 -     /MEMBERS/page.txt
+  404 -     /Members/page.php
+  200 shown /door-kept
+  200 shown /members/page.php/a/a/a/a/a/a/a/a/a/a/a/... (2118 bytes)
+PASS  a visitor sees the folder's files
+PASS  and by other spellings of the address too, so there is something to close
+PASS  with other capitals it is no folder here
+PASS  /members/kept.php comes from the page cache
+PASS  /door-kept comes from the page cache
+PASS  /closed/kept.php comes from the page cache
+PASS  /names/kept.php comes from the page cache
+PASS  the website gets .htaccess files that close a folder, and a file name in another one
+PASS  the website's own .htaccess closes a folder
+PASS  and the file name, while the other files there stay open
+PASS  /closed/kept.php, kept in the page cache before, is closed too
+PASS  /names/kept.php, kept in the page cache before, is closed too
+
+## 3. The Protection page: a folder asks for a password
+PASS  the admin signs in
+PASS  the tool Protected folders on the website's first page leads to it
+PASS  the rule of the website's own .htaccess is listed there, to read only
+PASS  empty: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  an empty form says what is missing, at each field
+PASS  the folder ../members is refused, and the page says why
+PASS  the folder %6dembers is refused, and the page says why
+PASS  the folder members//inner is refused, and the page says why
+PASS  the folder Members is refused, and the page says why
+PASS  the folder shop is refused, and the page says why
+PASS  the folder / is refused, and the page says why
+PASS  the folder .well-known is refused, and the page says why
+PASS  no-such-folder: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the folder is open until then
+PASS  the page lists the folder with its user
+  the folder asked 5 seconds after the page said so
+PASS  a visitor is asked for a user name and a password
+PASS  protected: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 4. As a visitor
+PASS  http://cl26307.proof.test/members/page.txt: 401 without the password and with a wrong one, 200 with it
+PASS  http://cl26307.proof.test/members/page.php: 401 without the password and with a wrong one, 200 with it
+PASS  http://cl26307.proof.test/members/inner/deep.php: 401 without the password and with a wrong one, 200 with it
+PASS  http://www.cl26307.proof.test/members/page.txt: 401 without the password and with a wrong one, 200 with it
+PASS  http://www.cl26307.proof.test/members/page.php: 401 without the password and with a wrong one, 200 with it
+PASS  http://www.cl26307.proof.test/members/inner/deep.php: 401 without the password and with a wrong one, 200 with it
+PASS  without a password: written in none of 33 ways does the address show anything of the folder
+  301: 1, 400: 2, 401: 24, 403: 2, 404: 4
+PASS  22 of the ways that showed the files before are now asked for the password
+PASS  the address written in codes twice and the one of more than 2,000 bytes are closed
+PASS  with the password the rewrite rule still leads into it
+PASS  /members/kept.php, kept in the page cache before, is not shown without the password, nor after somebody signed in
+PASS  and with it the page is made anew, not taken from the cache
+PASS  /door-kept, kept in the page cache before, is not shown without the password, nor after somebody signed in
+PASS  the rest of the website and the other website stay open
+PASS  the folder its .htaccess closes stays closed
+  in /var/lib/sifruno-acme/
+PASS  Let's Encrypt reaches the file for a certificate on both domains
+
+## 5. A second user, a new password, a user less
+PASS  a name the folder has already is refused at the field
+PASS  add-user: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the second user opens the folder with a password the page made
+PASS  and the first one still does
+PASS  the new password opens the folder
+PASS  the old one no longer does, and the second user's does
+PASS  a removed user is asked again, and the one left opens the folder
+PASS  the last user has no Remove user
+
+## 6. Blocked addresses
+PASS  192.0.2.0/28 is refused, and the page says why
+PASS  0.0.0.0/0 is refused, and the page says why
+PASS  127.0.0.1 is refused, and the page says why
+PASS  2001:db8::1 is refused, and the page says why
+PASS  192.0.2.3/28 is refused, and the page says why
+PASS  192.0.2 is refused, and the page says why
+PASS  not-blocked: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the page lists the address with its note
+  the visitor was refused 4 seconds after the page said so
+PASS  the visitor from there gets 403 on the front page
+PASS  on every other page, on both domains, and in the folder with the right password
+PASS  the other visitor, this server and the other website go on
+PASS  naming another address in X-Forwarded-For or CF-Connecting-IP opens nothing, and blocks nobody
+PASS  a certificate can still be had from there
+PASS  blocked: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  unblocked: the visitor is back
+PASS  a network of two addresses blocks both visitors, and not this server
+PASS  an address in it is blocked already, and the page says by what
+PASS  unblocked: both are back
+  answers 481, not 200: 0 (), connections cut and asked again: 0
+PASS  through all these changes a visitor of both websites always got the page, at the second request where a connection was cut
+
+## 7. Restarts, and a suspended website
+PASS  the web server is stopped and started
+PASS  after a restart of the web server: the address is refused and the other one is not
+PASS  after a restart of the web server: written in none of 33 ways does the address show anything of the folder
+PASS  after a restart of the web server: the password opens the folder
+PASS  the panel and its helper are stopped
+PASS  without the panel and its helper: the address is refused and the other one is not
+PASS  without the panel and its helper: written in none of 33 ways does the address show anything of the folder
+PASS  without the panel and its helper: the password opens the folder
+  PASS  the broker runs
+  PASS  the panel answers on 127.0.0.1:54673
+PASS  after they are started again: the address is refused and the other one is not
+PASS  after they are started again: written in none of 33 ways does the address show anything of the folder
+PASS  after they are started again: the password opens the folder
+PASS  and the page shows the folder, its user and the address
+PASS  the admin suspends the website
+PASS  suspended: its protection cannot be changed
+PASS  the admin resumes it
+PASS  after the website was suspended and resumed: the address is refused and the other one is not
+PASS  after the website was suspended and resumed: written in none of 33 ways does the address show anything of the folder
+PASS  after the website was suspended and resumed: the password opens the folder
+
+## 8. The customer, and a plan without it
+PASS  the customer sees the folder and the address
+PASS  customer: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  and unblocks the address
+PASS  the other website's protection is not found for this customer, to read or to change
+PASS  a change to an older state of the website is refused
+PASS  the website goes on a plan without more domains, redirects and protection
+PASS  its customer finds neither the page nor the tools
+PASS  and the server refuses both requests
+PASS  the folder still asks
+
+## 9. What the server keeps
+  files 1, folder root 750, files root 640
+  hashes  1 $2b$08$
+  the website's user reads them: no
+  named in its config: 1
+PASS  one password file, root's, that the website's own user cannot read
+PASS  with a bcrypt hash
+  the panel helper's state: no, in 1779 files
+  the password files: no, in 1 files
+  the web server's config and logs: no, in 80 files
+  the panel's state and log: no, in 52 files
+  the journal: no, in 1 files
+  the programs' arguments: no, in 1 files
+PASS  no password is in the helper's or the panel's state, the web server's files, the journal or a program's arguments
+PASS  Activity has the changes and the refused ones, with no password in it
+PASS  and says in words what was done
+
+## 10. The protection is taken off
+PASS  unprotect: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the folder opens without a password again
+PASS  and its password file is gone
+PASS  the rule of the website's own .htaccess stays
+PASS  no page reports a script error
+
+all checks passed
+PASS  customers.json is the panel's and private (0600)
+PASS  it keeps an Argon2id hash, never a password or a setup link
+PASS  the panel log holds no setup link

@@ -49,7 +49,9 @@ if [ -e "$INSTALLED" ] || [ -e /var/lib/sifruno-broker ]; then
 fi
 DIR="$(mktemp -d /root/update-release.XXXXXXXX)"
 trap 'kill "${watch:-}" "${watch_services:-}" 2>/dev/null; rm -rf -- "$DIR"' EXIT
-OPTIONS=(--no-firewall)
+# The panel opens from other computers, as on most servers: that gives both
+# services options of their own (0.9.8 did not start with one of them).
+OPTIONS=(--no-firewall --panel-host panel.example.test)
 # Documentation names and addresses: no mail and no question leaves the VM.
 [ -z "$SERVICES" ] || OPTIONS+=(--public-ip 203.0.113.10 --dns --dns-ns1 ns1.example.test --dns-ns2 ns2.example.test --containers)
 EMAIL=()
@@ -582,6 +584,11 @@ if [ -n "$SERVICES" ]; then
       echo "  the mail server went from Stalwart $mail_was to $(mail_version); it did not answer at: ${no:-never}"
       check "mail was away in one stretch only, and answered before and after it ($yes times)" test "$(grep '^mail' "$DIR/answers" | cut -d' ' -f2 | uniq | paste -sd ' ' -)" = "yes no yes"
       check "the older mail server's program and data are kept, and the update is finished" test -x "$INSTALLED/stalwart.previous" -a -d /var/lib/stalwart.before-upgrade -a ! -e "$INSTALLED/stalwart.upgrading"
+    elif [ "$name" = mail ] && [ -n "$no" ] && grep -q "the mail server's settings set for" "$DIR/update.log"; then
+      # The same mail server with new settings (0.9.8 lets Sifruno manage the
+      # queue): it is stopped once while they are set.
+      echo "  the mail server got new settings; it did not answer at: $no"
+      check "mail was away in one stretch only, and answered before and after it ($yes times)" test "$(grep '^mail' "$DIR/answers" | cut -d' ' -f2 | uniq | paste -sd ' ' -)" = "yes no yes"
     else
       check "$name answered each time meanwhile ($yes times${no:+; not at $no})" test "$yes" -gt 0 -a -z "$no"
     fi

@@ -560,10 +560,10 @@ func openStore(ctx context.Context, opts BrokerOptions, system nativeSystem) (*s
 		if _, e = tx.CreateBucketIfNotExists(accessBucket); e != nil {
 			return e
 		}
-		want, _ := json.Marshal(opts)
+		want, _ := json.Marshal(opts.layout())
 		if old := cfg.Get([]byte("options")); old != nil {
 			var actual BrokerOptions
-			if json.Unmarshal(old, &actual) != nil || actual != opts {
+			if json.Unmarshal(old, &actual) != nil || actual.layout() != opts.layout() {
 				return ErrRecovery
 			}
 		} else {

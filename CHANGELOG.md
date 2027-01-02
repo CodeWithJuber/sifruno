@@ -2,15 +2,46 @@
 
 ## [Unreleased]
 
+## [0.9.9] - 2027-01-02
+
+A repair of 0.9.8 for servers whose panel opens from other computers, those
+installed with `--panel-host`. Update to this release, not to 0.9.8. If 0.9.8 is
+on such a server already, follow [Going on from 0.9.8](docs/installation.md#going-on-from-098)
+first: until then its Update button cannot work.
+
+### Added
+
+- **An update that does not work goes back by itself.** When the new release's
+  Panel helper or panel does not start, the installer puts the release from before
+  back: programs, units and options. Websites keep running and the panel's records
+  stay. **Updates** says that the server went back and what stopped the update.
+  Before, the server stayed on the release that did not work until somebody signed
+  in over SSH.
+
 ### Fixed
 
+- **The Panel helper starts again after the update.** 0.9.8 gave the helper a new
+  start option on servers with `--panel-host`, and the helper refused to start
+  because its records did not have it. The panel opened, but websites could not
+  be listed or changed ("The server did not answer with the hosting accounts")
+  and **Updates** waited for the Panel helper. Websites and their files were not
+  touched and kept running.
 - **Search finds a website's malware scan.** Typing "malware" or "virus" with a
   website's name opens the scan on its **Protection** page. Before, only the
   server's Security page came up.
 - **`get.sh --help` names every option** of the installer: `--dns-second`,
   `--containers`, `--waf` and `--protect-signins` were missing from the list.
+- `sifruno-rollback`, and running the installer again, work right after a release
+  that did not start. systemd refused the start for up to five minutes because of
+  the failed ones before.
+- **Updates** no longer says that the new release "is installed" while the update
+  is still going on, and it shows an update that ended with an error also when the
+  panel already is the new release.
 
 ## [0.9.8] - 2027-01-02
+
+**Do not install this release on a server with `--panel-host`: its Panel helper
+does not start there. Take 0.9.9.**
 
 A status page, previews of pull requests, a test copy that can go live, your own
 brand, AI assistants that can ask about your websites, the panel in Arabic, and

@@ -23,18 +23,57 @@ type wordPressCopier interface {
 	// Measure is what its files and its database db take, or why db cannot be
 	// copied.
 	Measure(ctx context.Context, r record, db string) (files, database uint64, err error)
-	// Fits refuses a copy the server's disks have no room for.
-	Fits(r record, files, database uint64) error
+	// Fits refuses what the server's disks have no room for.
+	Fits(need wordPressCopyRoom) error
 	// Empty refuses a copy whose public_html or database holds anything.
 	Empty(ctx context.Context, r record, db string) error
-	// Database puts from's database into to's.
-	Database(ctx context.Context, from, to record, fromDB, toDB string, l backupLeftover) error
-	// Files puts from's public_html into to's. unread: some could not be read.
-	Files(ctx context.Context, from, to record) (unread bool, err error)
+	// Database puts from's database into to's, which has nothing. With replace
+	// it loses what it has: that runs first, just before, and can stop it.
+	Database(ctx context.Context, from, to record, fromDB, toDB string, replace func() error, l backupLeftover) error
+	// Files puts from's public_html into to's, without the names in left at its
+	// top. unread: some could not be read.
+	Files(ctx context.Context, from, to record, left ...string) (unread bool, err error)
 	// Replace runs one pass through the copy's database.
 	Replace(ctx context.Context, r record, p wordPressCopyPass) (uint64, error)
 	// Finish makes the copy's WordPress a copy and reads what it says then.
 	Finish(ctx context.Context, r record, https bool) (wordPressCopyFound, error)
+	// State reads what a live website keeps when its copy is put live. With set
+	// it gives those options back first.
+	State(ctx context.Context, r record, set *wordPressLiveKept) (wordPressCopyFound, error)
+	// Locked is a folder of public_html its own user may not write in, which
+	// Clear could not empty; empty when there is none.
+	Locked(ctx context.Context, r record) (string, error)
+	// Linked is a link that takes what is put into a folder of public_html to
+	// another place: on the way to it, or in it; empty when there is none.
+	Linked(ctx context.Context, r record, folder string) (string, error)
+	// Whole is what public_html takes, all of it.
+	Whole(ctx context.Context, r record) (uint64, error)
+	// Held is what its files take without the names in left at the top, and
+	// Freed what Clear with keep would give back to the website's disk limit.
+	Held(ctx context.Context, r record, left []string) (uint64, error)
+	Freed(ctx context.Context, r record, keep []string) (uint64, error)
+	// Newer: a file that Clear would delete was added or changed since.
+	Newer(ctx context.Context, r record, since time.Time, keep []string) (bool, error)
+	// Clear deletes what public_html holds but wordPressLiveStays and the
+	// folders in keep.
+	Clear(ctx context.Context, r record, keep []string) error
+	// KeepConfig begins the way back of a website that is about to be closed,
+	// with its wp-config.php, and takes an earlier one's place. KeptConfig reads
+	// it, nil when there is none.
+	KeepConfig(id string, config []byte) error
+	KeptConfig(id string) ([]byte, error)
+	// KeepOwn adds those of wordPressLiveOwn the website had once it was
+	// closed, by name, and KeptOwn reads them.
+	KeepOwn(id string, files map[string][]byte) error
+	KeptOwn(id string) (map[string][]byte, error)
+	// KeepDatabase adds the database as it is now, and LoadKept puts that back
+	// in place of what the database has then. KeptDatabase: it is there.
+	KeepDatabase(ctx context.Context, r record, db string, l backupLeftover) error
+	KeptDatabase(id, db string) bool
+	LoadKept(ctx context.Context, r record, db string, l backupLeftover) error
+	// DropWayBack removes it; WaysBack are the accounts that have one.
+	DropWayBack(id string) error
+	WaysBack() []string
 }
 
 // wordPressCopySource is what the check found.
@@ -72,12 +111,12 @@ func (s *store) checkWordPressCopy(ctx context.Context, id string, in WordPressC
 	// The copy gets the same disk limit, which can have been made smaller than
 	// what the website takes.
 	if err = wordPressCopyFitsPlan(r, found.files); err == nil {
-		err = s.wordPressCopies.Fits(r, found.files, found.database)
+		err = s.wordPressCopies.Fits(wordPressCopyNeed(found.files, found.database))
 	}
 	if err != nil {
 		return WordPressCopyCheck{}, err
 	}
-	return WordPressCopyCheck{Version: found.version, FilesBytes: found.files, DatabaseBytes: found.database, NeedBytes: wordPressCopyNeed(found.files, found.database)}, nil
+	return WordPressCopyCheck{Version: found.version, FilesBytes: found.files, DatabaseBytes: found.database, NeedBytes: wordPressCopyNeed(found.files, found.database).total()}, nil
 }
 
 func wordPressCopyFitsPlan(r record, files uint64) error {
@@ -196,7 +235,7 @@ func (s *store) copyWordPress(ctx context.Context, id string, in WordPressCopyIn
 		err = wordPressCopyFitsPlan(to, found.files)
 	}
 	if err == nil {
-		err = s.wordPressCopies.Fits(to, found.files, found.database)
+		err = s.wordPressCopies.Fits(wordPressCopyNeed(found.files, found.database))
 	}
 	if err == nil {
 		err = s.wordPressCopies.Empty(work, to, in.DBName)
@@ -317,6 +356,15 @@ func (s *store) wordPressCopyRun(work context.Context, step string, run func(con
 func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, fromDB, toDB string) error {
 	s.backupMu.Lock()
 	defer s.backupMu.Unlock()
+	return s.withLeftover(ctx, []string{fromDB, toDB}, func(l backupLeftover) error {
+		return s.wordPressCopies.Database(ctx, from, to, fromDB, toDB, nil, l)
+	})
+}
+
+// withLeftover runs one step with a staging folder and a temporary user for
+// each database, all on the leftover list before they are made. The caller
+// holds backupMu.
+func (s *store) withLeftover(ctx context.Context, dbs []string, step func(backupLeftover) error) error {
 	if err := s.cleanBackupLeftovers(ctx); err != nil {
 		return err
 	}
@@ -325,7 +373,7 @@ func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, from
 		return err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
-	for _, db := range []string{fromDB, toDB} {
+	for _, db := range dbs {
 		if l.Users[db], err = restoreUserName(); err != nil {
 			return err
 		}
@@ -334,7 +382,7 @@ func (s *store) copyWordPressDatabase(ctx context.Context, from, to record, from
 		return err
 	}
 	defer s.finishLeftover(l)
-	return s.wordPressCopies.Database(ctx, from, to, fromDB, toDB, l)
+	return step(l)
 }
 
 // closeWordPressCopy gives the copy what closes folders of the source: the
@@ -352,7 +400,9 @@ func (s *store) closeWordPressCopy(ctx context.Context, from, to record, actor, 
 	if err != nil {
 		return err
 	}
-	rules.Public, rules.checked = to.Ownership.Public, time.Time{}
+	// The copy's own folder was empty at any earlier check of it, also one that
+	// began after the source's.
+	rules.Public, rules.checked = to.Ownership.Public, time.Now()
 	s.mu.Lock()
 	err = s.installAccess(ctx, map[string]siteAccess{to.Account.ID: rules}, false)
 	kept := sameAccess(s.access[to.Account.ID], rules)

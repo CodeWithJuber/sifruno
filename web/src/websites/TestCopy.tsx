@@ -9,12 +9,15 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { allowanceLine, hasRoom, makerProblem } from "@/lib/reseller-websites";
-import { copyHas, copyOfWords, hasCopiesWords, heldOnCopy, notCopied, notPutLive, stillGoesOut, suggestedCopyDomain } from "@/lib/test-copy";
+import { copyHas, copyOfWords, goesLive, hasCopiesWords, heldOnCopy, notCopied, stillGoesOut, suggestedCopyDomain } from "@/lib/test-copy";
 import { checkDomain, copyButton, createTestCopy, refusedField } from "@/lib/wordpress-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { useShell } from "@/shell/context";
 import { BusyButton } from "@/websites/busy-button";
 import { useAllowance } from "@/websites/MakeWebsites";
+import { CopyRow, PutLiveButton, PutLiveDialog, PutLiveStatus, usePutLiveRight } from "@/websites/PutLive";
+import type { PutLiveState } from "@/websites/PutLive";
+import type { Named } from "@/lib/put-live";
 import { problemFrom, useHostName } from "@/websites/state";
 
 // A test copy of a WordPress website (lib/test-copy.ts): what two websites are
@@ -43,23 +46,36 @@ export function CopyLines({ site }: { site: WebsiteDetail }) {
 }
 
 // The Overview's section. makes: whether this login makes websites; without
-// it, only a copy has the section, to say what is held on it.
-export function TestCopySection({ site, makes }: { site: WebsiteDetail; makes: boolean }) {
+// it, only a copy and a website that has one have the section. live is how
+// putting a copy live goes, or went last.
+export function TestCopySection({ site, makes, live }: { site: WebsiteDetail; makes: boolean; live: PutLiveState }) {
   const ids = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [putting, setPutting] = useState<Named>();
   const field = useRef<HTMLInputElement>(null);
+  const right = usePutLiveRight(site);
   const of = site.copy_of;
   // A copy is made from the website itself, unless only the copy is left.
   const offers = makes && (!of || of.deleted);
+  const own = of ? right.copies[0] : undefined;
   return <section className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4 md:p-5" aria-labelledby={`${ids}-heading`} data-testid="test-copy">
-    <SectionHeader id={`${ids}-heading`} title="Test copy" level={3} actions={offers && <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="test-copy-open">Make a test copy</Button>}>
+    <SectionHeader id={`${ids}-heading`} title="Test copy" level={3} actions={(offers || own) && <>
+      {own && <PutLiveButton copy={own} state={live} onOpen={setPutting} />}
+      {offers && <Button variant="outline" size="sm" onClick={() => setOpen(true)} data-testid="test-copy-open">Make a test copy</Button>}
+    </>}>
       {of ? heldOnCopy : copyHas}
     </SectionHeader>
     {of && <div className="flex max-w-prose flex-col gap-2 text-sm text-foreground" data-testid="test-copy-facts">
       <div>{stillGoesOut}</div>
-      <div>{notPutLive}</div>
+      {own && <div>{goesLive}</div>}
     </div>}
+    {right.why && <div className="max-w-prose text-sm text-foreground wrap-anywhere" data-testid="put-live-not-here">{right.why}</div>}
+    {!of && right.copies.length > 0 && <ul aria-label="Test copies" className="m-0 flex list-none flex-col divide-y divide-border p-0" data-testid="put-live-copies">
+      {right.copies.map((copy) => <CopyRow key={copy.account_id} copy={copy} state={live} onOpen={setPutting} />)}
+    </ul>}
+    <PutLiveStatus state={live} />
+    <PutLiveDialog site={site} copy={putting} state={live} onClose={() => setPutting(undefined)} />
     {offers && <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg" initialFocus={field} data-testid="test-copy-dialog">
         <CopyForm site={site} field={field} busy={busy} setBusy={setBusy} />
@@ -123,7 +139,7 @@ function CopyForm({ site, field, busy, setBusy }: { site: WebsiteDetail; field: 
       <Fact>{heldOnCopy}</Fact>
       <Fact>{stillGoesOut}</Fact>
       <Fact>{notCopied}</Fact>
-      <Fact>{notPutLive}</Fact>
+      <Fact>{goesLive}</Fact>
     </ul>
     {problem && <ProblemAlert problem={problem} testId="test-copy-problem" />}
     <DialogFooter>

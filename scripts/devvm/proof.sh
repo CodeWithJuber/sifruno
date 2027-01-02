@@ -15,7 +15,7 @@ OUT="${SIFRUNO_PROOF_OUT:-$REPO/artifacts/devvm}"
 
 usage() {
   cat <<'USAGE'
-usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | locked-backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews [OLD-HOSTBROKER] | terminal | mcp | container | folder-guard | translations | white-label | status-page | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
+usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | migrate-cpanel [whm|cert|archive|php] | migrate-directadmin | migrate-cyberpanel | migrate-plesk | migrate-mail [whm|file] | broker-web | broker-wordpress | broker-site-actions | site-domains | domain-certificates [hour] | files | backups | locked-backups | lost-server | broker-isolation | account-limits | site-tools | wordpress-wizard | wordpress-updates | wordpress-login | staging | copy-live | phpmyadmin | whm-token | whmcs-module | fossbilling-module | panel-shell | panel-screens | plans | admins | customer-login | customer-people | servers | customer-resellers | reseller-websites | several-websites | website-use | services | try-again | git-deploy | git-previews [OLD-HOSTBROKER] | terminal | mcp | container | folder-guard | translations | white-label | status-page | panelctl-websites | apps | installer-sshd | create-recovery | device-change [OLD-HOSTBROKER] | htaccess-reload | dns | dns-import | customer-mail-dns | email-health | dnssec | email | outgoing-email | mail-auto | mail-queue | ai-help | aihelp-auto | webmail | web-user | temporary-https | update-rollback | uninstall | security-ban [panel-install] | update-release OLD.tar.gz vX.Y.Z | admin-reset | security-waf | own-certificate | security-malware | security-advice
   broker-sftp   Proof 2: the root broker creates a regular Linux user and the
                 user signs in over SFTP with a broker-managed key. With
                 extra-accounts (for example 105) it also creates that many
@@ -300,6 +300,30 @@ usage: proof.sh broker-sftp [extra-accounts] | wordpress-ols | migrate-verify | 
                 after 75 minutes and deletes its websites. Needs Node,
                 Playwright's Chromium (or SIFRUNO_PROOF_CHROME), the web
                 packages and the internet from the VM.
+  copy-live     A test copy of a WordPress website is put live over it: without
+                backup storage it does not start, and the page says how to set
+                it up. With "Everything" the website shows what was changed on
+                the copy, and with "Files only" it keeps its database and its
+                uploads. It answers 503 only meanwhile, and keeps its address,
+                wp-config.php, folder and search engine setting; nothing of the
+                copy's address, folder or held mail is in it. The page leads to
+                the backup made just before, and restoring it brings back what
+                was there. Then the Panel helper is restarted in the middle,
+                and the panel is killed in the middle: both times the website
+                is put back by itself as it was, the first time with every
+                order that visitors made until it was closed, while PHP is set
+                to never look again at a file it has read. A website that
+                cannot be put back, with 40 MB left in its disk limit, says so,
+                is not backed up, and is whole again after "Put the website
+                back". One that is opened by hand meanwhile, and whose
+                wp-config.php is then deleted, is left alone until that button
+                is pressed. A folder that only the copy closes is closed on the
+                website too, and an uploads folder that is a link is refused
+                with "Files only". On
+                https with a certificate of its own, a copy whose pages fail
+                there does not stay live. A customer without the copy is
+                refused. Stops itself after 180 minutes and deletes its
+                websites. Needs the same as staging, and openssl.
   whm-token     Root makes and revokes WHM API tokens with panelctl while the
                 panel runs as its own user: each counts at the next request.
                 While the panel cannot read the list, or it is damaged, no
@@ -2343,12 +2367,13 @@ GUEST
     echo "Transcript: $transcript (screenshots in $run/)"
     [ ! -e "$stage/failed" ]
     ;;
-  staging)
+  staging | copy-live)
+    what="$1"
     stage="$(mktemp -d)"
     tunnel=""
     guest_run=/opt/sifruno-proof/staging.guest.sh
     stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-    guest="/var/lib/sifpanel/staging-$stamp"
+    guest="/var/lib/sifpanel/$what-$stamp"
     domain="stag$$.proof.test"
     # A run that stops early still has its websites, panel and broker taken
     # away, and the VM's PHP settings put back.
@@ -2378,20 +2403,21 @@ GUEST
       "$HERE/vm.sh" put "$stage/$file" "$guest/$file"
     done
     # The guest runs this release's LSCache stores step from install.sh;
-    # wordpress-updates.guest.sh starts the broker and the panel, and
-    # wordpress-login.guest.sh takes the websites away.
+    # wordpress-updates.guest.sh starts the broker and the panel,
+    # wordpress-login.guest.sh takes the websites away, and
+    # panel-screens.guest.sh lets the broker's key into the backup storage.
     "$HERE/vm.sh" put "$REPO/scripts/install/install.sh" /opt/sifruno-proof/install.sh
-    for file in wordpress-updates wordpress-login staging; do
+    for file in wordpress-updates wordpress-login panel-screens staging; do
       "$HERE/vm.sh" put "$HERE/proofs/$file.guest.sh" "/opt/sifruno-proof/$file.guest.sh"
     done
-    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/wordpress-updates.guest.sh /opt/sifruno-proof/wordpress-login.guest.sh $guest_run; restorecon -R /opt/sifruno-proof"
+    "$HERE/vm.sh" ssh "chmod 0755 /opt/sifruno-proof/hostbroker /opt/sifruno-proof/brokerdrive /opt/sifruno-proof/install.sh /opt/sifruno-proof/wordpress-updates.guest.sh /opt/sifruno-proof/wordpress-login.guest.sh /opt/sifruno-proof/panel-screens.guest.sh $guest_run; restorecon -R /opt/sifruno-proof"
     cat > "$stage/guest" <<GUEST
 #!/usr/bin/env bash
 exec "$HERE/vm.sh" ssh "$guest_run\$(printf ' %q' "\$@")"
 GUEST
     chmod 0755 "$stage/guest"
     mkdir -p "$OUT"
-    run="$OUT/staging-$stamp"
+    run="$OUT/$what-$stamp"
     transcript="$run.txt"
     # The panel binds the guest's loopback only; reach it through SSH on the
     # same port number, so the browser's Origin matches the panel's address.
@@ -2401,7 +2427,7 @@ GUEST
     {
       if "$HERE/vm.sh" ssh "$guest_run start $guest $port"; then
         for _ in $(seq 30); do curl -fs -o /dev/null "http://127.0.0.1:$port/" && break; sleep 1; done
-        (cd "$REPO" && node scripts/devvm/proofs/staging.qa.mjs "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
+        (cd "$REPO" && node "scripts/devvm/proofs/$what.qa.mjs" "http://127.0.0.1:$port" "$stage/state/operator/access.key" "$run" "$domain" \
           "$stage/guest" "${SIFRUNO_PROOF_CHROME:-}") || touch "$stage/failed"
       else
         touch "$stage/failed"

@@ -70,14 +70,19 @@ func (m *Manager) CopyServerNow(actor string) error {
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		m.copyServer(context.Background(), actor, "Copy now on the Backups page", started)
+		var result ServerCopy
+		_ = m.inTurn(context.Background(), func() (err error) {
+			result, err = m.copyServer(context.Background(), actor, "Copy now on the Backups page", started)
+			return err
+		})
+		m.serverCopied(result)
 	}()
 	return nil
 }
 
 // nightlyServerCopy makes the night's copy unless it was made or tried. It
-// answers false when the panel is stopping, so that the copy is tried again
-// when it is back.
+// answers false when the panel is stopping, or the server has no turn for it, so
+// that the copy is tried again.
 func (m *Manager) nightlyServerCopy(ctx context.Context, night string) bool {
 	m.mu.Lock()
 	done := m.own == nil || m.st.ServerCopyNight == night
@@ -90,8 +95,13 @@ func (m *Manager) nightlyServerCopy(ctx context.Context, night string) bool {
 		return true // the one a person started is tonight's too
 	}
 	work, cancel := context.WithTimeout(ctx, m.siteLimit)
-	m.copyServer(work, "scheduler", "Nightly copy", started)
+	result, err := m.copyServer(work, "scheduler", "Nightly copy", started)
 	cancel()
+	if putOff(err) {
+		m.end(serverCopyJob, nil)
+		return false
+	}
+	m.serverCopied(result)
 	if ctx.Err() != nil {
 		return false
 	}
@@ -103,8 +113,8 @@ func (m *Manager) nightlyServerCopy(ctx context.Context, night string) bool {
 }
 
 // copyServer packs the panel's state, has the broker copy it with its own,
-// and records the result. The caller has marked the copy as running.
-func (m *Manager) copyServer(ctx context.Context, actor, reason string, started BackupJob) {
+// and answers the result, unrecorded. The caller has marked the copy as running.
+func (m *Manager) copyServer(ctx context.Context, actor, reason string, started BackupJob) (ServerCopy, error) {
 	result := ServerCopy{StartedAt: started.StartedAt, Actor: actor}
 	var made hostaccounts.ServerCopy
 	err := m.own.Pack()
@@ -124,9 +134,14 @@ func (m *Manager) copyServer(ctx context.Context, actor, reason string, started 
 		result.Status, result.Snapshot, result.Bytes = "succeeded", made.ID, made.Bytes
 		result.Message = "The server's own settings were copied to the backup storage."
 	}
+	return result, err
+}
+
+// serverCopied ends the running copy with its result.
+func (m *Manager) serverCopied(result ServerCopy) {
 	m.end(serverCopyJob, func(st *state) {
 		st.ServerCopy = &result
-		if err == nil {
+		if result.Status == "succeeded" {
 			st.GoodServerCopy = &result
 		}
 	})

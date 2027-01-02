@@ -1,7 +1,9 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Website backups with restic, kept off the server on an SFTP storage
@@ -107,8 +110,10 @@ type BackupError struct {
 func (e *BackupError) Error() string        { return "backup " + e.Step + " failed" }
 func (e *BackupError) Is(target error) bool { return target == ErrBackupFailed }
 
-// The steps a BackupError can name. The panel explains each one.
-var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place", "locked", "not_locked", "plain"}
+// The steps a BackupError can name. The panel explains each one. "wait": other
+// backup operations had the lock, and nothing was begun (takeBackupLock).
+// "closed": the website answers 503, half filled from its test copy.
+var backupSteps = []string{"target", "in_use", "connect", "password", "repository", "database", "space", "dump", "state", "backup", "snapshot", "restore", "copy", "import", "objects", "config", "compare", "check", "prune", "place", "locked", "not_locked", "plain", "wait", "closed"}
 
 // BackupTargetInput names the SFTP storage server. KnownHosts is the
 // server's host key as ssh-keyscan prints it: one or more lines of
@@ -221,6 +226,23 @@ type RestoreInput struct {
 	// beforeCopy is the broker's own: it ends what writes into the home, just
 	// before the files go there. After an error nothing goes there.
 	beforeCopy func() error
+	// clear, when set, runs after that: what a closed website has of its test
+	// copy goes before the first file is written, so both never have to fit.
+	clear func() error
+	// copied runs once the files are in the home, whatever comes after them.
+	copied func()
+	// back is the broker's own too: a website goes back to how it was before a
+	// test copy was put live (undoWordPressLive).
+	back *websiteBack
+}
+
+// websiteBack is a restore of public_html alone, over a website that answers
+// 503: nothing else of the home is unpacked, and public_html/wp-config.php, which
+// opens the website, is left to the caller. keep are folders of public_html that
+// stay as they are. need is what the staged files take.
+type websiteBack struct {
+	keep []string
+	need uint64
 }
 
 // RestoreResult says what was restored.
@@ -549,6 +571,37 @@ func snapshotsArgs(id string) []string {
 	return []string{"snapshots", "--json", "--no-lock", "--host", backupHost, "--tag", accountTag(id)}
 }
 
+// forgetOneArgs removes snapshots by their full IDs, as forgetArgs would.
+func forgetOneArgs(ids []string) []string {
+	return append([]string{"forget", "--json", "--prune"}, ids...)
+}
+
+// pruneList is what restic answers that forgetArgs would remove, by full ID.
+func pruneList(out []byte) ([]string, bool) {
+	var groups []struct {
+		Remove []struct {
+			ID string `json:"id"`
+		} `json:"remove"`
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return nil, true // restic says nothing when there is no backup at all
+	}
+	start := strings.Index(string(out), "[")
+	if start < 0 || json.NewDecoder(strings.NewReader(string(out[start:]))).Decode(&groups) != nil {
+		return nil, false
+	}
+	var ids []string
+	for _, g := range groups {
+		for _, s := range g.Remove {
+			if !snapshotIDPattern.MatchString(s.ID) {
+				return nil, false
+			}
+			ids = append(ids, s.ID)
+		}
+	}
+	return ids, true
+}
+
 func forgetArgs() []string {
 	return []string{"forget", "--json", "--host", backupHost, "--keep-within", keepAllWithin, "--keep-daily", strconv.Itoa(keepDaily), "--keep-weekly", strconv.Itoa(keepWeekly), "--prune"}
 }
@@ -644,6 +697,29 @@ func dbObjectsSQL(db string) string {
 		" UNION ALL SELECT 'trigger' FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=" + q +
 		" UNION ALL SELECT 'routine' FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=" + q +
 		" UNION ALL SELECT 'event' FROM information_schema.EVENTS WHERE EVENT_SCHEMA=" + q + ";\n"
+}
+
+// databaseContentsSQL lists a database's tables and views, the name in hex: it
+// may hold any character.
+func databaseContentsSQL(db string) string {
+	return "SELECT IF(TABLE_TYPE='VIEW','view','table'), HEX(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=" + sqlString(db) + " ORDER BY TABLE_NAME;\n"
+}
+
+// dropContentsSQL drops what databaseContentsSQL listed, for a client whose user
+// may change that one database only.
+func dropContentsSQL(listed string) (string, error) {
+	var out strings.Builder
+	out.WriteString("SET FOREIGN_KEY_CHECKS=0;\n")
+	for line := range strings.Lines(listed) {
+		kind, coded, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		name, err := hex.DecodeString(coded)
+		if err != nil || len(name) == 0 || !utf8.Valid(name) || bytes.IndexByte(name, 0) >= 0 || kind != "table" && kind != "view" {
+			return "", ErrUnavailable
+		}
+		out.WriteString("DROP " + strings.ToUpper(kind) + " IF EXISTS `" + strings.ReplaceAll(string(name), "`", "``") + "`;\n")
+	}
+	out.WriteString("SET FOREIGN_KEY_CHECKS=1;\n")
+	return out.String(), nil
 }
 
 // restoreArgs restores a snapshot, or one folder of it, into target. The
@@ -860,4 +936,20 @@ func backupDetail(out []byte, secrets ...string) string { return installDetail(o
 
 func backupFailed(step string, out []byte, secrets ...string) error {
 	return &BackupError{Step: step, Detail: backupDetail(out, secrets...)}
+}
+
+// errNotItsBackup: the storage answered, and has no such snapshot of the account.
+var errNotItsBackup = &BackupError{Step: "snapshot", Detail: "That backup is not one of this site's backups."}
+
+// alsoFailed is one error for two parts of a restore that may both have
+// failed: the first one's step, and what both say.
+func alsoFailed(first, second error) error {
+	if first == nil {
+		return second
+	}
+	var a, b *BackupError
+	if errors.As(first, &a) && errors.As(second, &b) {
+		return &BackupError{Step: a.Step, Detail: backupDetail([]byte(a.Detail + " Also: " + strings.TrimPrefix(b.Detail, restoredBut)))}
+	}
+	return first
 }

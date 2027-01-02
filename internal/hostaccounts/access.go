@@ -35,7 +35,8 @@ import (
 //
 // A website's rules are checked:
 //   - at every restart of the .htaccess watcher (htaccess_watch.go): every
-//     live website, outside the store lock, then the site list is
+//     live website that is not being filled from its test copy
+//     (store_wordpress_live.go), outside the store lock, then the site list is
 //     installed under it (reloadForHtaccess). The watcher's first restart,
 //     one quiet period after the broker starts, checks the websites made
 //     before this release;
@@ -274,7 +275,10 @@ func (s *store) accessTargets() ([]record, error) {
 		if r.Pending != nil {
 			return nil, errHoldsEveryChange
 		}
-		if _, served := servedWeb(r); served && r.Account.State == "active" {
+		// A website that is being filled from its test copy, or stopped
+		// halfway, has half of each one's .htaccess files: it keeps the rules
+		// it was closed with until it is whole.
+		if _, served := servedWeb(r); served && r.Account.State == "active" && !s.liveFilling[r.Account.ID] {
 			out = append(out, r)
 		}
 	}
@@ -288,6 +292,7 @@ func (s *store) accessTargets() ([]record, error) {
 // also makes OpenLiteSpeed read the changed .htaccess files' rewrite rules.
 // A website whose check fails keeps the rules it had.
 func (s *store) reloadForHtaccess(ctx context.Context) error {
+	s.followLiveFilling(ctx)
 	live, err := s.accessTargets()
 	if err != nil {
 		return err
@@ -303,6 +308,8 @@ func (s *store) reloadForHtaccess(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// One that was closed for its copy while it was checked.
+	maps.DeleteFunc(found, func(id string, _ siteAccess) bool { return s.liveFilling[id] })
 	return s.installAccess(ctx, found, true)
 }
 

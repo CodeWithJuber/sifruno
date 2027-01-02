@@ -530,6 +530,9 @@ func handlerWithWebPreview(s *store, preview WebPreviewService) http.Handler {
 			// A test copy of a WordPress (http_wordpress_copy.go), on the
 			// request's own context: it ends with its caller.
 			serveWordPressCopy(w, r, s)
+		case wordPressLiveRoutePattern.MatchString(r.URL.Path):
+			// That copy put live (http_wordpress_live.go), the same way.
+			serveWordPressLive(w, r, s)
 		case containerRoutePattern.MatchString(r.URL.Path):
 			serveContainer(ctx, w, r, s)
 		case mailMovePattern.MatchString(r.URL.Path):

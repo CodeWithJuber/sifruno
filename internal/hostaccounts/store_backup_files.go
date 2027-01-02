@@ -105,8 +105,11 @@ func (s *store) restoreBackupFile(ctx context.Context, id string, in RestoreFile
 		return none, err
 	}
 	defer s.endInstall(id)
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return none, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()

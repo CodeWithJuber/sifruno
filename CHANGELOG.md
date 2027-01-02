@@ -13,15 +13,15 @@ firewall or sign-in blocking on afterwards.
 
 ### Added
 
-- **The panel in Arabic, laid out from right to left.** Choose العربية as the
-  language on your account page. The menu moves to the right, and lists, forms,
-  menus and arrows follow. The same screens are translated as in Roman Urdu and
-  Hindi: the sign-in screen, the menus, the customer's Home, the Websites list
-  and the names of actions in search. The other screens are still in English and
-  read correctly in the right-to-left page; domains, paths, commands and log
-  lines stay from left to right. Counts take the right Arabic plural, and search
-  takes Arabic words with or without the hamza. No native speaker has checked
-  the Arabic yet ([docs/translations.md](docs/translations.md)).
+- **How safe is this server.** The **Security** page opens with a score, such as
+  "7 of 10 checks are good", and the checks that need work first. Each says what
+  was found, why it matters, and opens the screen that puts it right: two-step
+  sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
+  versions, updates, the web application firewall, certificates, backups, the
+  weekly malware scan, unused API tokens and alerts. What the panel could not
+  read is "Not known" and counts neither way. An admin can set a check aside
+  with a reason, and bring it back. Nothing new is asked of the server or of
+  the internet for it.
 - **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
   a name, a PNG or WebP logo, where customers get help and an accent colour.
   Customers and the sign-in page then show it in place of Sifruno, and the
@@ -36,6 +36,29 @@ firewall or sign-in blocking on afterwards.
   open the website's Email page to give the mailbox a new password. Subjects and
   texts are never read. On a server that hosts email, the update gives Sifruno
   the right to manage the queue.
+- **Put a test copy live.** A test copy's page and its website's page have
+  **Put this copy live**: the website is filled from the copy. Choose
+  **Everything**, files and database, or **Files only**, which leaves the
+  website's database and uploads alone. The dialog says what is lost on the live
+  website with each: with Everything, every order, comment and post that came
+  since the copy was made. The website is backed up first, so backup storage must
+  be set up; it reads "being updated" (503) only while it is filled, and keeps its
+  domains, certificates, database password, protected folders, PHP version, email
+  and DNS. When a step fails, or the panel restarts, the website is put back by
+  itself: its files from that backup, and its database with every order that came
+  until it was closed. If that cannot be done yet, the panel goes on trying, and
+  the page has **Put the website back**. A website that somebody has opened
+  meanwhile is never changed by itself: you put it back, or choose **Keep it as it
+  is**. Afterwards the page leads to that backup, which is the way back. Whoever has both websites can do it, customers too.
+- **The panel in Arabic, laid out from right to left.** Choose العربية as the
+  language on your account page. The menu moves to the right, and lists, forms,
+  menus and arrows follow. The same screens are translated as in Roman Urdu and
+  Hindi: the sign-in screen, the menus, the customer's Home, the Websites list
+  and the names of actions in search. The other screens are still in English and
+  read correctly in the right-to-left page; domains, paths, commands and log
+  lines stay from left to right. Counts take the right Arabic plural, and search
+  takes Arabic words with or without the hamza. No native speaker has checked
+  the Arabic yet ([docs/translations.md](docs/translations.md)).
 - **Previews of pull requests.** For a website that takes its files from Git, an
   admin can turn on previews under **Files**, **Deploy from Git**. Each pull
   request from a branch of the same repository then gets its files at an address

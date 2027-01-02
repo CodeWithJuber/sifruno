@@ -102,8 +102,9 @@ export const pages: readonly Page[] = [
   { id: "customer", path: "/customers/logins/$username", label: msg("Customer"), title: msg("Customer"), subtitle: "", icon: UserRound, testId: "nav-customer", parent: "customers", pattern: /^\/customers\/logins\/[^/]+$/ },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: msg("Plans"), title: msg("Plans"), subtitle: "Limits for websites, and what their customers can use, under one name such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
-  // What customers asked their host for (customers/RequestsPage.tsx): admins only.
-  { id: "requests", path: "/requests", label: msg("Requests"), title: msg("Requests"), subtitle: "", icon: Inbox, testId: "nav-requests", menu: "main", group: "hosting", keywords: "asked wants support ticket question answer waiting" },
+  // What customers asked their host for (customers/RequestsPage.tsx): an
+  // admin's customers, or a reseller's own.
+  { id: "requests", path: "/requests", label: msg("Requests"), title: msg("Requests"), subtitle: "", icon: Inbox, testId: "nav-requests", menu: "main", group: "hosting", keywords: "asked wants support ticket question answer waiting", needs: ["GET /api/v1/my-customer-requests"] },
   // Which website's email: its own page is in the website's panel (site-email).
   { id: "email", path: "/email", label: msg("Email"), title: msg("Email"), subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder automatic reply vacation spam filter junk smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.
@@ -179,7 +180,7 @@ export function websitePage(page: Page | undefined): boolean {
 // admin viewing the panel as a customer. The server decides what a customer
 // may do; this only shapes the menu and keeps admin pages out of the way.
 // Admins see Account too. A reseller is a customer with customers of its own
-// (the session says so), and has Customers as well.
+// (the session says so), and has Customers and Requests as well.
 export type MenuRole = "admin" | "customer" | "reseller";
 
 // The pages an emailed or handed-over link opens: they need no session.
@@ -196,7 +197,7 @@ export function customerPage(p: Page): boolean {
 // progress of its websites; the pages say so when an admin does not let it
 // make any.
 export function opensFor(p: Page, role: MenuRole): boolean {
-  return role === "admin" || customerPage(p) || (role === "reseller" && (p.id === "customers" || p.id === "new-website" || p.id === "website-job"));
+  return role === "admin" || customerPage(p) || (role === "reseller" && (p.id === "customers" || p.id === "requests" || p.id === "new-website" || p.id === "website-job"));
 }
 
 // makes: whether the viewer makes websites (makesWebsites in

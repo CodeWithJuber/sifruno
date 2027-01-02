@@ -337,8 +337,11 @@ export function CertificatesView() {
   return <CertificatesPage />;
 }
 
+// What an admin's customers ask for, or a reseller's own: a change of who
+// looks starts the page again.
 export function RequestsView() {
-  return <RequestsPage />;
+  const { viewer } = useShell();
+  return <RequestsPage key={viewer.restricted ? "own" : "all"} mine={viewer.restricted} />;
 }
 
 export function MailQueueView() {

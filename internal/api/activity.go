@@ -317,7 +317,8 @@ var activityVariants = map[string][]string{
 	"save-status-page":     {"on", "off"},
 	"write-status-message": {"problem", "maintenance"},
 	// The answer to a customer's request, without the note.
-	"answer-customer-request": {"done", "declined"},
+	"answer-customer-request":    {"done", "declined"},
+	"answer-my-customer-request": {"done", "declined"},
 	// The weekly malware scan of every website.
 	"change-malware-weekly": {"on", "off"},
 

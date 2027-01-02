@@ -1,0 +1,68 @@
+# 2027-01-02 dev VM run: proof.sh mcp, an AI assistant that reads the server's websites with an API token: 49 passed, 0 failed
+# The panel and the Panel helper of branch claude/fix-slow-service-list (775d4555, on main 23380505).
+# The same proof on the code before it (17ece377) passed 48 and failed 1: the server's health said that the services are not known. Systemd took about 4 seconds for the list of which services start with the server, and the panel waited 3.
+# The assistant is the proof's own client, which speaks the protocol: no AI product was connected.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:40117 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. A WordPress website and an admin in a browser
+PASS  the access key signs in on the server
+PASS  the admin is set up
+PASS  the WordPress website is made
+PASS  a token of each scope is made
+
+## 2. Off, as on every new server
+PASS  the switch is off
+PASS  off: nothing runs out at the side at 1440 and 390 px, both directions
+PASS  /mcp answers as an unknown address does, with a token and without
+
+## 3. On, and what an assistant reads
+PASS  the switch in Settings turns it on
+PASS  on: nothing runs out at the side at 1440 and 390 px, both directions
+PASS  the page names the address it was opened at
+PASS  the example is JSON with a place for the token
+PASS  the switch's file is the panel's alone
+PASS  the server says which versions it speaks
+PASS  each token gets the tools of its scope
+PASS  the website is listed, with its versions
+PASS  its disk use is what the panel measures
+PASS  its error log is read, newest lines last
+PASS  without the password, the visitor's address and the domain
+PASS  and is marked as text not to be trusted
+PASS  the server's health is read from the server
+PASS  its backups are listed, or why not
+PASS  a Look only token sees the server at a glance
+
+## 4. The older form, and over HTTPS
+PASS  initialize agrees on the older version, without a session
+PASS  its notification is taken and a ping answered
+PASS  a tool answers
+PASS  the HTTPS listener answers the same
+
+## 5. What is refused
+PASS  no token: 401
+PASS  a made-up token: 401
+PASS  a browser's session instead of a token: 401
+PASS  another website's page: 403
+PASS  more than 64 KiB: 413
+PASS  GET, for there is no stream: 405
+PASS  DELETE, for there is no session: 405
+PASS  a method that does not exist: 404
+PASS  a tool of another scope is none
+PASS  an unknown argument and an unknown website are said
+PASS  a token may not read or turn the switch
+PASS  the token list says when the assistant last asked
+PASS  a revoked token is refused at once
+
+## 6. Off again, and the record
+PASS  the switch in Settings turns it off
+PASS  /mcp is an unknown address again
+PASS  Activity has one line for on and one for off
+PASS  no token is in the panel's state, its log or the journal
+PASS  no page reports a script error
+PASS  the proof's website is deleted
+
+all checks passed

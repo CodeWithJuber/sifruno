@@ -122,7 +122,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | What each of your servers runs, and with a second token: suspend, resume and make websites on another server. Deleting one stays with that server's own panel | Built, not yet run on the dev VM (`proof.sh servers`) |
 | An app in a container on a website, for other languages than PHP: an admin names an image, and it answers at the website's domain. Opt-in with `--containers` | Done: [run](proofs/README.md#an-app-in-a-container-on-the-dev-vm) |
 | Joomla or Nextcloud in "New website": two apps from a fixed list, each updated from its own admin pages | Done: [run](proofs/README.md#joomla-and-nextcloud-from-new-website-on-the-dev-vm) |
-| AI assistants (MCP): one connects with an API token and asks about the server's websites. It only reads. Off until an admin turns it on | Built, not yet run on the dev VM (`proof.sh mcp`) |
+| AI assistants (MCP): one connects with an API token and asks about the server's websites. It only reads. Off until an admin turns it on | Done: [run](proofs/ai-assistants-vm/mcp.txt) |
 | A terminal in the browser, on a website's page and as its own user, for admins | Done, off until an admin turns it on: [run](proofs/README.md#a-terminal-on-a-website-on-the-dev-vm) |
 
 ## Waiting for a decision

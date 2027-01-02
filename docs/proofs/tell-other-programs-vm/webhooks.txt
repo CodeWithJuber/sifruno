@@ -1,0 +1,94 @@
+# 2027-01-02 dev VM run: proof.sh webhooks: 71 passed, 0 failed
+# The panel and the Panel helper of branch claude/feat-event-webhooks (41da2ebf, on main 96d2c70a).
+# The receiver is a program in the VM. Not run here: a real outside service, and the events of backups, restores and plans (Go tests cover those).
+PASS  the receiver listens
+PASS  hooks.proof.test leads to the receiver and nowhere else
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  the broker runs
+PASS  the panel answers on 127.0.0.1:53875 as sifpanel
+PASS  the panel answers over HTTPS for panel.sifruno.test
+PASS  the start-up note says customers sign in over HTTPS
+
+## 1. An admin adds a program
+PASS  the access key signs in
+PASS  the admin is set up
+PASS  no program is told of anything to start with
+PASS  form: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the page shows a secret of 32 bytes
+PASS  after that neither the secret nor the address is on the page or in an answer
+
+## 2. A test, signed
+PASS  the receiver got it at the address, with a signature it made itself
+PASS  signed for now
+PASS  and marked as a test
+
+## 3. A website and a customer: one message for each thing that happened
+PASS  nothing is told of it before it is made
+PASS  the website wh94031.proof.test is made
+PASS  website.created: its id, domain and kind, and that an admin did it
+PASS  customer.created: the username and nothing else
+PASS  the website is suspended
+PASS  website.suspended: whose website it is
+PASS  the website is active
+PASS  website.resumed: whose website it is
+PASS  the customer's sign-in is turned off
+PASS  customer.turned_off: the username and nothing else
+PASS  the customer's sign-in is turned on
+PASS  customer.turned_on: the username and nothing else
+
+## 4. Nobody else can read or change it
+PASS  the customer is signed in
+PASS  an API token is made, and works elsewhere
+PASS  an API token is refused (GET webhooks)
+PASS  the customer is refused (GET webhooks)
+PASS  an API token is refused (POST secret)
+PASS  the customer is refused (POST secret)
+PASS  an API token is refused (POST remove)
+PASS  the customer is refused (POST remove)
+
+## 5. The receiver refuses a message, and the panel restarts
+PASS  the customer is removed
+PASS  customer.removed came, and was refused
+PASS  the page says that it is tried again
+PASS  waiting: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+PASS  the event that waits is on the disk
+PASS  private to the panel's user
+  panel 10707 then 11538, told to stop at 1798894155640
+PASS  the message arrived after the restart
+PASS  under the same id, with the same words
+PASS  signed anew for its own time
+PASS  not before its time
+PASS  nothing waits any more, and nothing is failing
+
+## 6. The secret is replaced
+PASS  the page shows another secret
+PASS  another admin renames the program
+PASS  a form from before that is refused, and the change stays
+PASS  the name is put back
+PASS  the website is deleted
+PASS  website.deleted: signed with the new secret and the old one
+PASS  told: nothing runs out at the side at 1440 and 390 px, light and dark, both directions
+
+## 7. Turned off, and removed
+PASS  the program is turned off
+PASS  a website is made again
+PASS  and nothing is sent
+PASS  the program is removed
+
+## 8. What is kept where
+PASS  each thing that happened was told of once, and nothing else was
+PASS  every message had a signature of the secret that was shown
+PASS  Activity has each change
+PASS  without the address or a secret
+PASS  there is an address and two secrets to look for
+PASS  the settings' folder is sifpanel's and private (0700, files 0600)
+PASS  the panel's log holds neither the address nor a secret
+PASS  nor does the journal
+PASS  no page error
+
+RESULT: all checks passed
+PASS  the broker deletes the website wh94031.proof.test
+PASS  its files are gone
+PASS  hooks.proof.test leads nowhere
+PASS  the network namespace is gone
+PASS  this proof's folders are gone

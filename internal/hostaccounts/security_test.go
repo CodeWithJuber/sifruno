@@ -654,6 +654,23 @@ func TestManyBlockedAddressesBreakNothing(t *testing.T) {
 	}
 }
 
+// The mail server's name is in PanelHosts too, so the list says nothing
+// about the panel's port.
+func TestThePanelsPortIsKnownByItsOwnOption(t *testing.T) {
+	s, _ := securityStore(t)
+	s.web = &WebOptions{ServerUser: "nobody", PanelHosts: []string{"mail.example.test"}}
+	if open := s.openingFor(securityHost{}, []int{22}); slices.Contains(open.ports, "8443/tcp") || !slices.Equal(s.coveredServices(), []string{"ssh"}) {
+		t.Fatalf("a panel on loopback only: %+v %v", open, s.coveredServices())
+	}
+	s.web, s.panelPublic = nil, true
+	if open := s.openingFor(securityHost{}, []int{22}); !slices.Contains(open.ports, "8443/tcp") || !slices.Equal(s.coveredServices(), []string{"ssh", "panel"}) {
+		t.Fatalf("a public panel: %+v %v", open, s.coveredServices())
+	}
+	if files := s.signinFilesFor([]int{22}, nil); !bytes.Contains(files.jails, []byte("[sifruno-panel]")) {
+		t.Fatalf("no jail for the panel:\n%s", files.jails)
+	}
+}
+
 func TestTurningTheFirewallOnOpensSSHFirst(t *testing.T) {
 	s, f := securityStore(t)
 	var refused *SecurityRefusedError
@@ -669,7 +686,9 @@ func TestTurningTheFirewallOnOpensSSHFirst(t *testing.T) {
 		t.Fatal("the firewall was started without the SSH port")
 	}
 	f.sshErr, f.ssh = nil, []int{2222}
-	s.web = &WebOptions{ServerUser: "nobody", PanelHosts: []string{"panel.example.test"}}
+	// A panel opened by its IP address, or by a name without a certificate,
+	// has no PanelHosts.
+	s.panelPublic = true
 	st, err := s.startFirewall(context.Background(), "admin")
 	if err != nil || !st.Firewall.Running || len(f.opened) != 1 {
 		t.Fatalf("%+v %v", st, err)

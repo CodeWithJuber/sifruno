@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"sifruno/internal/customerrequests"
+	"sifruno/internal/outmail"
 )
 
 // requestRig is the brand's rig: an admin, a reseller (agency) with a person
@@ -365,11 +366,11 @@ func TestTheAnswerToAnOldRequestIsShown(t *testing.T) {
 		x := requestsIn[WebsiteRequests](t, r.must(t, r.cafe, "POST", r.send, requestBody("disk", ""))).Items[0]
 		// Times are kept to the second.
 		at = at.Add(time.Second)
-		if _, err := r.requests.Answer(x.ID, "done", "", "admin", 1, at); err != nil {
+		if _, err := r.requests.Answer(x.ID, "done", "", "admin", false, 1, at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.requests.Answer(old.ID, "declined", "Sorry", "admin", 1, at.Add(time.Second)); err != nil {
+	if _, err := r.requests.Answer(old.ID, "declined", "Sorry", "admin", false, 1, at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	got := r.mine(t, r.cafe).Items
@@ -389,5 +390,60 @@ func TestRequestOfAWebsiteTakenOffItsCustomer(t *testing.T) {
 	r.must(t, r.admin, "POST", "/api/v1/session/customers/cafe/websites", map[string]any{"websites": []string{other.AccountID}})
 	if all := r.all(t); all.Open != 1 || !all.Items[0].CustomerThere || all.Items[0].CustomerReads {
 		t.Fatalf("%+v", all)
+	}
+}
+
+// The admin has the answer emailed; what it reads names the address only while
+// the customer can read the answer, and the customer learns of none of it.
+func TestAnAnswerIsEmailedWhenTheAdminAsks(t *testing.T) {
+	r := newRequestRig(t)
+	ms, err := outmail.Open(filepath.Join(realTempDir(t), "outmail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.all(t).MailSet {
+		t.Fatal("no account is saved")
+	}
+	r.options.Outmail = outmail.NewMailer(ms)
+	r.handler = New(r.options)
+	r.must(t, r.admin, "POST", outgoingEmailPath, accountBody(0))
+	r.must(t, r.admin, "POST", "/api/v1/session/customers/cafe/profile", map[string]string{"name": "Cafe", "email": "cafe@example.test"})
+	sent := requestsIn[WebsiteRequests](t, r.must(t, r.cafe, "POST", r.send, requestBody("disk", ""))).Items[0]
+	all := r.all(t)
+	if !all.MailSet || all.Items[0].Email != "cafe@example.test" || all.Items[0].Told != "" {
+		t.Fatalf("the admin reads %+v", all)
+	}
+	answer := answerBody("done", "", 1)
+	answer["email"] = "yes"
+	refused(t, "email is true or false", r.ask(r.admin, "POST", customerRequestsPath+"/"+sent.ID+"/answer", answer), 422, "")
+	answer["email"] = true
+	if got := requestsIn[CustomerRequest](t, r.must(t, r.admin, "POST", customerRequestsPath+"/"+sent.ID+"/answer", answer)); got.Told != "waiting" || got.Revision != 2 {
+		t.Fatalf("answered: %+v", got)
+	}
+	if raw := r.must(t, r.cafe, "GET", r.read, nil); strings.Contains(raw, "told") || strings.Contains(raw, "email") || strings.Contains(raw, "@") {
+		t.Fatalf("the customer reads too much: %s", raw)
+	}
+
+	asked, err := r.requests.All(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, found := RequestReader(r.options.Operator, asked[0].Website, asked[0].Customer)
+	if !found || to.Address != "cafe@example.test" || to.Name != "Cafe" {
+		t.Fatalf("goes to %+v %v", to, found)
+	}
+	// An earlier login of that name, and a website it does not have.
+	before := asked[0].Customer
+	before.Since = before.Since.Add(-time.Hour)
+	if to, found := RequestReader(r.options.Operator, asked[0].Website, before); found {
+		t.Errorf("an earlier login: %+v", to)
+	}
+	if to, found := RequestReader(r.options.Operator, strings.Repeat("d", 32), asked[0].Customer); found {
+		t.Errorf("another website: %+v", to)
+	}
+	// Its sign-in is off: it reads nothing, so nothing is sent.
+	r.must(t, r.admin, "POST", "/api/v1/session/customers/cafe/state", map[string]any{"disabled": true})
+	if got := r.all(t).Items[0]; got.Email != "" {
+		t.Fatalf("with its sign-in off: %+v", got)
 	}
 }

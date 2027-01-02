@@ -786,8 +786,12 @@ func run() error {
 			malwareWeekly = nil
 		}
 	}
-	// An email about a customer's request, to the same addresses.
+	// An email about a customer's request, to the same addresses, and to the
+	// customer about the answer.
 	requestMail := &customerrequests.Notifier{Store: requests, Mailer: mailer, Admins: alertAddresses, Panel: access.PublicAddress,
+		Reader: func(website string, who customerrequests.Customer) (customerrequests.Reader, bool) {
+			return api.RequestReader(access, website, who)
+		},
 		Name: func(username string) string { c, _ := access.CustomerHost(username); return c.Name },
 		Log:  func(line string) { fmt.Fprintln(os.Stderr, line) }}
 	// CPU and memory use of each account, read from its cgroup by the panel

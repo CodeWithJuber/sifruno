@@ -98,18 +98,18 @@ func TestSendAnswerAndRead(t *testing.T) {
 		t.Errorf("another website: %+v", got)
 	}
 
-	done, err := s.Answer(first.ID, StateDone, " You have 10 GB now. ", "admin", 1, now.Add(time.Hour))
+	done, err := s.Answer(first.ID, StateDone, " You have 10 GB now. ", "admin", false, 1, now.Add(time.Hour))
 	if err != nil || done.State != StateDone || done.Note != "You have 10 GB now." || done.AnsweredBy != "admin" || done.Revision != 2 || !done.ClosedAt.Equal(now.Add(time.Hour)) {
 		t.Fatalf("%+v %v", done, err)
 	}
 	// A second admin had the page open.
-	if seen, err := s.Answer(first.ID, StateDeclined, "No", "other", 1, now); !errors.Is(err, ErrStale) || seen.Note != "You have 10 GB now." {
+	if seen, err := s.Answer(first.ID, StateDeclined, "No", "other", false, 1, now); !errors.Is(err, ErrStale) || seen.Note != "You have 10 GB now." {
 		t.Fatalf("a second answer: %+v %v", seen, err)
 	}
-	if _, err := s.Answer(second.ID, StateDone, "", "admin", 7, now); !errors.Is(err, ErrStale) {
+	if _, err := s.Answer(second.ID, StateDone, "", "admin", false, 7, now); !errors.Is(err, ErrStale) {
 		t.Fatalf("a revision nobody saw: %v", err)
 	}
-	if _, err := s.Answer(second.ID, StateWithdrawn, "", "admin", 1, now); err == nil {
+	if _, err := s.Answer(second.ID, StateWithdrawn, "", "admin", false, 1, now); err == nil {
 		t.Fatal("an admin withdrew a request")
 	}
 	if err := s.Withdraw(first.ID, siteA, alice, now); !errors.Is(err, ErrAnswered) {
@@ -147,7 +147,7 @@ func TestWithdraw(t *testing.T) {
 	if raw, _ := os.ReadFile(s.Path()); strings.Contains(string(raw), "secret") {
 		t.Fatal("the text is still in the file")
 	}
-	if _, err := s.Answer(r.ID, StateDone, "", "admin", 1, now); !errors.Is(err, ErrWithdrawn) {
+	if _, err := s.Answer(r.ID, StateDone, "", "admin", false, 1, now); !errors.Is(err, ErrWithdrawn) {
 		t.Fatalf("answered a withdrawn request: %v", err)
 	}
 	// After a day nothing of it is left.
@@ -167,7 +167,7 @@ func TestTheSameRequestTwiceIsOne(t *testing.T) {
 		t.Fatal("other words are another request")
 	}
 	// Once it is answered the customer may ask again.
-	if _, err := s.Answer(first.ID, StateDone, "", "", 1, now); err != nil {
+	if _, err := s.Answer(first.ID, StateDone, "", "", false, 1, now); err != nil {
 		t.Fatal(err)
 	}
 	if again := mustSend(t, s, ask(alice, siteA, KindDisk, "5 GB"), now); again.ID == first.ID {
@@ -294,7 +294,7 @@ func TestADamagedFileIsNeverReadAsEmpty(t *testing.T) {
 			}
 			_, readErr := s.All(now)
 			_, sendErr := s.Send(ask(alice, siteA, KindDisk, ""), now)
-			_, answerErr := s.Answer(siteA, StateDone, "", "", 1, now)
+			_, answerErr := s.Answer(siteA, StateDone, "", "", false, 1, now)
 			for _, err := range []error{readErr, sendErr, answerErr, s.Withdraw(siteA, siteB, alice, now), s.Forget(siteB)} {
 				if !errors.Is(err, ErrUnreadable) {
 					t.Errorf("%v", err)
@@ -338,7 +338,7 @@ func TestChangesAtOnce(t *testing.T) {
 	var mu sync.Mutex
 	answered := 0
 	run(20, func(i int) {
-		_, err := s.Answer(all[0].ID, StateDone, fmt.Sprint(i), "", 1, now)
+		_, err := s.Answer(all[0].ID, StateDone, fmt.Sprint(i), "", false, 1, now)
 		mu.Lock()
 		defer mu.Unlock()
 		if err == nil {
@@ -363,7 +363,7 @@ func TestADayAfterTheClockWasAhead(t *testing.T) {
 	s := openStore(t)
 	for range MaxDay {
 		r := mustSend(t, s, ask(alice, siteA, KindDisk, ""), now.Add(30*Day))
-		if _, err := s.Answer(r.ID, StateDone, "", "admin", 1, now.Add(30*Day)); err != nil {
+		if _, err := s.Answer(r.ID, StateDone, "", "admin", false, 1, now.Add(30*Day)); err != nil {
 			t.Fatal(err)
 		}
 	}

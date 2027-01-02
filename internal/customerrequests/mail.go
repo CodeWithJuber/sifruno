@@ -3,13 +3,20 @@ package customerrequests
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"sifruno/internal/alerts"
 	"sifruno/internal/outmail"
 )
 
-// The email to the admins about a new request: to the addresses that get
+// Two kinds of email. One tells a customer that its request was answered, when
+// the admin who answers wants that (Request.Told): once, to the address on the
+// customer's login. It says what was asked for and how it was answered, never
+// what anybody wrote: that is in the panel, behind the sign-in.
+//
+// The other tells the admins about a new request: to the addresses that get
 // alerts by email, at most one an hour. It names the customer, the website
 // and what is asked for, and never the customer's own words: an email passes
 // through other people's servers, and the page has the text.
@@ -19,6 +26,9 @@ const (
 	// tickEvery is how often the loop looks for a request whose email had to
 	// wait for the hour, or did not go out.
 	tickEvery = 5 * time.Minute
+	// tellFor is how long an email to a customer is tried again when it did
+	// not go out for now.
+	tellFor = Day
 )
 
 // asksFor is each kind after "asks for".
@@ -34,7 +44,15 @@ type Sender interface {
 	Send(ctx context.Context, m outmail.Message) outmail.Result
 }
 
-// Notifier writes to the admins about new requests.
+// Reader is the customer an answer is emailed to.
+type Reader struct {
+	Name, Address string
+	// SignsIn: setup is done, so the panel's address is of use to it.
+	SignsIn bool
+}
+
+// Notifier writes to the admins about new requests, and to customers about
+// answers.
 type Notifier struct {
 	Store  *Store
 	Mailer Sender
@@ -44,17 +62,31 @@ type Notifier struct {
 	Admins func() []string
 	Name   func(username string) string
 	Panel  func() string
+	// Reader answers where an email to the customer about the website goes;
+	// none when it has no address, or can no longer read the answer.
+	Reader func(website string, who Customer) (Reader, bool)
 	Log    func(string)
 	// Now is for tests.
 	Now func() time.Time
+	// tries is when each answer whose email did not go out is tried next, and
+	// how often it was. A restart tries at once.
+	tries map[string]try
+	// settled: what was on its way when the panel last stopped is noted.
+	settled bool
 }
 
-// Run sends until ctx ends: at once for a new request when the hour allows,
-// else when it is over.
+type try struct {
+	failed int
+	next   time.Time
+}
+
+// Run sends until ctx ends: about an answer at once, and about a new request
+// at once when the hour allows, else when it is over.
 func (n *Notifier) Run(ctx context.Context) {
 	t := time.NewTicker(tickEvery)
 	defer t.Stop()
 	for {
+		n.tellCustomers(ctx)
 		n.tell(ctx)
 		select {
 		case <-ctx.Done():
@@ -69,10 +101,7 @@ func (n *Notifier) Run(ctx context.Context) {
 // last one is an hour old. The time is written down before the email goes, so
 // neither a restart nor a mail server that refuses makes a second one.
 func (n *Notifier) tell(ctx context.Context) {
-	now := time.Now()
-	if n.Now != nil {
-		now = n.Now()
-	}
+	now := n.now()
 	to := n.Admins()
 	if len(to) == 0 || ctx.Err() != nil {
 		return
@@ -107,6 +136,186 @@ func (n *Notifier) tell(ctx context.Context) {
 	if err := n.Store.mailed(open); err != nil {
 		n.Log("customer requests: " + err.Error())
 	}
+}
+
+func (n *Notifier) now() time.Time {
+	if n.Now != nil {
+		return n.Now()
+	}
+	return time.Now()
+}
+
+const (
+	whyNoReader = "The customer has no email address on its login, its sign-in is off, or it can no longer open this website."
+	whyAddress  = "The email address on the customer's login cannot be used. Change it on the customer's page."
+	whyStopped  = "The panel stopped while the email was being sent."
+	whyTooLong  = "The panel tried for a day."
+)
+
+// tellCustomers emails the customers whose request was answered and who are to
+// be told. An email that did not go out for now is tried again later, for a
+// day after the answer.
+func (n *Notifier) tellCustomers(ctx context.Context) {
+	now := n.now()
+	if !n.settled {
+		if err := n.Store.settleTold(); err != nil {
+			n.Log("customer requests: no answer was emailed: " + err.Error())
+			return
+		}
+		n.settled = true
+	}
+	waiting, err := n.Store.toTell()
+	if err != nil {
+		n.Log("customer requests: no answer was emailed: " + err.Error())
+		return
+	}
+	if n.tries == nil {
+		n.tries = map[string]try{}
+	}
+	for id := range n.tries {
+		if !slices.ContainsFunc(waiting, func(r Request) bool { return r.ID == id }) {
+			delete(n.tries, id)
+		}
+	}
+	for _, r := range waiting {
+		if ctx.Err() != nil {
+			return
+		}
+		last := n.tries[r.ID]
+		if now.Before(last.next) {
+			continue
+		}
+		told, why, account := n.tellCustomer(ctx, r)
+		if told == ToldWaiting && now.Sub(r.ClosedAt) >= tellFor {
+			told, why = ToldFailed, whyTooLong+" "+why
+		}
+		if told == ToldWaiting {
+			last.failed++
+			last.next = now.Add(alerts.RetryWait(last.failed))
+			n.tries[r.ID] = last
+		}
+		if told != ToldSent {
+			n.Log("customer requests: an email to a customer about an answer: " + told + ": " + why)
+		}
+		if err := n.Store.told(r.ID, told, why); err != nil {
+			n.Log("customer requests: " + err.Error())
+			return
+		}
+		if account {
+			// The account or the server is at fault: the others would fail
+			// the same.
+			return
+		}
+	}
+}
+
+// tellCustomer sends one email. It is noted as on its way before it goes, so
+// that a panel that stops meanwhile sends no second one (settleTold).
+func (n *Notifier) tellCustomer(ctx context.Context, r Request) (told, why string, account bool) {
+	to, found := n.Reader(r.Website, r.Customer)
+	if !found {
+		return ToldFailed, whyNoReader, false
+	}
+	address, err := outmail.PlainAddress(to.Address)
+	if err != nil {
+		return ToldFailed, whyAddress, false
+	}
+	if err := n.Store.told(r.ID, toldSending, r.ToldWhy); err != nil {
+		return ToldWaiting, err.Error(), true
+	}
+	to.Address = address
+	result := n.Mailer.Send(ctx, n.answerMessage(r, to))
+	switch {
+	case result.Delivered:
+		return ToldSent, "", false
+	case result.Kind == outmail.KindUnknown:
+		return ToldUnknown, result.Reason, result.Account
+	case (result.Kind == outmail.KindRecipient || result.Kind == outmail.KindMessage) && !result.ForNow:
+		return ToldFailed, result.Reason, false
+	}
+	return ToldWaiting, result.Reason, result.Account
+}
+
+// toTell answers the requests whose customer is still to be told, the ones
+// answered first on top.
+func (s *Store) toTell() ([]Request, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	waiting := slices.DeleteFunc(v.Requests, func(r Request) bool { return r.Told != ToldWaiting })
+	slices.SortStableFunc(waiting, func(a, b Request) int { return a.ClosedAt.Compare(b.ClosedAt) })
+	return waiting, nil
+}
+
+// settleTold notes, when the loop starts, that nobody knows of the emails that
+// were on their way when the panel stopped.
+func (s *Store) settleTold() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.read()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range v.Requests {
+		if r := &v.Requests[i]; r.Told == toldSending {
+			r.Told, r.ToldWhy, changed = ToldUnknown, whyStopped, true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.write(v)
+}
+
+// told notes how the email went. A request that is gone meanwhile, with its
+// website, needs no note. The revision stays: the answer is the same.
+func (s *Store) told(id, told, why string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, err := s.read()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(v.Requests, func(r Request) bool { return r.ID == id })
+	if i < 0 || v.Requests[i].Told == told && v.Requests[i].ToldWhy == why {
+		return nil
+	}
+	v.Requests[i].Told, v.Requests[i].ToldWhy = told, why
+	return s.write(v)
+}
+
+// answerMessage is the email to the customer, in plain text.
+func (n *Notifier) answerMessage(r Request, to Reader) outmail.Message {
+	name := strings.TrimSpace(to.Name)
+	if name == "" {
+		name = r.Customer.Username
+	}
+	subject := "Your host answered your request: " + r.Domain
+	if len(subject) > 200 { // a domain may have 253 letters
+		subject = "Your host answered your request"
+	}
+	asked := "your request"
+	if r.Kind != KindOther {
+		asked += " for " + asksFor[r.Kind]
+	}
+	answer := "It is done."
+	if r.State == StateDeclined {
+		answer = "It was declined."
+	}
+	if r.Note != "" {
+		answer += " There is a note for you with the answer."
+	}
+	where := "You find the answer on the website's Overview in your website panel."
+	if p := strings.TrimRight(n.Panel(), "/"); p != "" && to.SignsIn {
+		where = "Read the answer on the website's Overview in your website panel: " + p + "/websites/sites/" + r.Website
+	}
+	text := "Hello " + name + ",\n\nYour host answered " + asked + " about the website " + r.Domain + ". " + answer + "\n\n" + where + "\n\n" +
+		"You get this email because you asked your host for something from the panel.\n"
+	return outmail.Message{To: to.Address, Subject: subject, Text: text}
 }
 
 // claimMail answers the newest request no email counted yet and the ids of

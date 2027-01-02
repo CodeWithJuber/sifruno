@@ -75,19 +75,24 @@ type CustomerRequest struct {
 	CustomerThere bool   `json:"customer_there" doc:"False when that login was removed since."`
 	CustomerReads bool   `json:"customer_reads" doc:"False when the customer can no longer open the website, so it does not read an answer: its login was removed, or the website was taken off it."`
 	AnsweredBy    string `json:"answered_by,omitempty" doc:"The admin who answered. Left out while it is open, and when that was done with the server's access key, which names nobody."`
+	Email         string `json:"email" doc:"Where an email to the customer about the answer goes: the address on its login. Empty when it has none, its sign-in is off, or it does not read an answer."`
+	Told          string `json:"told,omitempty" enum:"waiting,sent,failed,unknown" doc:"How the email to the customer about the answer went. Left out when none was asked for."`
+	ToldWhy       string `json:"told_why,omitempty" doc:"Why it did not go out, or has not yet."`
 	Revision      uint64 `json:"revision" doc:"An answer names it as expected_revision."`
 }
 
 // CustomerRequests are every customer's.
 type CustomerRequests struct {
-	Open  int               `json:"open" doc:"How many wait for an answer."`
-	Items []CustomerRequest `json:"items" doc:"Newest first."`
+	Open    int               `json:"open" doc:"How many wait for an answer."`
+	MailSet bool              `json:"mail_set" doc:"Whether an account for outgoing email is saved, so that an answer can be emailed."`
+	Items   []CustomerRequest `json:"items" doc:"Newest first."`
 }
 
 // CustomerRequestAnswerBody answers a request.
 type CustomerRequestAnswerBody struct {
 	State            string  `json:"state" doc:"done or declined."`
 	Note             string  `json:"note" doc:"What the customer reads with it, at most 500 letters; empty for none."`
+	Email            bool    `json:"email,omitempty" doc:"Also email the customer that there is an answer. The email has neither the note nor what the customer wrote."`
 	ExpectedRevision *uint64 `json:"expected_revision" doc:"The revision GET answered; a request answered since is kept as it is (409)."`
 }
 
@@ -122,7 +127,7 @@ func allowedCustomerRequestsMutation(r *http.Request) bool {
 
 // customerRequestAnswerFields are the answer's keys for
 // prepareStrictJSONWithin.
-var customerRequestAnswerFields = []wizardField{{name: "state"}, {name: "note"}, {name: "expected_revision", whole: true}}
+var customerRequestAnswerFields = []wizardField{{name: "state"}, {name: "note"}, {name: "email", flag: true, optional: true}, {name: "expected_revision", whole: true}}
 
 // tokenRefusedRequests is true on a website's requests, whatever the method.
 func tokenRefusedRequests(p string) bool {
@@ -243,14 +248,29 @@ func websiteRequestOf(r customerrequests.Request) WebsiteRequest {
 	return out
 }
 
+// RequestReader is where an email about the answer goes: the customer that
+// asked, while it has the website, its sign-in is on and it has an address.
+func RequestReader(m *operator.Manager, website string, who customerrequests.Customer) (customerrequests.Reader, bool) {
+	if c, found := m.CustomerHost(who.Username); !found || !c.Since.Equal(who.Since) {
+		return customerrequests.Reader{}, false
+	}
+	for _, owner := range m.WebsiteOwners(website) {
+		if owner.Username == who.Username {
+			return customerrequests.Reader{Name: owner.Name, Address: owner.Email, SignsIn: owner.SignsIn}, true
+		}
+	}
+	return customerrequests.Reader{}, false
+}
+
 func customerRequestOf(o Options, r customerrequests.Request) CustomerRequest {
 	c, found := o.Operator.CustomerHost(r.Customer.Username)
 	there := found && c.Since.Equal(r.Customer.Since)
 	if !there {
 		c.Name = ""
 	}
+	to, _ := RequestReader(o.Operator, r.Website, r.Customer)
 	return CustomerRequest{WebsiteRequest: websiteRequestOf(r), AccountID: r.Website, Domain: r.Domain, Customer: r.Customer.Username,
-		CustomerName: c.Name, CustomerThere: there, CustomerReads: there && o.Operator.CustomerHasWebsite(r.Customer.Username, r.Website), AnsweredBy: r.AnsweredBy, Revision: r.Revision}
+		CustomerName: c.Name, CustomerThere: there, CustomerReads: there && o.Operator.CustomerHasWebsite(r.Customer.Username, r.Website), AnsweredBy: r.AnsweredBy, Email: to.Address, Told: r.Told, ToldWhy: r.ToldWhy, Revision: r.Revision}
 }
 
 func registerCustomerRequests(a huma.API, o Options) {
@@ -319,6 +339,9 @@ func registerCustomerRequests(a huma.API, o Options) {
 				return nil, customerRequestError(ctx, o, err)
 			}
 			out := &customerRequestsOutput{Body: CustomerRequests{Items: []CustomerRequest{}}}
+			if o.Outmail != nil {
+				_, out.Body.MailSet, _ = o.Outmail.Account()
+			}
 			for _, r := range all {
 				if r.State == customerrequests.StateOpen {
 					out.Body.Open++
@@ -330,7 +353,7 @@ func registerCustomerRequests(a huma.API, o Options) {
 
 	huma.Register(a, huma.Operation{OperationID: "answer-customer-request", Method: http.MethodPost, Path: customerRequestsPath + "/{request_id}/answer", MaxBodyBytes: maxRequestBody, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Answer a customer's request",
-		Description: "An admin's own session only, with Origin and the CSRF header. Marks an open request done or declined, with a note the customer reads or none. It changes nothing on the website. A request that was answered or withdrawn since stays as it is (409)."},
+		Description: "An admin's own session only, with Origin and the CSRF header. Marks an open request done or declined, with a note the customer reads or none. With email true the panel also emails the customer that there is an answer, a moment later; told says how that went. It changes nothing on the website. A request that was answered or withdrawn since stays as it is (409)."},
 		func(ctx context.Context, in *customerRequestAnswerInput) (*customerRequestOutput, error) {
 			if err := customerRequestsAdmin(ctx, o); err != nil {
 				return nil, err
@@ -339,7 +362,7 @@ func registerCustomerRequests(a huma.API, o Options) {
 				return nil, huma.Error422UnprocessableEntity(requestAnswerNotWhole)
 			}
 			p, _ := requestPrincipal(ctx)
-			answered, err := o.Requests.Answer(in.RequestID, in.Body.State, in.Body.Note, p.Admin, *in.Body.ExpectedRevision, time.Now())
+			answered, err := o.Requests.Answer(in.RequestID, in.Body.State, in.Body.Note, p.Admin, in.Body.Email, *in.Body.ExpectedRevision, time.Now())
 			if answered.ID != "" {
 				noteActivityID(ctx, websiteID, answered.Website)
 				noteActivityID(ctx, "domain", answered.Domain)

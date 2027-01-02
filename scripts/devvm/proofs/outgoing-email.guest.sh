@@ -168,6 +168,10 @@ for a in json.load(sys.stdin):
     for what in "has used [0-9]*% of its disk space" "has used all of its disk space"; do
       check "one email to the customer: its website $what" test "$(grep -cE "made-$domain $what" <<<"$listed")" = 1
     done
+    check "one email to the customer: its request is answered" test "$(grep -cF "Your host answered your request: made-$domain" <<<"$listed")" = 1
+    letters="$(client letters "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
+    check "it says what was asked for and that it is done" grep -qF "answered your request for more disk space about the website made-$domain. It is done." <<<"$letters"
+    check "and no email has the words of the customer or the admin" bash -c '! grep -qF "words for the panel only"' <<<"$letters"
     for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done

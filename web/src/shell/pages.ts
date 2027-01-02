@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, MailWarning, Network, Package, Plus, ScrollText, Server, Settings, Shield, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
+import { Archive, ArchiveRestore, CircleArrowUp, Clock, Database, DatabaseBackup, Folder, Globe, History, Home, Inbox, KeyRound, LayoutGrid, ListChecks, LockKeyhole, Mail, MailWarning, Network, Package, Plus, ScrollText, Server, Settings, Shield, ShieldCheck, ShieldUser, Signpost, SquareTerminal, HardDrive, UserRound, Users, ArrowRightLeft } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { SiteTabId } from "../lib/site-page";
 
@@ -21,7 +21,7 @@ const msg = <Text extends string>(text: Text): Text => text;
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "customer" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "requests" | "customer" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -102,6 +102,8 @@ export const pages: readonly Page[] = [
   { id: "customer", path: "/customers/logins/$username", label: msg("Customer"), title: msg("Customer"), subtitle: "", icon: UserRound, testId: "nav-customer", parent: "customers", pattern: /^\/customers\/logins\/[^/]+$/ },
   // The host's named plans, under Customers (Plans.tsx): admins only.
   { id: "plans", path: "/customers/plans", label: msg("Plans"), title: msg("Plans"), subtitle: "Limits for websites, and what their customers can use, under one name such as Starter.", icon: Package, testId: "nav-plans", parent: "customers", keywords: "hosting package packages starter" },
+  // What customers asked their host for (customers/RequestsPage.tsx): admins only.
+  { id: "requests", path: "/requests", label: msg("Requests"), title: msg("Requests"), subtitle: "", icon: Inbox, testId: "nav-requests", menu: "main", group: "hosting", keywords: "asked wants support ticket question answer waiting" },
   // Which website's email: its own page is in the website's panel (site-email).
   { id: "email", path: "/email", label: msg("Email"), title: msg("Email"), subtitle: "", icon: Mail, testId: "nav-email", parent: "websites", keywords: "mail mailbox mailboxes webmail mx forwarder forwarders catch-all autoresponder automatic reply vacation spam filter junk smtp inbox", needs: websitesRead },
   // Backup storage is the job "Backups"; its address stays under /server.

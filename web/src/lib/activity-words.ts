@@ -272,6 +272,12 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-my-brand": "Changed their own brand, for their customers",
   "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
+  // What a customer asks its host for
+  "send-website-request": "Asked the host for something for a website",
+  "withdraw-website-request": "Withdrew a request to the host",
+  "answer-customer-request": "Answered a customer's request",
+  "answer-customer-request:done": "Marked a customer's request as done",
+  "answer-customer-request:declined": "Declined a customer's request",
   "save-status-page": "Turned the status page on or off",
   "save-status-page:on": "Turned the status page on",
   "save-status-page:off": "Turned the status page off",
@@ -297,6 +303,9 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-customer-emails": "Changed the emails to customers about disk space",
   "save-customer-emails:on": "Turned on emails to customers about disk space",
   "save-customer-emails:off": "Turned off emails to customers about disk space",
+  "save-cron-emails": "Changed the emails to customers about failed cron jobs",
+  "save-cron-emails:on": "Turned on emails to customers about failed cron jobs",
+  "save-cron-emails:off": "Turned off emails to customers about failed cron jobs",
   // AI help
   "save-ai-help": "Changed the AI help settings",
   "save-ai-help:on": "Turned AI help on",
@@ -612,7 +621,7 @@ export const keptText = [
 
 // What of the record is about one customer, as the server picks it
 // (activityAbout in internal/api/activity.go).
-export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, and what others changed on them or on the websites it has now. Not shown: websites it no longer has, and what the record keeps without the customer's name, such as making the login, making a website for it or starting to view as it.";
+export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, what others changed on them or on the websites it has now, and the making of the login and, with New website, of those websites. Not shown: websites it no longer has, and the start of a move. Before version 0.9.10 the record did not name the customer when its login was made or an admin started to view the panel as it, so those are missing.";
 export const signInsOfCustomerText = "Shown here: this customer's own login and the people who sign in for it.";
 
 // When the record has nothing to show: a title and a sentence.

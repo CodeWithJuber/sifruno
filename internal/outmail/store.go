@@ -25,6 +25,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/idna"
 	"sifruno/internal/securestate"
 )
 
@@ -125,6 +126,24 @@ func ValidAddress(s string) bool {
 	}
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Name == "" && a.Address == s
+}
+
+// PlainAddress is the address as mail servers take it: a domain in letters
+// other than a to z has such a form (xn--), what is before the @ has none.
+func PlainAddress(address string) (string, error) {
+	local, domain, _ := strings.Cut(address, "@")
+	if strings.ContainsFunc(domain, func(r rune) bool { return r > unicode.MaxASCII }) {
+		plain, err := idna.Lookup.ToASCII(domain)
+		if err != nil {
+			return "", err
+		}
+		domain = plain
+	}
+	out := local + "@" + domain
+	if !ValidAddress(out) {
+		return "", errors.New("not an address the panel can send to")
+	}
+	return out, nil
 }
 
 // settingsOf checks a change and makes the settings it asks for, taking the

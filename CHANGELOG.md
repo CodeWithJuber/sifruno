@@ -14,7 +14,11 @@
   Every action of the customer's row is in the menu at the top.
 - **Activity for one customer.** **All activity** on that page opens **Activity**
   with that customer's changes and sign-ins alone. In the API,
-  `GET /api/v1/activity` takes `customer=USERNAME`.
+  `GET /api/v1/activity` takes `customer=USERNAME`. It starts with the making of
+  its login, and of the websites it has when they were made with **New website**,
+  and has each time an admin started to view the panel as it. What an earlier
+  release recorded of the login and the viewing does not name the customer, and so
+  is not in it.
 - **An old web server shows on the Security page.** "How safe is this server" now
   also looks at the version of OpenLiteSpeed. One with known security holes needs
   work, and the check names the command that updates it. Sifruno leaves a web
@@ -22,11 +26,22 @@
 - **A website's cron jobs say how their last run went.** The **Cron jobs** page
   shows when each job last ran and whether it worked, failed (with its exit
   code and the last lines it printed), was stopped or still runs, and the
-  website's **Overview** names a job that failed. Nobody is emailed. Jobs saved
-  before this update run on as before: press **Save them again** on that page
-  once, and results are kept from each job's next run on. What a failed job
+  website's **Overview** names a job that failed. Jobs saved before this
+  update run on as before: press **Save them again** on that page once, and results are kept from each job's next run on. What a failed job
   printed can hold a password, and everyone who can open the page can read it.
   Going back to an earlier release keeps the jobs running and keeps no results.
+- **Customers can ask their host for more.** On a website's **Overview**, **Ask
+  your host** sends a short request: more disk space, more mailboxes, another PHP
+  version or something else. The admin finds it on the new page **Requests** and
+  answers done or declined with a note, and the customer reads it in the same
+  place. While alerts by email are on, a new request is emailed, at most once an
+  hour. The customer can be emailed that there is an answer. A reseller's customers
+  still use the reseller's contact details.
+- **Customers can be emailed when a cron job of their website fails.** Turn it on
+  in **Settings**, **Alerts**; it is off at first and needs the outgoing email
+  account. One email names the jobs of a website that began to fail, with their
+  schedule, time and exit code, at most one a day for a website. The command and
+  what it printed are never in it, because they can hold passwords.
 
 ### Changed
 
@@ -36,6 +51,11 @@
 
 - When the websites cannot be read on **Customers**, an admin no longer reads
   "Your websites could not be loaded", which is meant for a customer.
+- **Put this copy live** no longer shows its button before both websites are read.
+  Pressed that early, it did nothing and said nothing.
+- **Putting a test copy live, files only, names the link that stops it.** When the
+  uploads folder, or something in it, is a link that leads elsewhere, nothing is
+  changed, as before; the page now says which link.
 - **Update all** for WordPress says that the update is starting until the server
   has taken it. It said "Backing up the website" from the press on, although
   reloading the page at once meant that no update ran.

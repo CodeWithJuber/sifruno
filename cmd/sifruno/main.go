@@ -31,7 +31,9 @@ import (
 	"sifruno/internal/brand"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/cronmail"
 	"sifruno/internal/customernotice"
+	"sifruno/internal/customerrequests"
 	"sifruno/internal/dbhost"
 	"sifruno/internal/dnshost"
 	"sifruno/internal/dnssecond"
@@ -186,6 +188,11 @@ func run() error {
 	}
 	// The notice to every customer, written on Settings.
 	customerNotice, err := customernotice.Open(filepath.Join(dir, "customer-notice"))
+	if err != nil {
+		return err
+	}
+	// What customers ask their host for, and the answers.
+	requests, err := customerrequests.Open(filepath.Join(dir, "customer-requests"))
 	if err != nil {
 		return err
 	}
@@ -738,22 +745,45 @@ func run() error {
 	}
 	alertEvaluator.UseEmail(alertMail, mailer)
 	alertEvaluator.UseLimits(alertLimits)
+	// What customers are told of their host in the panel's emails. Only the
+	// server's own customers and resellers get these, so the brand they see
+	// is the server's. What cannot be read is left out of the message.
+	customersContact := func() hostcontact.Contact {
+		saved, err := hostContact.Read()
+		if err != nil {
+			return hostcontact.Contact{}
+		}
+		over, err := brands.Read(brand.Owner{})
+		if err != nil {
+			return hostcontact.Contact{}
+		}
+		return over.Over(saved.Contact)
+	}
 	// Emails to customers about their websites' disk space: off until an
 	// admin turns them on.
 	if alertWebsites != nil && alertUsage != nil {
 		spaceMail, err = spacemail.Open(spacemail.Config{Dir: filepath.Join(dir, "customer-mail"), Mailer: mailer, Owners: access.WebsiteOwners, Panel: access.PublicAddress,
-			Contact: func() hostcontact.Contact {
-				saved, err := hostContact.Read()
-				if err != nil {
-					return hostcontact.Contact{} // the message goes without it
+			Contact: customersContact, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+		if err != nil {
+			return err
+		}
+	}
+	// Emails to customers about their websites' failed cron jobs: off until
+	// an admin turns them on. Beside the disk space ones, in their folder.
+	var cronMail *cronmail.Sender
+	if tools, ok := hostaccounts.NewClient(*accountsSocket).(cronmail.Broker); ok && *accountsSocket != "" && websiteJobs != nil {
+		cronMail, err = cronmail.Open(cronmail.Config{Dir: filepath.Join(dir, "customer-mail"), Mailer: mailer, Broker: tools, Jobs: websiteJobs,
+			Owners: access.WebsiteOwners, Panel: access.PublicAddress, Contact: customersContact,
+			NoCronPage: func(name string) bool {
+				if name == "" || name == "default" {
+					return false
 				}
-				// Only the server's own customers get these, so the brand
-				// they see is the server's.
-				over, err := brands.Read(brand.Owner{})
+				saved, err := namedPlans.Read()
 				if err != nil {
-					return hostcontact.Contact{}
+					return true // no address that may be refused
 				}
-				return over.Over(saved.Contact)
+				plan, ok := plans.Named(saved.Plans, name)
+				return ok && plan.Without(plans.ToolCron)
 			}, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
 		if err != nil {
 			return err
@@ -763,22 +793,31 @@ func run() error {
 	// on. It writes to the addresses that get alerts by email, while those
 	// are on, and to each website's customers. A setting that cannot be
 	// read leaves it off, never the panel.
+	alertAddresses := func() []string {
+		saved, err := alertMail.Read()
+		if err != nil || !saved.Enabled {
+			return nil
+		}
+		return saved.Addresses()
+	}
 	var malwareWeekly *malwareweekly.Weekly
 	if scanner, ok := hostaccounts.NewClient(*accountsSocket).(malwareweekly.Scanner); ok && *accountsSocket != "" {
 		var weeklyErr error
 		malwareWeekly, weeklyErr = malwareweekly.Open(malwareweekly.Config{Dir: filepath.Join(dir, "malware-weekly"), Scanner: scanner, Mailer: mailer, Owners: access.WebsiteOwners, Panel: access.PublicAddress,
-			Admins: func() []string {
-				saved, err := alertMail.Read()
-				if err != nil || !saved.Enabled {
-					return nil
-				}
-				return saved.Addresses()
-			}, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
+			Admins: alertAddresses, Log: func(line string) { fmt.Fprintln(os.Stderr, line) }})
 		if weeklyErr != nil {
 			fmt.Fprintln(os.Stderr, "weekly malware scan: off:", weeklyErr)
 			malwareWeekly = nil
 		}
 	}
+	// An email about a customer's request, to the same addresses, and to the
+	// customer about the answer.
+	requestMail := &customerrequests.Notifier{Store: requests, Mailer: mailer, Admins: alertAddresses, Panel: access.PublicAddress,
+		Reader: func(website string, who customerrequests.Customer) (customerrequests.Reader, bool) {
+			return api.RequestReader(access, website, who)
+		},
+		Name: func(username string) string { c, _ := access.CustomerHost(username); return c.Name },
+		Log:  func(line string) { fmt.Fprintln(os.Stderr, line) }}
 	// CPU and memory use of each account, read from its cgroup by the panel
 	// itself. Its history is not worth stopping the panel for.
 	var resourceUse *siteuse.Monitor
@@ -838,7 +877,7 @@ func run() error {
 			return err
 		}
 	}
-	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, GitPreviews: gitPreviews, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, StatusPage: statusPage, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, Assistants: assistants, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
+	server.Handler = api.New(api.Options{ResourceUse: resourceUse, UsageHistory: usageHistory, GitAuto: gitDeploys, GitPreviews: gitPreviews, Terminals: terminals, Certificates: siteCertificates, OwnCertificates: ownCertificates, MalwareWeekly: malwareWeekly, PanelHosts: splitHosts(*panelHosts), MailHost: *mailHost, Webmail: *webmail, ServerAddress: *dnsIP, DNSNameservers: zoneNameservers(given, *dnsNS1, *dnsNS2), SecondNameServer: secondNameServer, SecondNameServerAt: secondNameServerAt, Report: compat.Evaluate(b, obligations), Trail: t, Budget: costs, UI: uiFS, Server: monitor, Sites: websiteStore, Operator: access, Accounts: hostaccounts.NewClient(*accountsSocket), WebPreview: hostaccounts.NewWebPreviewClient(*accountsSocket), SitePreviewPort: &previewPort, BackupSchedulerEnabled: *backupScheduler, WHM: whmHandler, Wizard: websiteJobs, Databases: siteDatabases, PhpMyAdmin: sitePhpMyAdmin, Backups: siteBackups, AllowedOrigins: []string{"http://127.0.0.1:" + port, "http://localhost:" + port, "http://[::1]:" + port, "http://127.0.0.1:5173", "http://localhost:5173"}, Migrations: siteMigrations, MailCopies: mailCopies, MigrationLogins: migrationLogins, Releases: updates.New(feed, nil), HostContact: hostContact, Brands: brands, CustomerNotice: customerNotice, Requests: requests, StatusPage: statusPage, SecurityAdvice: securityAdvice, Plans: namedPlans, PHPLimits: phpLimits, Alerts: alertEvaluator, Servers: serverStore, Outmail: mailer, SpaceMail: spaceMail, CronMail: cronMail, Assistants: assistants, AIHelp: aiHelp, AIHelpClient: aiHelpClient, AIHelpAuto: aiHelpAuto, SuspendNotes: suspendNotes, Notes: notes, Activity: activity, SignIns: signIns, PanelAddress: &panelAddress})
 	if remoteServer != nil {
 		// The same API, behind operator.Remote: only the panel's host names,
 		// only TLS, and only admin sessions.
@@ -947,6 +986,14 @@ func run() error {
 		go func() { defer close(mailDone); spaceMail.Run(ctx) }()
 		defer func() { stop(); <-mailDone }()
 	}
+	if cronMail != nil {
+		cronMailDone := make(chan struct{})
+		go func() { defer close(cronMailDone); cronMail.Run(ctx) }()
+		defer func() { stop(); <-cronMailDone }()
+	}
+	requestMailDone := make(chan struct{})
+	go func() { defer close(requestMailDone); requestMail.Run(ctx) }()
+	defer func() { stop(); <-requestMailDone }()
 	if malwareWeekly != nil {
 		weeklyDone := make(chan struct{})
 		go func() { defer close(weeklyDone); malwareWeekly.Run(ctx) }()

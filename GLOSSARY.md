@@ -270,6 +270,10 @@ _Avoid_: notification, warning, monitoring event
 A message an **Admin** writes that every **Customer** reads in its **Panel**, until a time the Admin chose.
 _Avoid_: announcement, banner, broadcast
 
+**Request**:
+What a **Customer** asks its host for about one of its **Websites** from the **Panel**, such as more disk space. An **Admin** marks it done or declined.
+_Avoid_: ticket, case, message
+
 **Status page**:
 A page anyone can open without signing in, which says whether what this **Server** offers works now, and what an **Admin** wrote about a problem or planned maintenance. Off until an **Admin** turns it on.
 _Avoid_: uptime page, health page (**Health** is the **Admin**'s)

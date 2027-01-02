@@ -40,6 +40,7 @@ func (m *Manager) beginViewAs(w http.ResponseWriter, r *http.Request) {
 	m.active[id] = a
 	m.mu.Unlock()
 	m.saveSoon()
+	tellCustomerNamed(r.Context(), input.Username)
 	writeJSON(w, m.publicSession(a, s.Values["csrf"].(string)))
 }
 

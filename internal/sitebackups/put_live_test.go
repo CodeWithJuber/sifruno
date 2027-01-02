@@ -442,7 +442,7 @@ func TestLiveReasons(t *testing.T) {
 			t.Errorf("%s: %q %q", reason, why, next)
 		}
 	}
-	why, _ := n.reason(&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyPlace, Live: true, Detail: "/home/alpha/public_html/wp-content/uploads"})
+	why, _ := n.reason(&hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyPlace, Live: true, Detail: "public_html/wp-content/uploads"})
 	if !strings.Contains(why, "example.com") || !strings.Contains(why, ": wp-content/uploads.") {
 		t.Errorf("a linked uploads folder: %q", why)
 	}

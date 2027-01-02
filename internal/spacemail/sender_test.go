@@ -414,14 +414,6 @@ You get one email when a website has used 80% of its disk space, and one when it
 	}
 }
 
-func TestAddresses(t *testing.T) {
-	for in, want := range map[string]string{"anna@example.com": "anna@example.com", "anna@bücher.example": "anna@xn--bcher-kva.example", "анна@example.com": "", "a b@example.com": "", "anna@exa<mple": ""} {
-		if got, err := plainAddress(in); got != want || (err == nil) != (want != "") {
-			t.Errorf("%s: %q %v", in, got, err)
-		}
-	}
-}
-
 // A great many websites at once, as when the emails are first turned on.
 func TestARoundHasAnEnd(t *testing.T) {
 	f := newFixture(t)

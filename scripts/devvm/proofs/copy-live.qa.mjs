@@ -269,6 +269,14 @@ try {
   check("the copy's domain does not confirm it", await by("put-live-running").count() === 0);
   await shoot("dialog-files");
   guest("watch-start", domain);
+  // The other website is read slowly once: there is no button before it is there.
+  const slow = async (route) => { await sleep(3000); await route.continue(); };
+  await page.route(`**/api/v1/websites/sites/${id}`, slow);
+  await openDialog(copy.account_id);
+  await page.getByText("Reading both websites…").waitFor();
+  check("there is no button to start before both websites are read", await by("put-live-start").count() === 0);
+  await by("put-live-start").waitFor();
+  await page.unroute(`**/api/v1/websites/sites/${id}`, slow);
   need("it starts", await start(copy.account_id, "both") === 202);
   await shows("put-live-running");
   await shoot("running");
@@ -333,12 +341,13 @@ try {
       const php = values(guest("opcache-forever", user, domain));
       check("PHP never looks again at a file it has read, and the website's .user.ini does not count", php.timestamps === "0" && php.seconds !== "" && php.seconds !== "600", JSON.stringify(php));
       guest("order-start", user, domain);
-    }
+    } else guest("marker", user);
     const before = guest("digest", user).split("\n");
     need("it starts", await start(copy.account_id, "both") === 202);
     need("the website is being filled", await reaches(id, "filling"));
+    // Any earlier the website may still be open, and then nothing is put back.
     if (orders) need("its database and files are being replaced", guest("order-wait", user) === "replaced");
-    else await sleep(3000);
+    else need("its files are being replaced", guest("marker-wait", user) === "replaced");
     check("it stops and starts again", guest(what) === "restarted");
     const broken = await result(id);
     check("the website is put back by itself", broken?.website === "restored", `${JSON.stringify(broken)}; a copy that was live before is no proof, so run it again`);

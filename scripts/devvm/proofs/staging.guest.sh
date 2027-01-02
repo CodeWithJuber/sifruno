@@ -364,8 +364,10 @@ HTTPS
     mapfile -d '' args < "/proc/$pid/cmdline"
     kill -KILL "$pid"
     for _ in $(seq 1 60); do pgrep -x sifruno >/dev/null || break; sleep 1; done
+    # "cd && nohup &" would leave a shell that holds this script's output open,
+    # and the proof waits for that.
     # shellcheck disable=SC2016 # the inner shell expands them
-    runuser -u sifpanel -- sh -c 'cd "$1" && shift && nohup "$@" >> panel.log 2>&1 &' sh "$dir" "${args[@]}"
+    runuser -u sifpanel -- sh -c 'cd "$1" || exit 1; shift; nohup "$@" >> panel.log 2>&1 &' sh "$dir" "${args[@]}"
     for _ in $(seq 1 60); do after="$(pgrep -xo sifruno)" && break; sleep 1; done
     if [ -n "${after:-}" ] && [ "$after" != "$pid" ]; then echo restarted; else echo "not restarted"; fi
     ;;

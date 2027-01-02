@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"sifruno/internal/activitylog"
 	"sifruno/internal/operator"
+	"sifruno/internal/wizard"
 )
 
 // Activity (internal/activitylog): the record of changes the panel
@@ -36,10 +37,13 @@ import (
 // routes) or as a create
 // accepted it, so an entry still names a website that was deleted since;
 // "account_id" for the account a create made; "name" and "user" for the
-// database or database user a create made; "wordpress_user" and
+// database or database user a create made; "username" for the customer login
+// that was made, given a website by a billing system, emailed a setup link or
+// viewed as; "wordpress_user" and
 // "wordpress_user_id" for who a website's WordPress was opened as; "server" and
 // "server_domain" for another server of the Servers page and the website
-// changed there. Never a body, query string,
+// changed there; "request_id" for what a customer asked its host for, and its
+// website's "account_id" in the answer's entry. Never a body, query string,
 // header, cookie or CSRF value; so never a password, setup link, webhook
 // address, file content or a file's path inside a website.
 
@@ -78,7 +82,7 @@ type activityInput struct {
 	Cursor   string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
 	Failed   bool   `query:"failed" doc:"Only changes that were refused or failed."`
 	SignIns  bool   `query:"sign_ins" doc:"The record of sign-ins instead: who signed in, when, how and from which address. A refused sign-in is not in it."`
-	Customer string `query:"customer" maxLength:"32" pattern:"^[a-z][a-z0-9._-]{2,31}$" doc:"Only what is about the customer with this username; empty for everyone. Of the changes: those made by its own login and by the people who sign in for it; those others (an admin, a reseller, an API token, the panel itself) made to one of these logins, also while viewing as it; and those anyone made to a website it has now, from before it had it too. Of the sign-ins: those of its own login and of its people. Logins and websites are the ones it has when asked. Not included: a website it no longer has, a person it no longer has (but for what they did to its websites), what an earlier login of the same username did, unless it was to a website the customer has now, and changes recorded without a name to find them by, such as making the login, starting to view as it and making a website for it. 404 when no customer has this username, which a person who signs in for a customer is not."`
+	Customer string `query:"customer" maxLength:"32" pattern:"^[a-z][a-z0-9._-]{2,31}$" doc:"Only what is about the customer with this username; empty for everyone. Of the changes: those made by its own login and by the people who sign in for it; those others (an admin, a reseller, an API token, the panel itself) made to one of these logins, also while viewing as it; and those anyone made to a website it has now, from before it had it too. Of the sign-ins: those of its own login and of its people. Logins and websites are the ones it has when asked. Making a website it has now with New website is among them too; a move of a website to this server starts without a name to find it by, so its start is not. Not included: a website it no longer has, a person it no longer has (but for what they did to its websites), what an earlier login of the same username did, unless it was to a website the customer has now, and making the login or starting to view as it when a release before 0.9.10 recorded that, without the name. 404 when no customer has this username, which a person who signs in for a customer is not."`
 	Limit    int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
 }
 type activityOutput struct{ Body ActivityPage }
@@ -128,8 +132,11 @@ func registerActivity(a huma.API, o Options) {
 					return nil, huma.Error404NotFound(activityNoCustomer)
 				}
 				about := activityAbout{logins: reach.Logins, websites: reach.Websites}
-				if query.Match = about.change; in.SignIns {
+				if in.SignIns {
 					query.Match = about.signIn
+				} else {
+					about.made = websitesMade(o.Wizard, reach.Websites)
+					query.Match = about.change
 				}
 			}
 			page, err := store.List(query)
@@ -158,6 +165,36 @@ func registerActivity(a huma.API, o Options) {
 type activityAbout struct {
 	logins   map[string]time.Time
 	websites []string
+	// made is when New website was asked for each of them, by the domain it
+	// was asked for.
+	made map[string]time.Time
+}
+
+// websiteCreates are the operations of New website. They answer before there
+// is a hosting account to name, so an entry has the domain alone.
+var websiteCreates = []string{"create-wordpress-website", "create-php-website", "create-app-website"}
+
+// madeWithin is the longest from making a job to the entry of its request,
+// which answers as soon as the job is saved.
+const madeWithin = time.Minute
+
+// websitesMade finds when New website was asked for each of the websites. One
+// that came here another way is not in it.
+func websitesMade(runner *wizard.Runner, websites []string) map[string]time.Time {
+	made := map[string]time.Time{}
+	if runner == nil {
+		return made
+	}
+	for _, j := range runner.Succeeded() {
+		if j.Result == nil {
+			continue
+		}
+		at, err := time.Parse(time.RFC3339, j.CreatedAt)
+		if _, has := slices.BinarySearch(websites, j.Result.AccountID); has && err == nil {
+			made[j.Domain] = at.Truncate(time.Second)
+		}
+	}
+	return made
 }
 
 // login reports whether username was one of the customer's logins when e was
@@ -186,6 +223,11 @@ func (c activityAbout) change(e activitylog.Entry) bool {
 		return true
 	}
 	if !strings.HasPrefix(e.Route, "/api/v1/session/admins/") && c.login(e.IDs["username"], e) {
+		return true
+	}
+	// Another website with the same domain was asked for before this one or,
+	// when this one was only partly deleted, long after it.
+	if asked, found := c.made[e.IDs["domain"]]; found && slices.Contains(websiteCreates, e.Operation) && !e.At.Before(asked) && e.At.Sub(asked) < madeWithin {
 		return true
 	}
 	website := e.IDs["account_id"]
@@ -267,9 +309,12 @@ var activityVariants = map[string][]string{
 	"save-mcp":              {"on", "off"},
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
+	"save-cron-emails":     {"on", "off"},
 	"send-ai-help":         {"not-answered"},
 	"save-status-page":     {"on", "off"},
 	"write-status-message": {"problem", "maintenance"},
+	// The answer to a customer's request, without the note.
+	"answer-customer-request": {"done", "declined"},
 	// The weekly malware scan of every website.
 	"change-malware-weekly": {"on", "off"},
 

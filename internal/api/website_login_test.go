@@ -97,7 +97,7 @@ func TestWebsitesLoginEntryNamesTheToken(t *testing.T) {
 		t.Fatalf("make the login: %d %s", w.Code, w.Body.String())
 	}
 	e := a.newest(t)
-	if e.Operation != "ensure-website-customer-login" || e.IDs["token_id"] == "" || strings.Contains(e.IDs["token_id"], "sfr_") {
+	if e.Operation != "ensure-website-customer-login" || e.IDs["username"] != "whmcs-7" || e.IDs["token_id"] == "" || strings.Contains(e.IDs["token_id"], "sfr_") {
 		t.Fatalf("entry: %+v", e)
 	}
 }

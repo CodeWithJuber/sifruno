@@ -22,7 +22,9 @@ import (
 	"sifruno/internal/brand"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/cronmail"
 	"sifruno/internal/customernotice"
+	"sifruno/internal/customerrequests"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/gitpreviews"
 	"sifruno/internal/hostaccounts"
@@ -142,6 +144,9 @@ type Options struct {
 	// CustomerNotice keeps the admin's notice to every customer
 	// (customer_notice.go). Nil answers 503 on its routes.
 	CustomerNotice *customernotice.Store
+	// Requests keeps what customers ask their host for and the answers
+	// (customer_requests.go). Nil answers 503 on its routes.
+	Requests *customerrequests.Store
 	// StatusPage is the page that tells anyone whether the services work,
 	// once an admin turned it on (status_page.go). Nil: there is none, and
 	// the routes that set it answer 503.
@@ -165,6 +170,9 @@ type Options struct {
 	// SpaceMail writes to customers whose website runs out of disk space
 	// (space_mail.go). Nil answers 503 on its routes.
 	SpaceMail *spacemail.Sender
+	// CronMail writes to customers whose website's cron job failed
+	// (cron_mail.go); nil where there are no websites.
+	CronMail *cronmail.Sender
 	// MalwareWeekly scans every website once a week and writes when a scan
 	// finds something (website_malware.go); off until an admin turns it
 	// on. Nil answers 503 on its route.
@@ -258,11 +266,13 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerHostContact(api, o)
 	registerBrand(api, o)
 	registerCustomerNotice(api, o)
+	registerCustomerRequests(api, o)
 	registerStatusPage(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
 	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
+	registerCronMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerMCPSetting(api, o)
@@ -468,7 +478,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isCustomerRequestsPath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -503,6 +513,8 @@ func build(o Options) (http.Handler, *routeMux) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
+			watched := r.Context()
+			r = r.WithContext(operator.WithCustomerNamed(watched, func(username string) { noteActivityID(watched, "username", username) }))
 		}
 		// The status page is for everyone while it is on, signed in or not
 		// (status_page_public.go).
@@ -526,7 +538,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedStatusPageMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedMCPSettingMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedCustomerRequestsMutation(r) || allowedStatusPageMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedMCPSettingMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -536,7 +548,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isCustomerRequestsPath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -799,6 +811,23 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if mutation {
 				if !prepareStrictJSONWithin(w, r, customerNoticeFields, maxNoticeBody) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
+		if isCustomerRequestsPath(r.URL.Path) {
+			// An admin's own session; the customer table refuses a
+			// restricted one on both (adminOnly). The answer also needs Origin
+			// and CSRF and only its own keys, rechecked after the body is
+			// read. What a customer sends is under /api/v1/websites, above.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, customerRequestAnswerFields, maxRequestBody) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

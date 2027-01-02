@@ -25,11 +25,19 @@ export interface AlertEmail { enabled: boolean; recipients: string[]; deliveries
 export interface CustomerEmail extends TestResult { domain: string; address: string; full: boolean; again: boolean }
 export interface CustomerEmails { enabled: boolean; account_set: boolean; percent: number; checked: boolean; websites: number; reachable: number; sent: CustomerEmail[]; revision: number }
 
+// Emails to customers whose website's cron job failed. sent: the last email
+// about one website to one address each; jobs is how many failed jobs it named.
+// unrecorded: the websites the last look left out, because the results of
+// their cron jobs are not kept.
+export interface CronEmail extends TestResult { domain: string; address: string; jobs: number; again: boolean }
+export interface CronEmails { enabled: boolean; account_set: boolean; sent: CronEmail[]; unrecorded: { account_id: string; domain: string }[]; revision: number }
+
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
 export const setupLinkEmailURL = "/api/v1/outgoing-email/setup-link";
 export const alertEmailURL = "/api/v1/alerts/email";
 export const customerEmailsURL = "/api/v1/alerts/customers";
+export const cronEmailsURL = "/api/v1/alerts/customers/cron";
 export const readAccountRoute = "GET /api/v1/outgoing-email";
 
 export const maxRecipients = 5;
@@ -137,12 +145,20 @@ export function customersNow(state: Pick<CustomerEmails, "checked" | "websites" 
 // The last emails to customers, in words. What was not sent needs a look, so
 // it comes first; the rest is for who wants to know.
 export function customerEntries(list: readonly CustomerEmail[], when: (at: string) => string): { failed: DeliveryEntry[]; sent: string[] } {
+  return emailEntries(list, when, (e) => `${e.domain} ${e.full ? "is full" : "is almost full"}`);
+}
+
+export function cronEmailEntries(list: readonly CronEmail[], when: (at: string) => string): { failed: DeliveryEntry[]; sent: string[] } {
+  return emailEntries(list, when, (e) => `${e.domain}, ${e.jobs === 1 ? "1 failed cron job" : `${e.jobs} failed cron jobs`}`, "The panel tries this address again the next time a cron job of the website begins to fail, or after you save the email account again.");
+}
+
+function emailEntries<E extends TestResult & { address: string; again: boolean }>(list: readonly E[], when: (at: string) => string, about: (e: E) => string, later = "The panel does not try this address again until you save the email account again."): { failed: DeliveryEntry[]; sent: string[] } {
   const failed: DeliveryEntry[] = [], sent: string[] = [];
   for (const e of list) {
-    const what = `${e.domain} ${e.full ? "is full" : "is almost full"}: to ${e.address}, ${when(e.at)}`;
+    const what = `${about(e)}: to ${e.address}, ${when(e.at)}`;
     if (e.delivered) sent.push(`${what}.`);
     else failed.push({ delivered: false, headline: `${what}: ${e.unknown ? "it is not known whether it arrived" : "not sent"}.`, reason: e.reason, technical: e.technical,
-      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : "The panel does not try this address again until you save the email account again." });
+      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : later });
   }
   return { failed, sent };
 }
@@ -261,6 +277,29 @@ function parseCustomerEmail(v: unknown): CustomerEmail | undefined {
   return { domain, address, full, again, ...result };
 }
 
+function parseCronEmail(v: unknown): CronEmail | undefined {
+  if (!object(v)) return undefined;
+  const { domain, address, jobs, again, ...rest } = v;
+  const result = parseTest(rest);
+  if (!result || !text(domain, 253) || !text(address, 254) || !count(jobs) || typeof again !== "boolean") return undefined;
+  return { domain, address, jobs: jobs as number, again, ...result };
+}
+
+export function parseCronEmails(v: unknown): CronEmails | undefined {
+  if (!object(v) || !keysWithin(v, ["enabled", "account_set", "sent", "unrecorded", "revision"])) return undefined;
+  if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || !count(v.revision)) return undefined;
+  if (!Array.isArray(v.sent) || v.sent.length > 200) return undefined;
+  const sent = v.sent.map(parseCronEmail);
+  if (!sent.every((e) => e !== undefined)) return undefined;
+  if (!Array.isArray(v.unrecorded) || v.unrecorded.length > 10_000) return undefined;
+  const unrecorded: CronEmails["unrecorded"] = [];
+  for (const site of v.unrecorded) {
+    if (!object(site) || !keysWithin(site, ["account_id", "domain"]) || !text(site.account_id, 64) || !site.account_id || !text(site.domain, 253)) return undefined;
+    unrecorded.push({ account_id: site.account_id as string, domain: site.domain as string });
+  }
+  return { enabled: v.enabled, account_set: v.account_set, sent, unrecorded, revision: v.revision as number };
+}
+
 export function parseCustomerEmails(v: unknown): CustomerEmails | undefined {
   if (!object(v) || !keysWithin(v, ["enabled", "account_set", "percent", "checked", "websites", "reachable", "sent", "revision"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || typeof v.checked !== "boolean" || !count(v.percent) || !count(v.websites) || !count(v.reachable) || !count(v.revision)) return undefined;
@@ -280,6 +319,7 @@ export const whatFailed = {
   link: "The setup link was not emailed",
   recipients: "Who gets alerts was not saved",
   customers: "The emails to customers were not changed",
+  cron: "The emails about cron jobs were not changed",
 } as const;
 export type Operation = keyof typeof whatFailed;
 
@@ -291,6 +331,7 @@ const unconfirmed: Record<Operation, string> = {
   link: "It is not known whether the setup link was emailed",
   recipients: "The panel could not confirm that the addresses were saved",
   customers: "The panel could not confirm whether the emails to customers were changed",
+  cron: "The panel could not confirm whether the emails about cron jobs were changed",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -390,3 +431,5 @@ export const saveAlertEmail = (enabled: boolean, recipients: readonly string[], 
   request("recipients", parseAlertEmail, { url: alertEmailURL, body: { enabled, recipients: recipients.map((address) => ({ address })), expected_revision: revision }, csrf });
 export const getCustomerEmails = (options: { signal?: AbortSignal } = {}) => request("read", parseCustomerEmails, { url: customerEmailsURL, signal: options.signal });
 export const saveCustomerEmails = (enabled: boolean, revision: number, csrf: string) => request("customers", parseCustomerEmails, { url: customerEmailsURL, body: { enabled, expected_revision: revision }, csrf });
+export const getCronEmails = (options: { signal?: AbortSignal } = {}) => request("read", parseCronEmails, { url: cronEmailsURL, signal: options.signal });
+export const saveCronEmails = (enabled: boolean, revision: number, csrf: string) => request("cron", parseCronEmails, { url: cronEmailsURL, body: { enabled, expected_revision: revision }, csrf });

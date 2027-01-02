@@ -33,7 +33,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Protected folders (a password for a folder) and blocked addresses | Done: [run](proofs/release-0.9.7-vm/folder-guard.txt) |
 | A web application firewall (ModSecurity with the OWASP Core Rule Set), opt-in with `--waf` and off until an admin turns it on: Detect only or Block, matched requests in Security, and a website's own switch and rules off on its Protection page | Done: [run](proofs/release-0.9.7-vm/security-waf.txt) |
 | Files, cron jobs, logs, disk and traffic | Done: [files](proofs/README.md#the-file-manager-on-the-dev-vm), [the rest](proofs/real-server-2026-11-25/site-tools.txt) |
-| How each cron job's last run went, on its page and on the website's Overview. No message is sent, and the customer's Home and the list of websites do not name it | Done: [run](proofs/release-0.9.10-vm/site-tools.txt), at the Panel helper; the two pages with stand-in answers |
+| How each cron job's last run went, on its page and on the website's Overview. The customer's Home and the list of websites do not name it | Done: [run](proofs/release-0.9.10-vm/site-tools.txt), at the Panel helper; the two pages with stand-in answers |
+| An email to the customer when a cron job of its website fails, off until an admin turns it on | Done: [run](proofs/release-0.9.10-vm/outgoing-email.txt) |
 | Temporary HTTPS for a moved website before its DNS changes | Done: [run](proofs/README.md#temporary-https-and-what-a-deleted-website-leaves-on-the-dev-vm) |
 | Limits: processes, memory, CPU, disk speed, disk space | Done: [run](proofs/README.md#process-memory-cpu-and-disk-limits-on-the-dev-vm) |
 | Backups off the server, restore, restore test | Done: [run](proofs/README.md#website-backups-and-restore-on-the-dev-vm) |
@@ -77,7 +78,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Named plans | Done: [run](proofs/README.md#plans-for-websites-on-the-dev-vm) |
 | Several admins, and a record of sign-ins | Done: [run](proofs/README.md#several-admins-and-the-record-of-sign-ins-on-the-dev-vm) |
 | Several people for one customer | Done: [run](proofs/README.md#several-people-for-one-customer-on-the-dev-vm) |
-| A page for one customer with its websites, people, last sign-in and recent activity, and Activity for one customer. Open: making a login, making its website and starting to view as it are recorded without the customer's name, so they are not in it | Done: [run](proofs/release-0.9.10-vm/customer-login.txt) |
+| A page for one customer with its websites, people, last sign-in and recent activity, and Activity for one customer, from the making of its login, and of its websites with New website, on | Done: [run](proofs/release-0.9.10-vm/customer-login.txt) |
 | Resellers: a customer with customers of its own | Done: [run](proofs/README.md#resellers-on-the-dev-vm) |
 | Alerts by email and setup links by email, through your SMTP account | Done: [run](proofs/README.md#alerts-and-setup-links-by-email-on-the-dev-vm) |
 | Your own limits for alerts: from which percent a disk, a website's disk space or its traffic needs attention | Built, not yet run on the dev VM |
@@ -91,6 +92,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Done: [run](proofs/release-0.9.7-vm/plans.txt) |
 | Your own brand in place of Sifruno: a name, logo, support link and accent colour that customers and the sign-in page show, and a reseller's own for its customers | Built, not yet run on the dev VM (`proof.sh white-label`) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| Customers ask their host for more from a website's Overview, and the admin answers on Requests, with an email to the customer if the admin likes | Built, not yet run on the dev VM (`proof.sh customer-login`) |
 | A status page that anyone can open without signing in: whether websites, email, databases, DNS and the panel work now, and what the admin writes about a problem or planned maintenance | Built, not yet run on the dev VM (`proof.sh status-page`) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

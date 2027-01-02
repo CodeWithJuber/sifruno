@@ -78,6 +78,7 @@ func registerWebsiteLogin(a huma.API, o Options) {
 		if err != nil {
 			return nil, websiteLoginError(err)
 		}
+		noteActivityID(ctx, "username", login.Username)
 		return &websiteLoginOutput{Body: WebsiteLogin{Username: login.Username, Name: login.Name, Email: login.Email, Websites: login.Websites, Disabled: login.Disabled,
 			Setup: login.Setup, SetupExpiresAt: login.SetupExpiresAt, CreatedAt: login.CreatedAt}}, nil
 	})

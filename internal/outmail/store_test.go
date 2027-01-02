@@ -32,3 +32,11 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestPlainAddress(t *testing.T) {
+	for in, want := range map[string]string{"anna@example.com": "anna@example.com", "anna@bücher.example": "anna@xn--bcher-kva.example", "анна@example.com": "", "a b@example.com": "", "anna@exa<mple": ""} {
+		if got, err := PlainAddress(in); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: %q %v", in, got, err)
+		}
+	}
+}

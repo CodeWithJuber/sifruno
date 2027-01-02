@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -101,11 +102,13 @@ func TestActivityOfOneCustomer(t *testing.T) {
 
 	want := strings.Join([]string{
 		"admin:local-operator as customer:bakery operator-view-as-end",
+		"local-operator operator-view-as",
 		"local-operator set-website-state",
 		"local-operator operator-customer-profile",
 		"customer:bakery set-website-always-https",
 		"customer:bakery.ali set-website-always-https",
 		"local-operator operator-customer-add-person",
+		"customer:agency operator-my-customer-create",
 	}, "\n")
 	got := activityRead(t, c.handler, "?customer=bakery", c.admin)
 	if whoDid(got.Items) != want || got.NextCursor != "" {
@@ -118,7 +121,7 @@ func TestActivityOfOneCustomer(t *testing.T) {
 		!strings.Contains(all, "customer:bakery.ali set-website-always-https") || strings.Contains(all, "operator-customer-profile") || strings.Contains(all, "add-person") {
 		t.Fatalf("agency:\n%s", all)
 	}
-	if got = activityRead(t, c.handler, "?customer=florist", c.admin); whoDid(got.Items) != "local-operator set-website-state\nlocal-operator operator-customer-profile" {
+	if got = activityRead(t, c.handler, "?customer=florist", c.admin); whoDid(got.Items) != "local-operator set-website-state\nlocal-operator operator-customer-profile\nlocal-operator operator-create-customer" {
 		t.Fatalf("florist:\n%s", whoDid(got.Items))
 	}
 
@@ -162,12 +165,55 @@ func TestActivityOfOneCustomer(t *testing.T) {
 	}
 }
 
+// A customer's record starts with its website and its login, and has an admin
+// starting to view the panel as it; a refused one names nobody.
+func TestActivityOfANewCustomer(t *testing.T) {
+	c := newCustomerActivity(t)
+	w := c.asAdmin("POST", "/api/v1/websites/php", map[string]any{"domain": "cafe.example.com", "php_version": "8.3", "database": "none"})
+	if w.Code != 202 {
+		t.Fatalf("New website: %d %s", w.Code, w.Body.String())
+	}
+	c.options.Wizard.Wait()
+	sites := decodeSites(t, c.asAdmin("GET", "/api/v1/websites/sites", nil).Body.Bytes())
+	made := slices.IndexFunc(sites, func(s Website) bool { return s.Domain == "cafe.example.com" })
+	if made < 0 {
+		t.Fatal("the website is not listed")
+	}
+	cafe := map[string]any{"username": "cafe", "websites": []string{sites[made].AccountID}}
+	c.ok(t, c.asAdmin("POST", "/api/v1/session/customers", cafe))
+	if w := c.asAdmin("POST", "/api/v1/session/customers", cafe); w.Code != 409 {
+		t.Fatalf("the same login again: %d", w.Code)
+	}
+	if w := c.asAdmin("POST", "/api/v1/session/view-as", map[string]string{"username": "nobody"}); w.Code != 404 {
+		t.Fatalf("viewing as nobody: %d", w.Code)
+	}
+	c.ok(t, c.asAdmin("POST", "/api/v1/session/view-as", map[string]string{"username": "cafe"}))
+	c.ok(t, c.asAdmin("POST", "/api/v1/session/view-as/end", map[string]any{}))
+	c.store.Sync()
+	got := activityRead(t, c.handler, "?customer=cafe", c.admin)
+	want := "admin:local-operator as customer:cafe operator-view-as-end\nlocal-operator operator-view-as\nlocal-operator operator-create-customer\nlocal-operator create-php-website"
+	if whoDid(got.Items) != want {
+		t.Fatalf("got\n%s\nwant\n%s", whoDid(got.Items), want)
+	}
+	for _, e := range got.Items[1:3] {
+		if e.IDs["username"] != "cafe" {
+			t.Errorf("%s names %v", e.Operation, e.IDs)
+		}
+	}
+	for _, e := range activityRead(t, c.handler, "?failed=true", c.admin).Items {
+		if e.IDs["username"] != "" {
+			t.Errorf("a refused %s names %v", e.Operation, e.IDs)
+		}
+	}
+}
+
 // Which entries are about a customer, one kind at a time.
 func TestActivityAbout(t *testing.T) {
 	made := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
 	site, gone := strings.Repeat("a", 32), strings.Repeat("b", 32)
-	about := activityAbout{logins: map[string]time.Time{"bakery": made, "bakery.ali": made.Add(time.Hour)}, websites: []string{site}}
+	about := activityAbout{logins: map[string]time.Time{"bakery": made, "bakery.ali": made.Add(time.Hour)}, websites: []string{site}, made: map[string]time.Time{"shop.example.com": made}}
 	const sites, accounts, logins = "/api/v1/websites/sites/{account_id}/state", "/api/v1/accounts/{id}/state", "/api/v1/session/customers/{username}/state"
+	const newSite = "/api/v1/websites/php"
 	for _, c := range []struct {
 		what            string
 		at              time.Duration
@@ -194,9 +240,19 @@ func TestActivityAbout(t *testing.T) {
 		{"the panel's own work on it", 0, "automatic", sites, map[string]string{"account_id": site}, true, false},
 		{"a website it does not have", 0, "local-operator", sites, map[string]string{"account_id": gone}, false, false},
 		{"a database of its name", 0, "local-operator", "/api/v1/websites/sites/{account_id}/databases", map[string]string{"account_id": gone, "name": "bakery", "user": "bakery"}, false, false},
+		{"making its website", time.Second, "local-operator", newSite, map[string]string{"domain": "shop.example.com"}, true, false},
+		{"making an earlier website with its domain", -time.Hour, "local-operator", newSite, map[string]string{"domain": "shop.example.com"}, false, false},
+		{"making a later website with its domain", time.Hour, "local-operator", newSite, map[string]string{"domain": "shop.example.com"}, false, false},
+		{"a billing system making its login", 0, "token:WHMCS", "/api/v1/websites/sites/{account_id}/customer-login", map[string]string{"account_id": gone, "username": "bakery"}, true, false},
+		{"making another website", time.Second, "local-operator", newSite, map[string]string{"domain": "flowers.example.com"}, false, false},
+		{"a refused one, which has no domain", time.Second, "local-operator", newSite, nil, false, false},
+		{"its domain in another change", time.Second, "local-operator", "/api/v1/accounts", map[string]string{"domain": "shop.example.com"}, false, false},
 		{"nobody and nothing", 0, "local-operator", "/api/v1/alerts", nil, false, false},
 	} {
 		e := activitylog.Entry{At: made.Add(c.at), Actor: c.actor, Route: c.route, IDs: c.ids}
+		if c.route == newSite {
+			e.Operation = "create-php-website"
+		}
 		if about.change(e) != c.change || about.signIn(e) != c.signsIn {
 			t.Errorf("%s: a change %v, want %v; a sign-in %v, want %v", c.what, about.change(e), c.change, about.signIn(e), c.signsIn)
 		}

@@ -46,20 +46,21 @@ const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\
 const hidden = new RegExp("(?![\\t\\n])\\p{Cc}", "u");
 
 // What is wrong with a note, in the server's words; "" when it can be sent.
-// The notice to customers has the same rules (customer-notice.ts).
-export function noteProblem(raw: string, what = "The note"): string {
+// The notice to customers has the same rules (customer-notice.ts), and so has
+// a customer's request and its answer (customer-requests.ts).
+export function noteProblem(raw: string, what = "The note", limit = noteLimit): string {
   if (loneSurrogate.test(raw)) return `${what} is not valid text. Nothing changed.`;
   const note = cleanNote(raw);
   if (hidden.test(note)) return `${what} has a hidden control character. Write it again without it. Nothing changed.`;
   const n = letters(note);
-  if (n > noteLimit) return `${what} is ${n} letters long; it can be at most ${noteLimit}. Shorten it. Nothing changed.`;
+  if (n > limit) return `${what} is ${n} letters long; it can be at most ${limit}. Shorten it. Nothing changed.`;
   return "";
 }
 
 // The field's count: "23 of 1000 letters"; over the limit, by how much.
-export function noteCount(raw: string): string {
+export function noteCount(raw: string, limit = noteLimit): string {
   const n = letters(cleanNote(raw));
-  return n > noteLimit ? `${n} of ${noteLimit} letters: ${n - noteLimit} too many` : `${n} of ${noteLimit} letters`;
+  return n > limit ? `${n} of ${limit} letters: ${n - limit} too many` : `${n} of ${limit} letters`;
 }
 
 // A website with the note it has now, or with none. Whether the notes could

@@ -270,6 +270,7 @@ func registerAccounts(a huma.API, o Options) {
 func forgetWebsite(o Options, accountID string) {
 	forgetMailCopy(o, accountID)
 	forgetNote(o, accountID)
+	forgetRequests(o, accountID)
 	forgetOwnCertificate(o, accountID)
 	lookAtPreviews(o, accountID)
 	if o.Operator == nil {

@@ -168,7 +168,22 @@ for a in json.load(sys.stdin):
     for what in "has used [0-9]*% of its disk space" "has used all of its disk space"; do
       check "one email to the customer: its website $what" test "$(grep -cE "made-$domain $what" <<<"$listed")" = 1
     done
-    for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json; do
+    # The job goes on failing every minute, through the restarts since.
+    letter="$(client letters "admin@$domain" "$dir/recipient.password" | python3 -c 'import json,sys
+for line in sys.stdin:
+    if line.startswith("{"):
+        m = json.loads(line)
+        if m["subject"] == "A cron job of made-" + sys.argv[1] + " failed": print("LETTER", m["text"], sep="\n")' "$domain")"
+    check "one email to the customer: a cron job failed" test "$(grep -cx LETTER <<<"$letter")" = 1
+    sed 's/^/    /' <<<"$letter"
+    check "it gives the schedule and the exit code" grep -qF 'Schedule * * * * *: exit code 3, in the run that started ' <<<"$letter"
+    check "the command and its output are in no email, log or file about it" \
+      bash -c "! grep -qF proof-cron-secret <<<\"\$1\" && ! grep -qF proof-cron-secret '$dir/panel.log' '$dir/state/customer-mail/cron.json'" _ "$letter"
+    check "one email to the customer: its request is answered" test "$(grep -cF "Your host answered your request: made-$domain" <<<"$listed")" = 1
+    letters="$(client letters "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
+    check "it says what was asked for and that it is done" grep -qF "answered your request for more disk space about the website made-$domain. It is done." <<<"$letters"
+    check "and no email has the words of the customer or the admin" bash -c '! grep -qF "words for the panel only"' <<<"$letters"
+    for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json customer-mail/cron.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"

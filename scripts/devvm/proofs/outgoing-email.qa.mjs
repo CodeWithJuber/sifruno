@@ -2,7 +2,9 @@
 // `proof.sh outgoing-email` against a panel in the dev VM and a mail server
 // there. A wrong password is refused and said so, for the test and for an
 // alert; the right one sends both, and then a customer's setup link, which
-// must arrive as the page shows it and open. The page at 1440, 1280 and 390 px, dark
+// must arrive as the page shows it and open. That customer asks for more disk
+// space and is emailed when the admin answers. A failed cron job and a disk that
+// fills are emailed to the customer. The page at 1440, 1280 and 390 px, dark
 // and right-to-left. The admin's password and authenticator key exist only in
 // this process; the mail password is read from a file and never printed.
 //   node outgoing-email.qa.mjs <origin> <key-file> <out-dir> <mail-server> <port> <starttls|tls>
@@ -62,6 +64,7 @@ page.on("response", (r) => {
 
 let adminSecret = "";
 let usedStep = 0;
+let setupSecret = "";
 async function setUp() {
   await page.goto(`${origin}/settings`);
   await page.getByTestId("setup-key").waitFor();
@@ -231,6 +234,7 @@ async function emailedLink() {
   check("the link that arrived is the one the page shows", arrived === link && /^https:\/\/[^/]+\/setup#[A-Za-z0-9_-]{43}$/.test(link));
   const opened = await context.request.post(`${origin}/api/v1/session/customer-setup/begin`, { headers: { Origin: origin }, data: { token: arrived.split("#")[1] ?? "" } });
   check("and it opens the login's setup", opened.status() === 200 && (await opened.json()).username === "mailed", `answer ${opened.status()}`);
+  setupSecret = (await opened.json()).secret;
   await page.getByTestId("hide-setup-link").click();
   await page.goto(`${origin}/activity`);
   await page.getByText("Emailed a setup link").first().waitFor();
@@ -241,6 +245,40 @@ async function emailedLink() {
   check("Activity names the login the link was for", Boolean(entry) && entry.ids?.username === "mailed" && entry.variant === "", JSON.stringify(entry));
   check("and holds neither the link nor the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
   return link.split("#")[1];
+}
+// The customer sets its login up, asks for more disk space, and the admin
+// answers: the customer is emailed, and the page says so by itself. The words
+// of both stay in the panel; outgoing-email.guest.sh check looks for them in
+// the mailbox.
+async function answeredRequest(token) {
+  const customer = await browser.newContext({ ignoreHTTPSErrors: true });
+  const theirs = await customer.newPage();
+  await theirs.goto(`${origin}/`);
+  const ask = (path, body) => theirs.evaluate(async ({ path, body }) => {
+    const { csrf_token: csrf } = await (await fetch("/api/v1/session")).json();
+    const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json", ...(csrf ? { "X-CSRF-Token": csrf } : {}) }, body: JSON.stringify(body) } : {});
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  }, { path, body });
+  const ready = await ask("/api/v1/session/customer-setup/finish", { token, password: `qa customer ${randomBytes(12).toString("hex")}`, totp_code: totp(setupSecret, stepNow()) });
+  const site = (await ask("/api/v1/websites/sites")).body.sites?.[0]?.account_id;
+  const own = `/api/v1/websites/sites/${site}`;
+  const sent = await ask(`${own}/request-send`, { kind: "disk", text: "customer words for the panel only" });
+  check("the customer sets its login up and asks for more disk space", ready.status === 200 && sent.status === 200, `${ready.status} ${sent.status}`);
+  await page.goto(`${origin}/requests`);
+  await page.getByTestId("requests-answer").click();
+  const tick = page.getByTestId("requests-email");
+  check("the answer's email to the customer is ticked, with the address", (await tick.getAttribute("aria-checked")) === "true" && (await page.getByTestId("requests-answer-form").innerText()).includes(recipient));
+  await page.getByTestId("requests-note-field").fill("admin words for the panel only");
+  await shot("1440-request-answer", 1440);
+  await shot("390-request-answer", 390);
+  await page.getByTestId("requests-done").click();
+  const told = page.getByTestId("requests-told");
+  await page.locator("[data-testid=requests-told][data-told=sent]").waitFor({ timeout: 90_000 }).catch(() => {});
+  check("without a reload the page says that the customer was emailed", (await told.getAttribute("data-told").catch(() => "")) === "sent", await told.innerText().catch(() => "no word"));
+  await shot("390-request-emailed", 390);
+  const read = await ask(`${own}/requests`);
+  check("the customer reads the answer in the panel, and nothing of the email", read.body.items?.[0]?.note === "admin words for the panel only" && !JSON.stringify(read.body).includes("told"), JSON.stringify(read.body));
+  await customer.close();
 }
 // The website is almost full at the standard limit of 80%. With a limit of 95%
 // it is no alert any more, and its customer hears nothing of the change.
@@ -313,6 +351,69 @@ async function diskEmails() {
   await page.getByTestId("change-customer-emails").waitFor();
   check("turned off again", await state.innerText() === "Off");
 }
+// A cron job of the same website that fails is written about once: turned off
+// and on again, and after the restarts of diskEmails, the customer gets no
+// second email that day. What the job runs and prints stays out of the page.
+async function cronEmails() {
+  const domain = `made-${recipient.split("@")[1]}`;
+  const sites = await context.request.get(`${origin}/api/v1/websites/sites`);
+  const id = (await sites.json()).sites?.find((site) => site.domain === domain)?.account_id;
+  check("the website is listed, to give it cron jobs", Boolean(id), `answer ${sites.status()}`);
+  const jobs = async () => {
+    await page.goto("about:blank");
+    await page.goto(`${origin}/websites/sites/${id}/cron`);
+    await page.getByTestId("site-cron").waitFor();
+  };
+  await jobs();
+  for (const command of ["true", "echo proof-cron-secret >&2; exit 3"]) {
+    await page.getByTestId("cron-open-add").click();
+    await page.getByTestId("cron-command").fill(command);
+    await page.getByTestId("cron-preset").selectOption("custom");
+    await page.getByTestId("cron-schedule").fill("* * * * *");
+    await page.getByTestId("cron-add").click();
+    await page.getByTestId("cron-add-dialog").waitFor({ state: "detached" });
+  }
+  const row = page.getByTestId("cron-row").filter({ hasText: "exit 3" });
+  let last = "";
+  for (let i = 0; i < 30 && !/3/.test(last); i++) {
+    await sleep(5000);
+    await jobs();
+    await row.waitFor();
+    last = await row.getByTestId("cron-row-last").innerText();
+  }
+  check("one of its two cron jobs has failed with exit code 3", /failed/i.test(last) && /3/.test(last), last);
+  await alertsPage();
+  const state = page.getByTestId("cron-emails-state");
+  check("emails to customers about cron jobs are off at first", await state.innerText() === "Off", await state.innerText());
+  await page.getByTestId("change-cron-emails").click();
+  await shot("1440-cron-emails", 1440);
+  const sent = page.getByTestId("cron-emails-sent").locator("li");
+  const turnOn = async () => {
+    await page.getByTestId("cron-emails-on").click();
+    await page.getByTestId("cron-emails-off").waitFor();
+  };
+  await turnOn();
+  let lines = [];
+  for (let i = 0; i < 24 && !lines.length; i++) {
+    await sleep(5000);
+    await alertsPage();
+    await state.waitFor();
+    lines = await sent.allTextContents();
+  }
+  check("turned on, the customer is emailed about the one that failed", lines.length === 1 && lines[0].startsWith(`${domain}, 1 failed cron job: to ${recipient}, `), lines.join(" | "));
+  check("and nothing failed", await page.getByTestId("cron-emails-failed").count() === 0, (await page.getByTestId("cron-emails-failed").allInnerTexts()).join(" | "));
+  const text = await page.locator("body").innerText();
+  check("the page holds neither the command nor what it printed", !text.includes("proof-cron-secret"));
+  await shot("390-cron-emails", 390);
+  await page.getByTestId("cron-emails-off").click();
+  await page.getByTestId("change-cron-emails").click();
+  await turnOn();
+  await sleep(20_000); // it looks at once, as it did before
+  await alertsPage();
+  await state.waitFor();
+  check("turned off and on again, no second email the same day", JSON.stringify(await sent.allTextContents()) === JSON.stringify(lines), (await sent.allTextContents()).join(" | "));
+}
+
 async function shot(name, width, { dark = false, rtl = false, mask = [] } = {}) {
   await page.setViewportSize({ width, height: 900 });
   await page.evaluate(({ dark, rtl }) => {
@@ -370,7 +471,8 @@ try {
   await shot("390-dark", 390, { dark: true });
   await shot("1280-dark-rtl", 1280, { dark: true, rtl: true });
   await shot("390-rtl", 390, { rtl: true });
-  await emailedLink();
+  await answeredRequest(await emailedLink());
+  await cronEmails();
   await diskEmails();
   const all = (await Promise.all(answers)).join("\n") + (await page.content());
   if (unread.length) console.log(`  not read, the page had moved on: ${[...new Set(unread)].join(", ")}`);

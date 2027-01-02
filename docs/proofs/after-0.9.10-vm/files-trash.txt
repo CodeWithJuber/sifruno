@@ -1,0 +1,153 @@
+# 2027-01-02 dev VM run of proof.sh files: 104 passed, 0 failed. Section 12 is the trash.
+# AlmaLinux 9.9 with the helper and the broker of 75831427, at the Panel helper; the page was not opened here.
+# After it, 2a97eef1 changed one thing in the trash: a record that claims an impossible size is left out of the list (unit test).
+# File manager at the broker: the helper as the site's user
+# 2027-01-02T07:35:28Z  openlitespeed-1.9.6-2.el9.x86_64 lsphp83-8.3.38-1.el9.x86_64 systemd-252-79.el9_9.alma.1.x86_64  SELinux Enforcing
+# site user fil75328, domain fil75328.proof.test
+
+## 1. The helper is where the release installs it, and the broker runs with the web operation
+  root:root 755, 1 link(s) /usr/local/lib/sifruno/bin/sifruno-files, SELinux system_u:object_r:bin_t:s0
+PASS  the helper is root's, 0755, one link
+PASS  the helper refuses to run as root
+PASS  the broker started with --web-user lswrkr
+
+## 2. A live site with the smallest quota, 64 MiB
+PASS  the account is live with UID 20005
+
+## 3. The helper runs as the site's user, in its slice, with no new privileges
+  pid 27111: user fil75328, uid 20005, groups -
+  exe /usr/local/lib/sifruno/bin/sifruno-files, cwd /home/fil75328
+  cgroup /user.slice/user-20005.slice/sifruno-site-20005-bc997a19b2788d89.scope
+  CapInh: 0000000000000000  CapPrm: 0000000000000000  CapEff: 0000000000000000  CapBnd: 0000000000000000  CapAmb: 0000000000000000  NoNewPrivs: 1  Seccomp: 0
+  unit: RuntimeMaxUSec=15min Slice=user-20005.slice TasksMax=100 KillMode=control-group KillSignal=9 Description=sifruno site step
+PASS  it runs as fil75328
+PASS  it runs from the release path
+PASS  it starts in the home, /home/fil75328
+PASS  it is in user-20005.slice, in its own sifruno-site scope
+PASS  NoNewPrivs is set and it holds no capability, not even in its bounding set
+PASS  the paused upload finished
+PASS  no helper is left running
+
+## 4. An upload lands owned by the site's user and counts against its quota
+  fil75328:fil75328 644 20971520 bytes public_html/big.bin; quota use 1024 KiB -> 21504 KiB
+PASS  the file is the site user's, 0644
+PASS  the bytes arrived whole
+PASS  the account's quota use grew by at least 20 MiB
+PASS  50 MiB more is refused at the quota
+PASS  the refused upload left nothing behind
+  quota use after the refusal: 21504 KiB
+
+## 5. A link to /etc/shadow cannot be read through the file manager
+PASS  the links are listed as links
+PASS  reading the link is refused
+PASS  downloading the link is refused
+PASS  reading through a linked folder is refused
+PASS  writing through the link is refused
+PASS  a path out of the home is refused before it is sent
+PASS  nothing of /etc/shadow reached the proof
+PASS  the link is still a link to /etc/shadow
+
+## 6. An edit of index.php changes what the site serves
+PASS  the site serves the first text
+PASS  the site serves the edited text
+PASS  a save at the old version is refused as changed
+PASS  the site still serves the edited text
+  fil75328:fil75328 644 public_html/index.php
+
+## 7. Deleting a folder with links inside leaves the links' targets alone
+PASS  the folder is gone
+PASS  the linked folder and its file are untouched
+PASS  /etc is untouched
+
+## 8. A folder is packed into a .zip, without what its links point to
+  {"files":3,"folders":2,"bytes":204856,"size":205506,"links":2,"special":1,"locked":0,"unusable":0}
+PASS  it packed three files and two folders, and left out two links and a pipe
+PASS  the .zip holds those names and no other
+PASS  the .zip is the site user's, and private to it (0600)
+PASS  the site does not serve it (403)
+PASS  a second .zip of the same name is refused
+PASS  and the first is as it was
+PASS  two ticked names make a .zip of those two
+PASS  packing a linked folder is refused
+PASS  and made no .zip
+
+## 9. An archive is unpacked as the site's user, and a hostile one gets nowhere
+  {"new_folder":true,"files":3,"folders":2,"replaced":0,"bytes":204856,"links":0,"special":0,"unusable":0,"not_placed":0,"denied":0}
+PASS  it made a new folder with three files and two folders
+PASS  the files are the same bytes
+PASS  all of it is the site user's
+PASS  a file is 0644, a program 0755 and a folder 0755
+PASS  the site serves the unpacked page
+PASS  unpacking over files that are there is refused
+PASS  and changed nothing
+PASS  with leave to replace, three files are replaced
+PASS  a file the archive does not have stays
+PASS  a name that climbs out of the folder refuses the whole archive
+PASS  so does a full path
+PASS  40 MiB of nothing in 39 KiB is refused
+PASS  71 MiB is refused at the 64 MiB quota
+PASS  a text file named .zip is refused
+PASS  none of the five left a file or a folder
+PASS  nothing was written in /etc or beside the home
+  {"new_folder":true,"files":2,"folders":1,"replaced":0,"bytes":29,"links":2,"special":1,"unusable":0,"not_placed":0,"denied":0}
+PASS  an archive's links and its device are left out, and counted
+PASS  a name behind its link lands in a real folder
+PASS  and nothing in /etc
+PASS  root's setuid program in it is the site user's, 0755
+
+## 10. Files and folders are copied, never over a name that is there
+  {"files":4,"folders":3,"bytes":204892,"links":2,"special":1,"unusable":0}
+PASS  it copied four files and three folders, and left out two links and a pipe
+PASS  the copies are the same bytes
+PASS  with the same permissions, and the site user's
+PASS  no link and no pipe came along
+PASS  a copy over a name that is there is refused
+PASS  it replaced nothing, and copied nothing of the rest
+PASS  a copy into a linked folder is refused
+PASS  a folder is not copied into itself
+PASS  a copy that does not fit the quota is refused
+PASS  and left nothing behind
+
+## 11. Permissions and names
+PASS  a file's permissions are set
+PASS  a setuid bit is refused
+PASS  permissions through a link are refused
+PASS  a file is moved to another folder
+PASS  a rename over a name that is there is refused
+PASS  and that file stays
+PASS  no hidden file of an unfinished job is left in the home
+PASS  no helper is left running
+
+## 12. The trash: delete into it, put back, never overwrite, empty
+PASS  the folder is gone from the site
+PASS  the trash is the site user's alone, outside public_html
+PASS  the web server cannot read it
+PASS  the trash lists it
+PASS  put back over a name that is there is refused
+PASS  and nothing was replaced
+PASS  it is back, with its file and its link
+PASS  the trash is empty again
+PASS  one item was deleted for good
+PASS  emptying the trash removes the rest
+PASS  the trash folder holds nothing
+PASS  and the link's target is untouched
+PASS  an old item is removed by a folder's listing
+
+## 13. A suspended site's files can be read, not changed
+PASS  the files list while suspended
+PASS  so does the trash
+PASS  a move to the trash is refused while suspended
+PASS  so is emptying it
+PASS  a new folder is refused while suspended
+PASS  so is a .zip
+PASS  so is unpacking an archive
+PASS  so is a copy
+PASS  and nothing was made
+PASS  a new folder is made once resumed
+PASS  the new folder is the site user's, 0755
+
+## 14. Nothing of this is in the account's journal, and the delete still works
+PASS  the account's revision moved only for the state changes
+PASS  the Linux user is gone
+
+RESULT: all checks passed

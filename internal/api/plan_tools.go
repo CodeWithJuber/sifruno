@@ -44,6 +44,11 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/domain-add":       plans.ToolDomains,
 	"POST /api/v1/websites/sites/{account_id}/domain-remove":    plans.ToolDomains,
 
+	// Asking the host for more is every plan's.
+	"GET /api/v1/websites/sites/{account_id}/requests":          "",
+	"POST /api/v1/websites/sites/{account_id}/request-send":     "",
+	"POST /api/v1/websites/sites/{account_id}/request-withdraw": "",
+
 	// A malware scan and its quarantine are on the Protection page, so they
 	// go with its tool; moving, keeping and putting back a file also need
 	// Files (planAlsoTools), as they change the website's files

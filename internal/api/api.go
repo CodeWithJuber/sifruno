@@ -262,6 +262,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerHostContact(api, o)
 	registerBrand(api, o)
 	registerCustomerNotice(api, o)
+	registerCustomerRequests(api, o)
 	registerStatusPage(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
@@ -472,7 +473,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isCustomerRequestsPath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -530,7 +531,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedStatusPageMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedMCPSettingMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedCustomerRequestsMutation(r) || allowedStatusPageMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedMCPSettingMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -540,7 +541,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isCustomerRequestsPath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -803,6 +804,23 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 			if mutation {
 				if !prepareStrictJSONWithin(w, r, customerNoticeFields, maxNoticeBody) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
+		if isCustomerRequestsPath(r.URL.Path) {
+			// An admin's own session; the customer table refuses a
+			// restricted one on both (adminOnly). The answer also needs Origin
+			// and CSRF and only its own keys, rechecked after the body is
+			// read. What a customer sends is under /api/v1/websites, above.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, customerRequestAnswerFields, maxRequestBody) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

@@ -37,7 +37,9 @@ import (
 // mailbox's automatic reply and spam handling, choose
 // its catch-all and write its mail's records into its zone
 // (website_email.go, issue #158), check whether its mail should reach
-// inboxes (website_mail_health.go), and read the host's name and contact. It
+// inboxes (website_mail_health.go), read the host's name and contact, and
+// ask its host for more disk space, mailboxes or another PHP version
+// (customer_requests.go), which changes nothing by itself. It
 // may not turn email on or off or change its allowance, change the host's contact, turn DNS hosting on or off, change a
 // zone's name servers or the records the host keeps, create, suspend,
 // resume or delete a website, change its PHP version, folder, plan or limits,
@@ -434,6 +436,17 @@ var customerRoutes = map[string]customerAccess{
 	// customer only a notice that is shown now. Only an admin writes it.
 	"GET /api/v1/customer-notice":  customerOpen,
 	"POST /api/v1/customer-notice": adminOnly,
+
+	// What the customer asks its host for about the website, its own requests
+	// only. The handlers refuse an admin's own session, and let a reseller's
+	// customer and an admin viewing as a customer send nothing
+	// (customer_requests.go).
+	"GET /api/v1/websites/sites/{account_id}/requests":          ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/request-send":     ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/request-withdraw": ownWebsite,
+	// Every customer's requests to the host, and the answers.
+	"GET /api/v1/customer-requests":                      adminOnly,
+	"POST /api/v1/customer-requests/{request_id}/answer": adminOnly,
 
 	// The status page's settings (status_page.go). The page itself is for
 	// everyone and is not in this table: the gate answers it before it asks

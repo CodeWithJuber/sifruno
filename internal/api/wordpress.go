@@ -92,6 +92,9 @@ var wizardFields = map[string][]wizardField{
 	"folder":      {{name: "expected_revision", whole: true}},
 	"note":        {{name: "note"}, {name: "expected_note_revision", whole: true}},
 	"delete":      {{name: "confirm_domain"}, {name: "expected_revision", whole: true}},
+	// What a customer asks its host for (customer_requests.go).
+	"request-send":     {{name: "kind"}, {name: "text"}},
+	"request-withdraw": {{name: "request_id"}},
 	// A test copy of a WordPress website (website_copy.go).
 	"copy": {{name: "domain"}, {name: "expected_revision", whole: true}},
 	// A test copy over the website it was made of (website_put_live.go).
@@ -293,6 +296,9 @@ func prepareWizardJSON(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if route == "note" {
 		return prepareStrictJSONWithin(w, r, wizardFields[route], maxNoteBody)
+	}
+	if route == "request-send" {
+		return prepareStrictJSONWithin(w, r, wizardFields[route], maxRequestBody)
 	}
 	if route == ownCertificateAction {
 		// A certificate chain and its key are larger than the other bodies.

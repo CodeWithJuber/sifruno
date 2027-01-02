@@ -246,6 +246,10 @@ try {
   // hours back: at its first check after the start, two minutes later, a
   // certificate with 20 days left would be renewed if it were not the
   // website's own.
+  // No page stays open over the stop: one that reads on would report the
+  // refused connections as its errors. Step 7 opens the customer's again.
+  await a.page.close();
+  await page.goto("about:blank");
   const stopped = inGuest("stop-backdate").trim();
   console.log(`  ${stopped}`);
   const back = /moved to (\S+)$/.exec(stopped)?.[1] ?? "";

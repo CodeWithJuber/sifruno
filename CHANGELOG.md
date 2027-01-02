@@ -20,6 +20,22 @@
 
 - When the websites cannot be read on **Customers**, an admin no longer reads
   "Your websites could not be loaded", which is meant for a customer.
+
+## [0.9.9] - 2027-01-02
+
+A repair of 0.9.8 for servers whose panel opens from other computers, those
+installed with `--panel-host`. Update to this release, not to 0.9.8. If 0.9.8 is
+on such a server already, follow [Going on from 0.9.8](docs/installation.md#going-on-from-098)
+first: until then its Update button cannot work.
+
+### Fixed
+
+- **The Panel helper starts again after the update.** 0.9.8 gave the helper a new
+  start option on servers with `--panel-host`, and the helper refused to start
+  because its records did not have it. The panel opened, but websites could not
+  be listed or changed ("The server did not answer with the hosting accounts")
+  and **Updates** waited for the Panel helper. Websites and their files were not
+  touched and kept running.
 - **Search finds a website's malware scan.** Typing "malware" or "virus" with a
   website's name opens the scan on its **Protection** page. Before, only the
   server's Security page came up.
@@ -27,6 +43,9 @@
   `--containers`, `--waf` and `--protect-signins` were missing from the list.
 
 ## [0.9.8] - 2027-01-02
+
+**Do not install this release on a server with `--panel-host`: its Panel helper
+does not start there. Take 0.9.9.**
 
 A status page, previews of pull requests, a test copy that can go live, your own
 brand, AI assistants that can ask about your websites, the panel in Arabic, and

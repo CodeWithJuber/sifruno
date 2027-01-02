@@ -940,6 +940,19 @@ Give the options again every time. A run without them installs the release as if
 
 With sudo, keep the SSH connection's details for the check above: `sudo --preserve-env=SSH_CONNECTION bash get.sh ...`. To install a release you built yourself, follow [Install](#install) with the same options.
 
+#### Going on from 0.9.8
+
+On a server installed with `--panel-host`, the Panel helper of 0.9.8 does not start: the panel opens, but websites cannot be listed or changed, and **Updates** says "Waiting for the Panel helper". Websites keep running. As root, take the new option out of the helper's unit and start it again:
+
+```bash
+sed -i 's/ --panel-public//' /etc/systemd/system/sifruno-broker.service
+systemctl daemon-reload
+systemctl reset-failed sifruno-broker
+systemctl restart sifruno-broker
+```
+
+Within a minute the websites are listed again. Then open **Updates** and update to 0.9.9 or newer, which writes the unit anew. Until then, do not turn the firewall on in **Security**: without that option the helper does not know that port 8443 has to stay open.
+
 #### Go back to the previous release
 
 Before replacing an installed release, the installer checks free space and briefly stops the panel and broker so neither writes during the copy. A new website that is being made is finished first, for up to a minute; one that takes longer is cut off, and its page says what to do. It does not wait for a website that is being moved here. Schedule a quiet period. It keeps the last three complete copies in `/var/lib/sifruno-rollback/`, named by UTC date and time. The store and each copy are root-only (0700). They contain private keys and account records. Keep them private.

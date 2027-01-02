@@ -376,7 +376,7 @@ export const retryPause = (tries: number) => Math.min(120000, 5000 * 2 ** tries)
 // A change in words: what happened, before the domain, and whether its answer
 // is still waited for.
 const changeLeads: Record<Change["kind"], Record<Change["state"], string>> = {
-  create: { going: "Being made there:", failed: "Not made there:", unknown: "Not known whether it is being made there:" },
+  create: { going: "Asked to make there:", failed: "Not made there:", unknown: "Not known whether it is being made there:" },
   suspend: { going: "Being suspended there:", failed: "Not suspended there:", unknown: "Not known whether it was suspended there:" },
   resume: { going: "Being resumed there:", failed: "Not resumed there:", unknown: "Not known whether it was resumed there:" },
 };
@@ -400,5 +400,7 @@ export const setWebsiteState = (id: string, website: Website, state: "suspended"
     body: { state, domain: website.domain, expected_revision: website.revision, ...(state === "suspended" && reason ? { reason } : {}) } });
 export const createWebsite = (id: string, v: NewWebsite, csrf: string) => request("create", parseJob, { url: websitesURL(id), timeoutMs: createTimeoutMs, body: v, csrf });
 export const readJob = (id: string, job: string, options: { signal?: AbortSignal } = {}) => request("job", parseJob, { url: jobURL(id, job), timeoutMs: askTimeoutMs, signal: options.signal });
-// Answers nothing. The note is this panel's own; that server is not asked.
-export const dismissChange = (id: string, change: string, csrf: string) => request("dismiss", () => true, { url: `${serverURL(id)}/changes/${encodeURIComponent(change)}/dismiss`, body: {}, csrf });
+// Answers nothing. The note is this panel's own; that server is not asked. A
+// note that is gone already (404) is as good: the page reads the list again.
+export const dismissChange = (id: string, change: string, csrf: string) => request("dismiss", () => true, { url: `${serverURL(id)}/changes/${encodeURIComponent(change)}/dismiss`, body: {}, csrf })
+  .catch((error: unknown) => { if (error instanceof ServersError && error.status === 404) return true; throw error; });

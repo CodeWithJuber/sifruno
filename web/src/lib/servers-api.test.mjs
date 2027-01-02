@@ -104,6 +104,13 @@ test("a change that was asked for is shown until it is known to be done", () => 
   assert.equal(lead("suspend", "going"), "Being suspended there:");
   assert.equal(lead("resume", "failed"), "Not resumed there:");
   assert.match(lead("create", "unknown"), /^Not known whether/);
+  // The job is not followed here, so nothing says that it still goes on, and
+  // its note can be dismissed like one that is over.
+  assert.equal(lead("create", "going"), "Asked to make there:");
+  const screen = readFileSync(new URL("../Servers.tsx", import.meta.url), "utf8");
+  assert.match(screen, /\{!waiting\(change\) && <BusyButton [^>]*busyLabel="Dismissing…"/);
+  // After every read that ended, a failed one too, the page asks again.
+  assert.match(screen, /if \(!wait \|\| loading\) return;[\s\S]{0,200}\}, \[wait, loading, retry\]\);/);
   assert.equal(api.parseReadings({ this: reading(), others: [], revision: 1, manage_problem: "/x/manage.json" }).manage_problem, "/x/manage.json");
   const job = api.parseJob({ id: id("f"), domain: "new.example", state: "running", steps: [{ title: "Files", state: "done", message: "" }, { title: "Later", state: "odd" }], https: false });
   assert.deepEqual(job.steps, [{ title: "Files", state: "done", message: "" }, { title: "Later", state: "pending", message: "" }]);
@@ -198,6 +205,15 @@ test("Dismiss sends nothing but the note's name, and a damaged file says what wa
   const original = globalThis.fetch;
   globalThis.fetch = async (url, init) => { calls.push([url, init.method, init.body, init.headers["X-CSRF-Token"]]); return new Response(null, { status: 204 }); };
   try { assert.equal(await api.dismissChange(id("b"), "N/1", "csrf"), true); } finally { globalThis.fetch = original; }
+  // A note that is gone already is no failure: the list is read again.
+  const answers = async (status) => {
+    globalThis.fetch = async () => new Response(JSON.stringify({ detail: "x" }), { status });
+    try { return await api.dismissChange(id("b"), "N1", "csrf"); } finally { globalThis.fetch = original; }
+  };
+  assert.equal(await answers(404), true);
+  await assert.rejects(answers(409), (e) => e.status === 409);
+  // The focus goes to the server's name before the note goes away.
+  assert.match(readFileSync(new URL("../Servers.tsx", import.meta.url), "utf8"), /contains\(document\.activeElement\)\) onLeave\(\);\s+await onDismissed\(\);[\s\S]*<h2 ref=\{heading\} tabIndex=\{-1\}[\s\S]*onLeave=\{\(\) => heading\.current\?\.focus\(\)\}/);
   assert.deepEqual(calls, [[`/api/v1/servers/${id("b")}/changes/N%2F1/dismiss`, "POST", "{}", "csrf"]]);
   assert.match(readFileSync(new URL("../Servers.tsx", import.meta.url), "utf8"), /testId="servers-manage-unread"[^>]*Removing a server and changing the address of one wait too\./);
 });

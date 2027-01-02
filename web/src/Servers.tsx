@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, CircleCheck, ExternalLink, Hourglass, LoaderCircle, Plus, Search, Server, TriangleAlert } from "lucide-react";
@@ -52,14 +52,14 @@ export function Servers() {
   useEffect(() => { if (others !== undefined) setOtherServers(others); }, [others, setOtherServers]);
 
   // A change that was closed while its answer is waited for: the page asks this
-  // server how it ended.
-  const wait = !dialog && data?.others.some((o) => o.changes.some(waiting)) ? data : undefined;
-  const { retry } = read;
+  // server how it ended, again some time after each read, also a failed one.
+  const wait = !dialog && data?.others.some((o) => o.changes.some(waiting));
+  const { retry, loading } = read;
   useEffect(() => {
-    if (!wait) return;
+    if (!wait || loading) return;
     const timer = window.setTimeout(() => void retry(), 5000);
     return () => window.clearTimeout(timer);
-  }, [wait, retry]);
+  }, [wait, loading, retry]);
 
   if (!allowed) return null;
   const tone = tones[said?.tone ?? "success"];
@@ -169,21 +169,29 @@ function ThisServer({ reading }: { reading: Reading }) {
   </article>;
 }
 
-// A change that is not known to be done: it goes on, failed, or nobody knows.
-function AskedChange({ server, change, onAsked, onDismissed }: { server: Other; change: Change; onAsked: (change: Change) => void; onDismissed: () => Promise<unknown> }) {
+// A change that is not known to be done: it was asked for, failed, or nobody
+// knows. onLeave takes the focus when the note goes away with it.
+function AskedChange({ server, change, onAsked, onDismissed, onLeave }: { server: Other; change: Change; onAsked: (change: Change) => void; onDismissed: () => Promise<unknown>; onLeave: () => void }) {
+  const note = useRef<HTMLDivElement>(null);
   const csrf = useShell().viewer.session?.csrf_token ?? "";
   const dismissal = useChange<"dismiss">();
   const failed = dismissal.failed("dismiss");
   const going = change.state === "going";
   const Icon = going ? Hourglass : TriangleAlert;
-  return <div className="flex min-w-0 flex-col gap-2 text-sm" data-testid="server-asked" data-kind={change.kind} data-state={change.state}>
+  const dismiss = async () => {
+    await dismissChange(server.id, change.id, csrf);
+    // Not when the person went somewhere else meanwhile.
+    if (note.current?.contains(document.activeElement)) onLeave();
+    await onDismissed();
+  };
+  return <div ref={note} className="flex min-w-0 flex-col gap-2 text-sm" data-testid="server-asked" data-kind={change.kind} data-state={change.state}>
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       <span className="flex min-w-0 items-center gap-2"><Icon className={`size-4 shrink-0 ${going ? "text-muted-foreground" : "text-warning"}`} aria-hidden="true" />
         <span className="min-w-0 wrap-anywhere">{changeLead(change)} <bdi translate="no">{change.domain}</bdi></span></span>
       {change.job_id && <Button variant="outline" size="sm" onClick={() => onAsked(change)} data-testid="server-asked-open">See how far it is</Button>}
       {change.state === "unknown" && <Button variant="outline" size="sm" onClick={() => onAsked(change)} data-testid="server-asked-open">{change.kind === "create" ? "Look for it there" : "Look at it there"}</Button>}
-      {!going && <BusyButton type="button" variant="ghost" size="sm" busy={Boolean(dismissal.busy)} busyLabel="Dismissing…" data-testid="server-asked-dismiss"
-        onClick={() => void dismissal.run("dismiss", whatFailed.dismiss, () => dismissChange(server.id, change.id, csrf).then(onDismissed), () => "")}>Dismiss<span className="sr-only"> the note about {change.domain}</span></BusyButton>}
+      {!waiting(change) && <BusyButton type="button" variant="ghost" size="sm" busy={Boolean(dismissal.busy)} busyLabel="Dismissing…" data-testid="server-asked-dismiss"
+        onClick={() => void dismissal.run("dismiss", whatFailed.dismiss, dismiss, () => "")}>Dismiss<span className="sr-only"> the note about {change.domain}</span></BusyButton>}
     </div>
     {change.state === "failed" && change.detail && <div className="max-w-prose wrap-anywhere text-muted-foreground">{change.detail}</div>}
     {failed && <ProblemAlert problem={failed} testId="server-asked-problem" />}
@@ -193,10 +201,11 @@ function AskedChange({ server, change, onAsked, onDismissed }: { server: Other; 
 function OtherServer({ server, onOpen, onAsked, onDismissed }: { server: Other; onOpen: (view: ServerView) => void; onAsked: (change: Change) => void; onDismissed: () => Promise<unknown> }) {
   const name = serverName(server);
   const reading = server.reading;
+  const heading = useRef<HTMLHeadingElement>(null);
   return <article className={row} data-testid="server-card" data-address={server.address}>
     <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
       <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="min-w-0 text-base"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
+        <h2 ref={heading} tabIndex={-1} className="min-w-0 text-base"><bdi translate="no" className="wrap-anywhere">{name}</bdi></h2>
         <bdi dir="ltr" translate="no" className="text-sm wrap-anywhere text-muted-foreground">{server.address}</bdi>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -222,7 +231,7 @@ function OtherServer({ server, onOpen, onAsked, onDismissed }: { server: Other; 
     <div className="text-sm text-muted-foreground" data-testid="server-access" data-manage={server.manage}>{server.manage
       ? "From here you can look at it, and suspend, resume and make websites there."
       : "From here you can only look at it."}</div>
-    {server.changes.map((change) => <AskedChange key={change.id} server={server} change={change} onAsked={onAsked} onDismissed={onDismissed} />)}
+    {server.changes.map((change) => <AskedChange key={change.id} server={server} change={change} onAsked={onAsked} onDismissed={onDismissed} onLeave={() => heading.current?.focus()} />)}
     {server.problem && <ProblemAlert problem={{ ...server.problem, status: 0 }} testId="server-problem" />}
   </article>;
 }

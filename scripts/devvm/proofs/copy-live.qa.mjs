@@ -269,6 +269,14 @@ try {
   check("the copy's domain does not confirm it", await by("put-live-running").count() === 0);
   await shoot("dialog-files");
   guest("watch-start", domain);
+  // The other website is read slowly once: there is no button before it is there.
+  const slow = async (route) => { await sleep(3000); await route.continue(); };
+  await page.route(`**/api/v1/websites/sites/${id}`, slow);
+  await openDialog(copy.account_id);
+  await page.getByText("Reading both websites…").waitFor();
+  check("there is no button to start before both websites are read", await by("put-live-start").count() === 0);
+  await by("put-live-start").waitFor();
+  await page.unroute(`**/api/v1/websites/sites/${id}`, slow);
   need("it starts", await start(copy.account_id, "both") === 202);
   await shows("put-live-running");
   await shoot("running");

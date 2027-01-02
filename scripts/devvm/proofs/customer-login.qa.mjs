@@ -111,7 +111,9 @@ async function context(viewport = { width: 1440, height: 900 }) {
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
   // A page asks again by itself after these, so the transcript says why it waited.
   page.on("response", async (r) => {
-    if (r.request().method() !== "GET" || (r.status() !== 409 && r.status() < 500)) return;
+    if (r.request().method() !== "GET") return;
+    const files = /\/files$/.test(new URL(r.url()).pathname);
+    if (r.status() !== 409 && r.status() < (files ? 400 : 500)) return;
     const why = await r.json().then((v) => v.detail, () => "");
     console.log(`  the panel answered ${r.status()} to GET ${new URL(r.url()).pathname}: ${String(why ?? "").slice(0, 200)}`);
   });
@@ -460,7 +462,12 @@ try {
     check("the backup opens at the website's folder", (await cust.getByTestId("backup-files-current").innerText()).trim() === "public_html");
     await cust.screenshot({ path: join(outDir, "1440-customer-browse-backup.png") });
     await row.getByTestId("backup-file-choose").click();
-    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
+    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 }).catch(async (error) => {
+      // What the page was given: a listing it cannot use has no status to show.
+      const got = await call(cust, "GET", `${files}?path=public_html`);
+      console.log(`  the website's folder, asked for again: HTTP ${got.status} ${got.text.slice(0, 1500)}`);
+      throw error;
+    });
     // The panel keeps a size on one line with a no-break space.
     const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`.replaceAll("\u00a0", " ");
     check("the preview shows the backup's file beside the website's", both.startsWith("14 B, changed ") && both.includes("| 8 B, changed "), both);

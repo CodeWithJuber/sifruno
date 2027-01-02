@@ -112,7 +112,7 @@ function Websites({ sites, usage }: { sites: CustomerSite[]; usage: CustomerUsag
     <ul role="list" className={`${panel} min-w-0 divide-y divide-border`}>
       {listed.map((site) => <WebsiteRow key={site.id} site={site} usage={usage.find((u) => u.id === site.id)} />)}
     </ul>
-    {sites.length > listed.length && <Link to="/websites" className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="customer-all-websites">{t("All websites ({n})", { n: sites.length.toLocaleString() })}</Link>}
+    {sites.length > listed.length && <Link to="/websites" className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline" data-testid="customer-all-websites">{t("All websites ({n})", { n: sites.length.toLocaleString(globalThis.panelLocale) })}</Link>}
   </section>;
 }
 

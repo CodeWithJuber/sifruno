@@ -1,5 +1,6 @@
 // Every figure the panel shows: bytes, numbers, percentages, dates, relative
-// times and durations, in the browser's locale through Intl, with a
+// times and durations, in the browser's locale through Intl (or the one the
+// panel's language sets, globalThis.panelLocale in vite-env.d.ts), with a
 // non-breaking space between a number and its unit so the two never part at
 // a line end. Screens call these; they never format a figure themselves
 // (docs/design-system.md, "Figures"). An input that is not a finite number,
@@ -20,7 +21,7 @@ const january = new Date(Date.UTC(2026, 0, 1));
 const july = new Date(Date.UTC(2026, 6, 1));
 
 function kept(kind: string, options: object, build: () => Formatter | null): Formatter | null {
-  const locale = typeof navigator === "undefined" ? "" : navigator.language;
+  const locale = globalThis.panelLocale ?? (typeof navigator === "undefined" ? "" : navigator.language);
   const key = `${kind} ${locale} ${january.getTimezoneOffset()},${july.getTimezoneOffset()} ${JSON.stringify(options)}`;
   if (!formatters.has(key)) {
     // Dozens at most in use; the bound only stops a stream of new zones
@@ -32,13 +33,13 @@ function kept(kind: string, options: object, build: () => Formatter | null): For
 }
 
 const numberFormat = (options: Intl.NumberFormatOptions = {}) =>
-  kept("number", options, () => new Intl.NumberFormat(undefined, options)) as Intl.NumberFormat;
+  kept("number", options, () => new Intl.NumberFormat(globalThis.panelLocale, options)) as Intl.NumberFormat;
 
 // null: a zone this browser does not know, kept so it is not tried again
 // for every row.
 const dateFormat = (options: Intl.DateTimeFormatOptions) =>
   kept("date", options, () => {
-    try { return new Intl.DateTimeFormat(undefined, options); } catch { return null; }
+    try { return new Intl.DateTimeFormat(globalThis.panelLocale, options); } catch { return null; }
   }) as Intl.DateTimeFormat | null;
 
 // The names people know, at 1024 bytes to a KB, as hosting plans, cPanel and
@@ -96,10 +97,12 @@ export function formatDateTime(value: string | Date, style: "date" | "time" | "d
   const shown = style === "auto" ? (sameDay(when, new Date()) ? "time" : "datetime") : style;
   // The browser's own zone needs no timeZone option, so its format is never null.
   const text = (dateFormat(dateStyles[shown]) as Intl.DateTimeFormat).format(when);
-  if (serverZone === undefined || sameClock(when, serverZone)) return text;
+  if (serverZone === undefined || sameClock(when, serverZone)) return apart(text);
   const zone = (dateFormat({ hour: "numeric", timeZoneName: "short" }) as Intl.DateTimeFormat).formatToParts(when).find((part) => part.type === "timeZoneName")?.value;
-  return zone ? `${text} ${zone}` : text;
+  return apart(zone ? `${text} ${zone}` : text);
 }
+
+const apart = (written: string) => (globalThis.panelDate ?? String)(written);
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -121,7 +124,7 @@ export function formatRelative(value: string | Date, now: Date = new Date()): st
   const when = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(when.getTime()) || Number.isNaN(now.getTime())) return "Unknown time";
   let amount = (when.getTime() - now.getTime()) / 1000;
-  const format = kept("relative", { numeric: "auto" }, () => new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })) as Intl.RelativeTimeFormat;
+  const format = kept("relative", { numeric: "auto" }, () => new Intl.RelativeTimeFormat(globalThis.panelLocale, { numeric: "auto" })) as Intl.RelativeTimeFormat;
   for (const [unit, size] of relativeSteps) {
     if (Math.abs(amount) < size) return format.format(Math.round(amount), unit);
     amount /= size;

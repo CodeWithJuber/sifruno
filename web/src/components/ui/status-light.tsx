@@ -32,9 +32,9 @@ function StatusLight({ tone, label, at, lead = t("checked"), className }: { tone
   return (
     <span data-slot="status-light" data-tone={tone} className={cn("inline-flex min-w-0 items-start gap-2 text-sm text-foreground", className)}>
       <span aria-hidden="true" className={cn("mt-[calc((1lh-0.5rem)/2)] size-2 shrink-0 rounded-full", dotTone[tone])} />
-      <span className="min-w-0">
-        {label}
-        {known && <span className="text-xs text-muted-foreground tabular-nums"> · {lead} <time dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></span>}
+      <span className="bidi-page min-w-0">
+        <bdi>{label}</bdi>
+        {known && <span className="bidi-page text-xs text-muted-foreground tabular-nums"> · <bdi>{lead} <time dir="auto" dateTime={when.toISOString()}>{formatDateTime(when, "auto")}</time></bdi></span>}
       </span>
     </span>
   )

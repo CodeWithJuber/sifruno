@@ -68,11 +68,11 @@ export function findLines(lines: readonly ServiceLogLine[], query: string): Serv
   });
 }
 
-const lineCount = (n: number) => n === 1 ? "1 line" : `${n.toLocaleString()} lines`;
+const lineCount = (n: number) => n === 1 ? "1 line" : `${n.toLocaleString(globalThis.panelLocale)} lines`;
 export function logWords(log: ServiceLog, shown: number, query: string): string {
   const kind = log.problems ? (log.lines.length === 1 ? "warning or error" : "warnings and errors") : log.lines.length === 1 ? "line" : "lines";
   if (!log.lines.length) return log.problems ? "No warnings or errors in this log." : "This log is empty.";
-  const all = `${log.more ? "The last " : ""}${log.lines.length.toLocaleString()} ${kind}`;
+  const all = `${log.more ? "The last " : ""}${log.lines.length.toLocaleString(globalThis.panelLocale)} ${kind}`;
   return query.trim() ? `${lineCount(shown)} found in ${all.replace(/^The/, "the")}.` : `${all}, the newest at the end.`;
 }
 

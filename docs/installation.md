@@ -558,6 +558,55 @@ While a website is suspended nothing is read, sent or changed. It goes on when t
 
 **Where it is kept.** In `/var/lib/sifpanel/state/ai-help-automatic`, readable only by the panel: where it is on, the ceilings, what it did, and one-way codes of log lines, never their words except the few of PHP's own that the note shows. If the file is damaged, AI help does nothing by itself on any website, and the Sifruno service log says so. Move the file out of the way, run `systemctl restart sifruno`, and turn it on again where you want it. Bringing back an older copy of the panel's records can bring back an older choice here: look at **Settings > AI help**, which names the websites where it is on.
 
+### Connect an AI assistant
+
+An AI assistant that you already use, such as Claude or Cursor, can ask this panel about the server's websites, over the Model Context Protocol (MCP). It only reads: nothing it asks here changes a website or the server. It is off until an admin turns it on. This is not AI help, where the panel itself asks a model you chose.
+
+1. Turn it on under **Settings > AI assistants**. The page then shows the address, which is the panel's own with `/mcp` at the end.
+2. Make an API token for the assistant under **Security > API tokens**, one for each assistant. Its access decides what the assistant can read:
+
+   | Access | What the assistant can read | What else the token can do |
+   | --- | --- | --- |
+   | Look only | Disk and memory, whether an update is available, and each website's domain, state and why it needs a look | Nothing. Start with this one |
+   | Websites only, or Websites and client sign-in | The list of websites, and each one's versions, certificate, other domains, disk space, traffic and last backup | Create, suspend and delete websites through the API |
+   | Full admin access | The same, each website's backups and error log, and the server's health. Not whether an update is available | Nearly everything an admin can, through the API |
+
+   The assistant cannot use what is in the last column, but anyone who gets the token can. Keep it as you would a password.
+3. Give the assistant the address and the token. Claude Code reads this from `.mcp.json` in the project's folder, and Cursor from `.cursor/mcp.json`. Put the panel's address and your token in place of the two in capitals, and keep the file out of Git:
+
+   ```json
+   {
+     "mcpServers": {
+       "sifruno": {
+         "type": "http",
+         "url": "https://PANEL_ADDRESS/mcp",
+         "headers": {
+           "Authorization": "Bearer PASTE_YOUR_API_TOKEN_HERE"
+         }
+       }
+     }
+   }
+   ```
+
+Then ask, for example, "Which of my websites need a look?" or "Why does example.com show an error?".
+
+**What leaves the server.** Each answer goes to the assistant, and from there to the company that runs its model. Passwords, keys, visitors' addresses and the website's own names are taken out of error log lines first, as far as Sifruno can recognise them. No tool reads passwords, files, databases, emails, customers or the activity record.
+
+**Do not trust what the log says.** Websites and their visitors write the error log, so a stranger can put a sentence there that is meant for your assistant. Sifruno marks such text as data and not orders, but a model can still fall for it. That changes nothing here. Be careful when the same assistant can also change things elsewhere, and read what it wants to do before you let it.
+
+**If it does not connect:**
+
+- *"not found", or "An API token cannot use this part of the panel API":* it is turned off under **Settings > AI assistants**.
+- *401:* the token is wrong, revoked or has ended. Make a new one.
+- *A certificate error:* assistants refuse a certificate that browsers warn about. Give the panel a trusted one: see **Settings > Panel address**.
+- *It asks you to sign in through a browser:* such an assistant cannot connect yet. It must let you send an API token.
+- *It runs in a web page of another site:* the panel refuses requests from other sites' pages.
+- *429:* it asked too much at once. A token gets 30 requests at once, then two a second.
+
+**Activity** says who turned it on or off. What an assistant reads is not listed there, as no reading is; the token list shows when each token was last used. The switch is kept in `/var/lib/sifpanel/state/mcp`. If that file is damaged, assistants cannot connect, and the page in Settings says what to do.
+
+An older release has no `/mcp` and ignores the folder `mcp`; a newer one finds the switch as it was. API tokens work on in both.
+
 ### Terminal on a website
 
 An admin can open a command line in the browser on a website's page, as that website's own Linux user: `git`, `php` (the website's own version), `wp`, `composer` if the server has it, `tail -f` and so on. There is never a shell as root or as any other user. It is off until an admin turns it on.
@@ -580,12 +629,12 @@ An older release has no terminal. It ignores the folder `terminals` in the panel
 
 ### See your other servers
 
-A panel can show your other Sifruno servers beside its own. It only looks: nothing on one server can change another, you sign in to each panel as before, and customers and resellers see none of it.
+A panel can show your other Sifruno servers beside its own. With the **Look only** token of the steps below it only looks, and changes nothing there. If you want more, a second token lets it also [suspend, resume and make websites there](#manage-websites-on-another-server). You sign in to each panel as before, and customers and resellers see none of it.
 
 1. On the **other** server, open **Security › API tokens**, choose **New API token**, pick **Look only** and copy the token. A token works for at most a year, so it has to be replaced then. Revoke it there at any time.
 2. On **this** server, open **Settings › Other settings › Servers**, choose **Add a server**, enter the other panel's address (`https://panel.example.net:8443`) and paste the token. Once one is saved, **Servers** is in the menu.
 
-The page shows each server's name, whether it answers, its version and whether an update waits, its disk and memory, and its websites with what needs attention, with a search by domain over all of them. **Open** and each website lead to that server's own panel.
+The page shows each server's name, whether it answers, its version and whether an update waits, its disk and memory, what it runs (websites, email, DNS), and its websites with what needs attention, with a search by domain over all of them. What a server runs is read there from its services, so nobody types it in; a server with an older release does not say, and the page shows **Not known**. **Open** and each website lead to that server's own panel.
 
 What the other server needs:
 
@@ -593,9 +642,26 @@ What the other server needs:
 - **A firewall that lets this server reach its panel's port.** Loopback, link-local and cloud metadata addresses are refused; private network addresses work.
 - **A Sifruno release with Look only access.** An older one is named as such on the page.
 
-A Look only token reads one thing, `GET /api/v1/look`: the host name, version, disk, memory, and each website's domain, state and why it needs a look. It holds no customer, user name, path or log line. This server keeps the token in `servers/servers.json` in the panel's private folder (mode 0600), never shows it again, and sends it only to the address it was saved for. The other servers are asked when the page is open, at most once a minute, and never in the background.
+A Look only token reads one thing, `GET /api/v1/look`: the host name, version, disk, memory, whether it runs websites, email and DNS, and each website's domain, state and why it needs a look. It holds no customer, user name, path or log line. This server keeps the token in `servers/servers.json` in the panel's private folder (mode 0600), never shows it again, and sends it only to the address it was saved for. The other servers are asked when the page is open, at most once a minute, and never in the background.
 
-**Remove** on this server forgets the address and token. The token still exists on the other server until you revoke it there.
+**Remove** on this server forgets the address and its tokens. They still exist on the other server until you revoke them there.
+
+#### Manage websites on another server
+
+With a second token an admin of this panel can, on a server of the list: suspend a website with a reason, resume it, and make a new WordPress website and follow it until it is done or has failed. Each server has its own second token, and without one it is only looked at.
+
+1. On the **other** server, open **Security › API tokens**, choose **New API token**, pick **Websites only** and copy the token.
+2. On **this** server, open that server's menu on **Servers**, choose **Manage websites there**, read what it allows and paste the token.
+
+**Read this before you save it.** A Websites only token can do more than this page does: it can also delete websites on that server and change their PHP version, disk limit and plan. It is kept on this server, so whoever breaks into this server could do all of that there. Revoking the token on the other server ends it at once. **Stop managing websites there** forgets it on this server, and the token then still exists there until you revoke it.
+
+- **Not here:** deleting a website, and every other change. Open that server's own panel for it. A new website gets that server's usual disk limit and no plan.
+- **When an answer is lost**, for example because the connection breaks during a change, or when that server says that it cannot tell, the page says that it is not known whether the change was made, and looks at the website there again. It never sends the change a second time by itself. The other server refuses a second website for a domain it has or is making.
+- **Activity** on both servers records each change: here with the other server's name and the website, there with the token's name. Here it is recorded when the change ends, so if this panel restarts during a change, it is missing here. The other server still records it.
+- **You can close the page during a change.** It goes on there, and the server's row says that it was asked for, or that it failed and why, or that it is not known whether it was done. A new website has **See how far it is** there: only that asks the other server whether it is finished. A note stays until its change is seen to be done, until you choose **Dismiss**, until **Stop managing websites there**, or for an hour. A restart of this panel forgets these notes, and not the change.
+- **If `servers/manage.json` is damaged,** websites on other servers cannot be managed, and removing a server and changing its address wait too, because the token saved for it must go with it. The page names the file: move it out of the way, then save those tokens again.
+
+This server keeps the second tokens in `servers/manage.json`, beside the list and with the same protection. Each is sent only to the address it was saved for: after a change of the address you save it again. Only an admin's own session can use it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
 ### More domains on a website
 
@@ -666,6 +732,25 @@ On a WordPress website's **Overview**, **Make a test copy** makes a second websi
 
 Putting a copy live in place of the website is not in this version. When you like a change, make it on the website too.
 
+### Previews of pull requests
+
+For a website that takes its files from Git, an admin can turn on **Previews of pull requests** on its **Files** page, under **Deploy from Git**, **Details**. Each open pull request (merge request on GitLab) from a branch of the same repository then gets a copy of the website's files at an address of its own. The customers of the website see the previews and their password on the same page; only an admin turns them on or off, because each takes room on the server beyond the website's plan.
+
+- **A fork's pull request never gets one.** Anyone can open such a pull request, and its code is a stranger's. The panel asks the repository for its branches and its pull requests (`git ls-remote`), and takes only a pull request whose newest commit is the newest commit of a branch in the repository itself. What it deploys is that branch. This needs no token and no access to the Git host's API. It works with GitHub, GitLab and Gitea; Bitbucket does not list its pull requests this way, so nothing appears for it.
+- **The address** is like `pr7-3fa2c1.203-0-113-10.sslip.io`. [sslip.io](https://sslip.io) is a public service that answers each such name with the IPv4 address in it, so you make no DNS record. The panel takes the address from `--dns-ip`, and the page says so when that is missing or not an address other computers can reach. With an address inside a private network, such as an office's `192.168.1.20`, a preview opens only inside that network and gets no certificate, so its password is not protected on the way; the page says that too. Otherwise each preview gets a free certificate when websites here do. Let's Encrypt counts certificates per domain, and everyone who uses sslip.io shares that count, so it can refuse one: the preview then answers on `http://`, says so, and the panel asks again every hour.
+- **A password** is asked for the whole preview, so search engines stay out too. All previews of a website have the same one.
+- **Kept apart from the website.** A preview has a Linux user and a folder of its own, the website's PHP version and its limits for memory and CPU, and 1 GB of disk. It does not get the website's database, its uploads, or any file that is not in the repository, and its user cannot read the website's files or its Git key. Code that needs a database says so in its own words there.
+- **Kept up to date.** The panel looks every 5 minutes, less often after a failure. At a new commit a preview's files are replaced, which takes some seconds in which it answers with an error; a file made in the preview is lost then. To take a commit back, revert it on the branch. When you change the folder or the place of the files in the Git settings, the previews follow at the next look.
+- **Removed** when its branch is gone at two looks in a row, 14 days after its last new commit (or after its website was resumed, when that is later), and when previews are turned off, Git is disconnected, another repository is set or the website is deleted. A pull request that was closed while its branch stays looks the same as an open one from here: delete the branch, or the 14 days end it. A pull request whose preview ended after 14 days, or whose preview's hosting account somebody deleted, is named on the page, and gets a preview again at the next commit on its branch. The panel reads the newest 200 pull requests of a repository that has more; an older one's preview goes after the 14 days.
+- **When the Git host's list has not even the branch the website deploys,** the panel does not trust it, removes nothing and says so on the page.
+- **Suspended and resumed with the website.** A preview you suspend by hand under **Hosting accounts** stays suspended when the website is resumed.
+- **At most** 3 previews for a website and 10 on a server, made one at a time, and 10 new ones for a website in 24 hours. Further pull requests wait, and the page names them and says why. A branch may have 512 MB of files, 64 MB when packed. While one is packed, what is fetched for it and its files count toward the website's own disk space; both are deleted right after. **Deploy now** answers that the website is busy while a branch is packed.
+- Previews are in **Hosting accounts**, not in **Websites**, and count in no plan and no reseller's number. Lists of accounts that WHMCS and other programs read over the WHM API show them as accounts too. Backups leave them out. Links, submodules and Git LFS files of the repository are not in them, and nothing is built: no Composer or npm runs.
+
+**If the panel's list of previews is lost, or an older one comes back,** previews can be left that no website's list has. The panel never deletes those by itself. It names them to an admin under **Deploy from Git** of each website and in its log when it starts, and leaves them out of backups. Delete them under **Hosting accounts**.
+
+**Before going back to a release without previews, turn them off on every website that has them,** and wait until they are gone. An older Panel helper does not know a password for a whole website, and does not start while one is set. `sifruno-rollback` checks this and refuses such a release, with nothing changed.
+
 ### Which visitor's address a website sees
 
 A website's PHP (`REMOTE_ADDR`), its `.htaccess` rules, its access log and an app in a container get the address the request came from. For a request that comes through Cloudflare that is the visitor's address: OpenLiteSpeed knows Cloudflare's own addresses and takes the visitor's from them. A program on this server, another website's PHP for example, is seen as this server, whatever address its request names.
@@ -714,10 +799,23 @@ The first card on the **Security** page is a checklist with a score, for admins 
 - A check that could not be read, or that has no answer yet, is **Not known** and counts neither way. The release is not known until someone opens **Updates** or an admin's Home after the panel starts, and again when that answer is more than a week old. Files on the websites are not known until every website has a full scan from the last two weeks that found nothing; a file that was found needs work until it is moved, kept or gone, also while the next scan runs or after one failed. A website that **Needs a check** makes the checks of PHP versions, certificates and backups not known, unless one of them found something that needs work. Alerts are not known when nobody confirmed that the last one arrived.
 - Each source gets 8 seconds. One that is slower could not be read, and the other checks still show.
 - **Set aside** takes a check out of the score, with a reason every admin can read, such as a firewall that stands in front of this server. It is listed apart, in the last fold, and **Bring back** counts it again. Activity records both, without the reason. They are kept in `security-advice/` in the panel's state folder.
-- Backups need work when no storage is set up, when a website's last one failed, or when it has none from the last 48 hours. The malware scanner needs work when its list of known malware has not changed for more than a week. An API token needs work when nobody has used it for 90 days. A PHP version needs work after the last day php.net lists for its security fixes; those days are part of a Sifruno release.
+- Backups need work when no storage is set up, when a website's last one failed, when it has none from the last 48 hours, or when storage that [this server should only add to](#backups-this-server-cannot-delete) let it delete. The malware scanner needs work when its list of known malware has not changed for more than a week. An API token needs work when nobody has used it for 90 days. A PHP version needs work after the last day php.net lists for its security fixes; those days are part of a Sifruno release.
 - A webhook is enough for alerts, and a panel that opens on this server only needs no certificate. For a certificate file of your own the check knows when it ends, not whether browsers trust it.
 
 It is not an audit: it cannot see a weak password, a website's own plugins or a firewall at your provider.
+
+### The status page
+
+A customer whose website is slow can look at one page before writing to you. It is off until an admin turns it on under **Settings**, **Status page**. Then anyone can open `/status` at the panel's address, such as `https://panel.example.com:8443/status`, without signing in.
+
+- It lists what this server offers, in words a customer knows: Websites, Databases and Control panel, Email when this server hosts it, and DNS when it has name servers. Each **Works**, **Has a problem** or is **Not known**, and says since when, if the panel saw it change. That time is forgotten when the panel restarts.
+- The panel looks every 30 seconds, at the same services as the alerts, and asks the web server on this server for an answer. A reading that failed, or is older than 3 minutes, is **Not known**. So is a service that is starting, and a web server that runs but does not answer; when that takes longer than 2 minutes, it has a problem. It does not open your customers' websites, so one website can be broken while Websites works.
+- Under **Write a message** you say what customers should know: a problem, or planned maintenance with its start and end. Add updates as you go, and close it when it is over. Maintenance is over by itself at its end. What is over stays on the page for 7 days. **Remove** takes away what was written by mistake. Messages are plain text, up to 1000 letters, and you can write one before you turn the page on. The panel does not translate them.
+- The page shows your brand when you have set one, and otherwise names nobody. It is in English, Arabic, Hindi or Roman Urdu, as the visitor's browser asks or the visitor chooses.
+- It gives away no version, program, host name, address, website, customer or number. Visitors get what the panel has in memory, so they cause no work on the server, and one address gets 240 requests at once and 10 a second after that. It is a page of the panel: who can open it can open the sign-in page too, and the source of both, like every page of the panel, carries Sifruno's name.
+- While it is off, the address answers as one that does not exist. Only an admin can change it, and Activity records each change without the words. It is kept in `status-page/` in the panel's state folder.
+
+**It runs on the server it speaks for.** When the whole server, its network or the panel is down, the page is down too, and it cannot say so. For that you need something outside: an uptime checker at another company or on another server that asks for one of your websites every minute or so and tells you when it does not answer. If customers should read about an outage of the whole server, keep a page there too, and give them that address.
 
 ### Websites with Joomla or Nextcloud
 
@@ -828,7 +926,9 @@ If an interrupted update left the UI folder missing, rollback still saves the su
 
 **Going back to a release from before malware scanning, once a scan has moved a file away.** The files a scan moved away are in `/home/.sifruno-quarantine`, and the Panel helper of an older release will not start while a folder that is no website's home is in `/home`. `sifruno-rollback` checks this before it stops anything and refuses such a release. To go back all the same, move the folder out first (`mv /home/.sifruno-quarantine /root/`), and put it back before you update to a release with malware scanning again, or its files cannot be put back.
 
-**Current panel and broker state stays by default.** An older program might not read newer state. A release without **Another app** shows a Joomla or Nextcloud website as a PHP website; the website goes on running. A release without **Look only** API tokens and the **Servers** page starts as usual: it does not read `operator/look-tokens.json` or `servers/`. It refuses every Look only token, so a panel that looked at this server says so until you are back on the newer release; revoke those tokens before going back if they should not come back with it. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Before going back to a release that has no **What its customers can use** in a plan's form on **Customers › Plans**, tick every tool there on each plan and save it: while a plan leaves one out, such a release refuses the file with the plans, so its Plans page does not open and no website can be made with a plan or put on one, until you are back on the newer release. The same goes for a release that has no **How many its customers can have on a website** there: empty those fields, and **Traffic a month**, on each plan first. A release that has no **Protection** page for a website refuses the records of all websites once one of them had a folder protected or an address blocked there, even if that was taken back since: its panel helper does not start, so the panel shows and changes no website. The websites themselves go on as they were. Going back to one therefore needs `--restore-state` with a copy from before that, as described below. It takes off every password and block set since the copy was made, so look at those folders afterwards: they open without a password. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without a second name server (0.6.0 and earlier) loses no zone and no record: PowerDNS keeps the config that sends the zones on, so the second server goes on getting changes to the zones it has, and a removed zone leaves it too. A zone made meanwhile is not listed for it, the panel does not say how it is doing, and that release's installer, run by hand, writes PowerDNS's config without it. Updating again keeps the second name server: the installer finds it in PowerDNS's config and says so. If you do not come back to the newer release soon, remove the second server (**Taking it away** under [Second name server](#second-name-server)). Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin, CyberPanel or Plesk backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file** (an unfinished one is gone 24 hours after its upload at the latest). An older release can neither read nor remove such a record: while there is one, every move fails there, until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
+**Going back to a release from before previews of pull requests (0.9.7 and earlier), while a website has previews.** The Panel helper of such a release does not start with their records. After the copy, and before it replaces anything, `sifruno-rollback` has the kept release read the copied records, for a minute at most. If it cannot, the command says so, deletes the copy and starts both services again. Turn previews off on every website, wait until they are gone, delete any hosting account that is left whose name is `pv` and eight letters or digits, and run it again. With `--restore-state` the kept records are used, and checked as described below.
+
+**Current panel and broker state stays by default.** An older program might not read newer state. A release without **Another app** shows a Joomla or Nextcloud website as a PHP website; the website goes on running. A release without **Look only** API tokens and the **Servers** page starts as usual: it does not read `operator/look-tokens.json` or `servers/`. A release that has the **Servers** page but no **Manage websites there** reads the list as before, leaves `servers/manage.json` alone and only looks; if you remove a server there, its second token is deleted when you are back on the newer release. It refuses every Look only token, so a panel that looked at this server says so until you are back on the newer release; revoke those tokens before going back if they should not come back with it. If you ran `panelctl admin reset`, or added or reset an admin under **Security › Admins**, have each setup link opened and the setup finished (or remove that admin) before going back to a release without that command: while one is waiting, such a release refuses `operator/admins.json` and the panel does not start, for every admin and customer. Before going back to a release that has no **People who sign in** in a customer's menu on **Customers**, remove every person there: while one is recorded, such a release refuses `operator/customers.json`, and the panel does not start either. The same goes for a release that has no **Make a reseller** in that menu while there is a reseller: before going back to one, remove the logins of each reseller's customers on **Customers**, then choose **Change reseller limit** and **Make it an ordinary customer** for the reseller. The websites stay as they are. A release that has **Make a reseller** but does not ask there how many websites it may have in all refuses the file too while a reseller may make websites: before going back to one, set that number to 0 for each reseller under **Change reseller limit**. The websites they made stay on their lists. A release without account limits for the disk also forgets what it does not know: after going back to one and forward again, a website whose disk speed limits you changed has the defaults (50 MiB and 2000 operations a second) until you set them again, and a database user whose connection limit you removed gets the default of 25. Before going back to a release that has no **What its customers can use** in a plan's form on **Customers › Plans**, tick every tool there on each plan and save it: while a plan leaves one out, such a release refuses the file with the plans, so its Plans page does not open and no website can be made with a plan or put on one, until you are back on the newer release. The same goes for a release that has no **How many its customers can have on a website** there: empty those fields, and **Traffic a month**, on each plan first. A release that has no **Protection** page for a website refuses the records of all websites once one of them had a folder protected or an address blocked there, even if that was taken back since: its panel helper does not start, so the panel shows and changes no website. The websites themselves go on as they were. Going back to one therefore needs `--restore-state` with a copy from before that, as described below. It takes off every password and block set since the copy was made, so look at those folders afterwards: they open without a password. Going back to a release without DNS hosting leaves PowerDNS running: the zones keep answering, but no tab shows or changes them until you are back on the newer release. Going back to a release without a second name server (0.6.0 and earlier) loses no zone and no record: PowerDNS keeps the config that sends the zones on, so the second server goes on getting changes to the zones it has, and a removed zone leaves it too. A zone made meanwhile is not listed for it, the panel does not say how it is doing, and that release's installer, run by hand, writes PowerDNS's config without it. Updating again keeps the second name server: the installer finds it in PowerDNS's config and says so. If you do not come back to the newer release soon, remove the second server (**Taking it away** under [Second name server](#second-name-server)). Going back to a release without DNSSEC leaves signed zones signed and answering, but the DNS zone part of a website whose zone was signed or unsigned there does not open until you are back on the newer release. Going back to a release without email hosting leaves the mail server running in the same way. Going back to a release without [storage this server can only add to](#backups-this-server-cannot-delete) (0.9.7 and earlier), while such a storage is set up, stops the backups: that release asks the storage for SFTP, which its key does not open, so every backup, list, restore and clean-up fails after some seconds with "could not reach the backup storage server". It can delete nothing there. To have backups meanwhile, give it another storage under **Server > Backups**, or put an ordinary line for the key on this one. Back on the newer release, open **Change**, choose **Storage this server can only add to** and save once if you changed or confirmed anything about the storage in between: the older release drops that choice when it writes the settings. Going back to a release that does not copy old mail leaves the messages that were copied where they are; back on the newer release, **Copy the mail** goes on where it stopped. Before going back to a release that cannot bring mailboxes from a backup file, finish or stop each move of a website that came as a backup file, press **Disconnect** on each website's Email page that is connected with one, and wait until `ls -A /var/lib/sifruno-mailfile` shows nothing: such a release opens no move of a website or its mail while a connection of that kind is recorded, and deletes nothing in `/var/lib/sifruno-mailfile`. Before going back to a release that cannot move a DirectAdmin, CyberPanel or Plesk backup file, finish each move of a website that came as one, or stop it with **Stop and delete the file** (an unfinished one is gone 24 hours after its upload at the latest). An older release can neither read nor remove such a record: while there is one, every move fails there, until you are back on the newer release. To put back the records of that time too, preview `bin/sifruno-rollback --dry-run --restore-state NAME`, then run `bin/sifruno-rollback --restore-state NAME`. This discards panel changes since the copy, including account records, sign-ins and the broker journal, and can bring back old access settings. Websites' files and databases stay as they are now, so have independent backups. The saved records must match the accounts on the server: the command checks that first, names each account that was made, deleted or made again since, and changes nothing if there is one. Use `--restore-state` when undoing a state restore too.
 
 If space runs low, wait until no update or rollback is running. Check the list and the manifest. To permanently discard **one** old copy, substitute its exact name in `rm -rI -- /var/lib/sifruno-rollback/NAME`. Keep a known working copy.
 
@@ -855,24 +955,102 @@ restorecon -Rv /srv/backup/.ssh
 | The programs and the panel's records before an update | `/var/lib/sifruno-rollback` on this server only | At each install or update; the last three stay |
 | DNS zones, with `--dns` | Nowhere. Losing `/var/lib/pdns` loses them. A [second name server](#second-name-server) holds a copy it answers with, but nothing restores from it | |
 
+Old backups are removed once a week: every one from the last 7 days stays, and 4 weekly ones. Whoever breaks into this server can delete the backups on an ordinary SFTP storage as well; [storage this server can only add to](#backups-this-server-cannot-delete) stops that.
+
 Once a week the panel restores one website's newest backup into a private folder, compares it with the list of what was backed up, and throws it away: the **restore test**. A website keeps running meanwhile. Its result is on **Server > Backups**, and a test that fails is among the alerts.
 
 From a website's **Backups** page, an admin or the website's customer brings back the whole website or one file or folder. What was added after a backup stays: a restore replaces files and tables and removes none. Before a customer's restore, and before one file goes back to its place, the panel backs the website up as it is, so that step can be undone. An admin who restores a whole website presses **Back up now** first: that restore makes no backup of its own.
 
 A website's code can also come from a Git repository ([Deploy from Git](../internal/hostaccounts/README.md#deploy-from-git)). That is a way to put files here, not a backup: uploads and the database are not in Git.
 
+### Backups this server cannot delete
+
+With an ordinary SFTP storage, whoever gets root on this server can delete every backup too: the key for it is here. Under **Server > Backups**, **Set up backup storage** (or **Change**), choose **Storage this server can only add to** instead. Then the storage server starts [rclone](https://rclone.org/commands/rclone_serve_restic/) for this server's key and nothing else, and rclone takes new backups but refuses to delete or change one. SSH stays the only way in, and nothing new is installed on this server.
+
+**On the storage server**, as root. The page shows these lines with your user, folder and key filled in:
+
+1. Install rclone and restic from the system's packages: `dnf install epel-release && dnf install rclone restic`, or `apt install rclone restic`. rclone has to be at `/usr/bin/rclone`. Versions 1.60.1, 1.74.4 and 1.76.1 were tried; take 1.75 or newer where you can, because it fixes a path flaw in older versions ([CVE-2026-71309](https://github.com/rclone/rclone/security/advisories/GHSA-45pq-889g-fcgh); its advisory saw no way out of a folder on a local disk).
+2. Make a user and a folder for this server's backups alone:
+
+   ```bash
+   useradd --no-create-home --home-dir /home/sifbackup --user-group --shell /bin/bash sifbackup
+   install -d -m 750 -o root -g sifbackup /home/sifbackup /home/sifbackup/.ssh
+   install -d -m 700 -o sifbackup /srv/backups/this-server
+   ```
+
+   The user needs an ordinary shell: with `nologin` the line below does not start. Its home belongs to root and lies outside the folder (see **The folder holds only the backups** below).
+
+3. As root, put one line in `/home/sifbackup/.ssh/authorized_keys`, and take away any other line with this key. Leave the file root's, and readable by the user (`chmod 644`):
+
+   ```
+   restrict,command="/usr/bin/rclone serve restic --stdio --append-only /srv/backups/this-server" ssh-ed25519 THE-KEY-THE-PAGE-SHOWS
+   ```
+
+   On AlmaLinux and other systems with SELinux, then run `restorecon -R /home/sifbackup`.
+
+Then choose **Save and check**.
+
+**The folder holds only the backups.** rclone stops this server from deleting and from changing a file. It does not stop it from adding one, under any name, anywhere in the folder. So nothing may be in the folder that the storage server runs or trusts. Above all, it must not be the backup user's home, nor a folder above that home: a home has files that are read at the next sign-in, and whoever can add those can take over the account, with every backup in it.
+
+- The lines above make that so: the folder is the user's only place to write, and its home is root's and elsewhere. `getent passwd sifbackup` shows a user's home.
+- The page and the Panel helper refuse folders that are, or may hold, a home or the system's own files, such as `/home/NAME`, `/var/lib/NAME`, anything under `/etc`, a folder straight under `/`, a folder named like the user, hidden folders and a website's folder. They refuse root as the backup user.
+- They go by the name, and the check also looks for sign-in files. Neither can know every home, nor see that a folder is a link to one, so see to it yourself when you use a user or a folder of your own.
+- **A folder that already holds this server's backups** can be used only when all this is true of it. Then they stay, and are protected too. Otherwise move it first: make the user and the folder with the lines above, move what is in the old folder (`config`, `data`, `index`, `keys`, `locks`, `snapshots`) into the new one, and run `chown -R sifbackup /srv/backups/this-server`.
+- **Each server gets a user and a folder of its own**, and no folder lies inside another's. Otherwise one server could add files among the other's backups.
+
+**How the panel knows.** It does not take the line's word for it. It asks the storage with the same key for SFTP and for a command of its own, looks whether the backup user's sign-in files can be seen in the folder (by fixed names, without reading them), writes a small file of its own there and tries to delete and to change it, and tries to delete backup files with made-up names. It never does this to a real backup. This runs at set-up, every night before the backups, and with **Check now**. A nightly check without an answer is tried again after half an hour, three times in all:
+
+| The page says | What it means |
+| --- | --- |
+| **Locked** | Every one of these was refused, and no sign-in file was seen |
+| **Not locked** | At least one was not refused, or the folder is no folder for backups alone. New storage is then not saved. For storage in use the backups go on, and the **Security** page counts it until a check says Locked |
+| **Not known** | The storage did not answer, answered something else, or the last good answer is over three days old. This is never shown as Locked. If the answer before was Not locked, the page says so too |
+
+It says this about this server's key. It cannot see a home with no sign-in files in it yet, or one further down in the folder. It says nothing about another key or password for the storage server, so do not keep one on this server. Someone with root here can still read the backups, add useless ones and fill the disk there, and can make this page show anything: look at the storage server itself after a break-in. Give the storage's folder a disk or a quota of its own.
+
+**Old backups are removed there, not here.** This server cannot, so the weekly clean-up does not run and the storage grows until one runs on the storage server. **Clean up on the storage server** on the page has the lines. As root there, make a file for the backup password and write the password into it:
+
+```bash
+install -d -m 755 /etc/sifruno-backup-storage
+install -m 640 -o root -g sifbackup /dev/null /etc/sifruno-backup-storage/sifbackup-srv-backups-this-server.password
+```
+
+It stands under `/etc`, where no folder for backups may be, so no server that adds backups there can read it. Save this as `/etc/cron.d/sifruno-sifbackup-srv-backups-this-server`:
+
+```
+RESTIC_REPOSITORY=/srv/backups/this-server
+RESTIC_PASSWORD_FILE=/etc/sifruno-backup-storage/sifbackup-srv-backups-this-server.password
+10 12 * * 0 sifbackup /usr/bin/restic --no-cache unlock && /usr/bin/restic --no-cache forget --host sifruno --keep-within 60d --prune
+```
+
+- It runs as the backup user, so that new files stay that user's, and in the daytime, away from the nightly backups.
+- It keeps every backup from the 60 days before a website's newest one. **Keep by days only, never by number.** With a rule such as "the last 7", somebody who broke into this server could add seven empty backups, and the clean-up would then delete the good ones itself ([restic's documentation](https://restic.readthedocs.io/en/stable/060_forget.html#security-considerations-in-append-only-mode) describes this). With 60 days you have that long to notice. Choose more days if you have the room.
+- The storage server can then read the backups, because it has their password. If you do not want that, run the same two commands now and then from your own computer with a key of its own.
+- The page shows how much is stored, and warns when backups are more than a week past the 60 days.
+
+**If the storage server runs Sifruno too**, its SSH settings allow every user but root and wheel SFTP only, whatever the key's line says. There, make the user and the folder as above, but put the line in `/etc/sifruno/ssh/authorized_keys/sifbackup` (owner `root:sifbackup`, mode 0640) and let this one user's line decide, as `/etc/ssh/sshd_config.d/41-sifruno-backup-storage.conf`:
+
+```
+Match User sifbackup
+    ForceCommand none
+```
+
+Test it with `sshd -t`, then `systemctl reload sshd`. Without it the panel answers that the key opens SFTP.
+
+**Locks.** restic leaves a lock in the storage when it is killed. rclone lets this server remove locks, and only those, so each check removes dead ones and a stuck backup tries once more after that. **Going back to SFTP** is **Change** again, with an ordinary line for the key; backups can then be deleted from here again.
+
 ### Rebuild on a new server
 
 Do this when the old server is lost. On the dev VM one server played both parts, and a website and the panel's records came back this way ([the run](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm)); a second machine has not been tried. It needs backup storage that the old server was set up with (**Server > Backups**) and three things you keep somewhere else: the storage's address and folder, a way to add an SSH key there, and **the backup password**. Without the password nothing in the storage can be read, by you or by anyone else. The panel shows it once, when storage is set up, and asks you to save it; it is in no copy.
 
-Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > The server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: every copy from the last 7 days is kept, and 4 weekly ones, for each server by itself.
+Each night, before the websites, the panel copies the server's own settings to the same storage. **Server > Backups > The server's own settings** shows the last copy, its size and why one failed, and **Copy now** makes one. A failed copy is also among the alerts. Old copies are removed by the same rule as website backups: every copy from the last 7 days is kept, and 4 weekly ones, for each server by itself. On [storage this server can only add to](#backups-this-server-cannot-delete) the storage server's clean-up removes both.
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, the other servers of the Servers page with their tokens, the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the other servers of the Servers page with their tokens (both kinds), the activity log, hosting plans | From the copy, in step 4 |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
-| Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves: turn that on again on each website's Files page. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
+| Each website's address, plan, limits, PHP version, other addresses, redirects, protected folders, blocked addresses, SFTP keys, cron jobs, automatic Git deploys, previews of pull requests and app in a container | By hand. `accounts.json` in the copy lists them, except which websites deployed by themselves or had previews: turn that on again on each website's Files page. An account whose name begins with `pv` and whose address ends in `sslip.io` was a preview; leave it out. Of a protected folder it lists the users, not their passwords: give each a new one. An app in a container is not in it: its files come back in `app-data`, and you enter its image, port, command and variables again |
 
 With a [second name server](#second-name-server), stop PowerDNS there before you install the new server with `--dns-second` (**If this server loses its zones**).
 
@@ -884,7 +1062,7 @@ Run the commands as root, on the new server:
 
 1. [Install](#install) Sifruno, with the options the old server had. If you do not have them, install with the ones you know: `install-options` in the copy lists them, and you can run the installer again with them after step 4.
 
-2. Sign in with the new server's access key. Open **Server > Backups**, open **Bring back a deleted website or a lost server** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
+2. Sign in with the new server's access key. Open **Server > Backups**, open **Bring back a deleted website or a lost server** and choose **Open old backups**. Add the key it shows on the storage server, then give the storage's address, its folder and the saved password. If the old server could only add to that storage, choose **Storage this server can only add to**, and put the line it shows in place of the lost server's. The panel checks the password with the storage before it saves anything. From now on this server's own backups go there too, beside the old ones.
 
 3. Stop both services, list the copies and fetch the lost server's newest. Replace `ID` with the 64 characters at the start of its line, the one that ends in `another server`:
 
@@ -902,7 +1080,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact brand customer-notice security-advice php-limits terminals alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice status-page security-advice php-limits terminals mcp alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

@@ -198,12 +198,16 @@ export function customerCommands(customers: readonly PaletteCustomer[], websites
 // search words, a plural also as its singular ("logins" finds "login"), in
 // any order ("disk usage" finds "disk space usage").
 export function paletteMatch(search: string, query: string): boolean {
-  const text = search.toLowerCase();
+  const text = fold(search);
   return wordsOf(query).every((word) => wordIn(text, word));
 }
 
-// The typed words, in lower case.
-const wordsOf = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+// Lower case, and for Arabic the letters people leave their marks off when
+// they type: a name written with a hamza is found without it, and without
+// its vowel signs.
+const fold = (text: string): string => text.toLowerCase().replace(/[\u064b-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي");
+// The typed words.
+const wordsOf = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
 // One typed word in a lower-case text, a plural also as its singular.
 const wordIn = (text: string, word: string): boolean => text.includes(word) || (word.length > 3 && word.endsWith("s") && text.includes(word.slice(0, -1)));
 
@@ -217,7 +221,7 @@ const wordIn = (text: string, word: string): boolean => text.includes(word) || (
 export function labelNames(label: string, query: string): boolean {
   const words = wordsOf(query);
   if (words.length === 0) return false;
-  const own = label.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
+  const own = fold(label).split(/[^\p{L}\p{N}_]+/u).filter(Boolean);
   return words.every((word) => own.some((w) => w.startsWith(word) || (word.length > 3 && word.endsWith("s") && w === word.slice(0, -1))));
 }
 
@@ -300,14 +304,14 @@ export function adminToolCommands(websites: readonly PaletteWebsite[], query: st
   // Each tool with the typed words its own words hold; a tool that holds
   // none of them is not looked for.
   const tools = adminWebsiteTools.map((tool) => {
-    const own = toolNameWords(tool).toLowerCase();
+    const own = fold(toolNameWords(tool));
     return { tool, own, hits: words.map((word) => wordIn(own, word)) };
   }).filter((t) => t.hits.some(Boolean));
   if (tools.length === 0) return [];
   const found: [PaletteCommand[], PaletteCommand[], PaletteCommand[]] = [[], [], []];
   for (const site of websites.filter((s) => s.state !== "partly_deleted").sort(byDomain)) {
     const names = siteNames(site).join(" ");
-    const lower = names.toLowerCase();
+    const lower = fold(names);
     const inNames = words.map((word) => wordIn(lower, word));
     const toolWords = words.filter((_, i) => !inNames[i]).join(" ") || query;
     for (const { tool, own, hits } of tools) {

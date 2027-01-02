@@ -226,7 +226,36 @@ rb_reverse_swaps() {
   done
 }
 
+# rb_readable refuses a kept release whose helper could not read the records
+# this server has now, on the copy just made of them: a website preview has a
+# password for the whole website, which a release from before previews takes
+# for damage and does not start with. 3 is an account change that is not
+# finished, which the helper itself goes on with. A release from before the
+# check answers 2, and a helper can crash or hang (124, or 137 when it also
+# ignores the end of its time): then the panel's own list of previews decides.
+rb_readable() {
+  local copy=$RB_STORE/$rb_name out status=0
+  [[ -e $copy/sifruno-broker/hostaccounts.db ]] || return 0
+  out="$(/usr/bin/timeout --kill-after=5 60 "$selected/bin/hostbroker" --check-state "$copy/sifruno-broker" --homes /home 2>&1)" || status=$?
+  case $status in
+    0|3) return 0 ;;
+    1) printf '%s\n' "$out" >&2 ;;
+    *) /usr/bin/grep -Eqs '"username": "pv[0-9a-f]{8}"' "$copy/state/git-previews/previews.json" || return 0 ;;
+  esac
+  # Nothing was written since the copy.
+  /usr/bin/rm -rf -- "${copy:?}"
+  rb_fail "That release cannot read this server's records, so nothing changed." \
+    "Its Panel helper would not start with them. A release from before previews of pull requests does not know the password that closes a whole preview." \
+    "Turn previews of pull requests off on every website, wait until they are gone, and retry. Delete any hosting account that is left whose name is pv and eight letters or digits. If there are none of either, keep this release."
+}
+
 rb_restore_error() {
+  if [[ $phase == check ]]; then
+    if (( ${#rb_resume[@]} )); then
+      /usr/bin/systemctl start "${rb_resume[@]}" || echo "Could not resume the original services. Check their journal." >&2
+    fi
+    return
+  fi
   echo "Rollback failed during restore or startup. Check the error and journalctl -u $RB_PANEL -u $RB_BROKER. Recovery copy: $RB_STORE/$rb_name." >&2
   # Once a writer starts it may already have committed new state.
   if [[ $phase == running ]]; then
@@ -277,10 +306,12 @@ rb_start() {
 }
 
 rb_restore() (
-  local path i stages=() phase=swap
+  local path i stages=() phase=check
   rb_idle
   rb_snapshot "rollback ${selected##*/}" rollback
   trap rb_restore_error EXIT
+  if [[ $state == no ]]; then rb_readable; fi
+  phase=swap
   for path in "${paths[@]}"; do rb_stage "$path"; done
   # The broker's state is the last path.
   if [[ $state == yes ]]; then rb_state --rebind-state "${stages[-1]}/new"; fi
@@ -329,7 +360,7 @@ rb_main() {
   if [[ $state == yes ]]; then
     echo "WARNING: restoring state loses later panel changes: settings, sign-ins, certificates, jobs. The accounts match; their files and databases stay as they are now."
   else
-    echo "Keep current panel and broker state."
+    echo "Keep current panel and broker state. Before replacing anything, the command asks that release's Panel helper whether it can read this server's records, and may refuse."
   fi
   if [[ $dry == no ]]; then rb_restore; fi
 }

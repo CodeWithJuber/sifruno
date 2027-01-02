@@ -101,7 +101,7 @@ function PlanRow({ plan, list, canChange, onEdit, onSaved, onReload }: { plan: P
   const counts = planCountsSentence(plan, plan.tools_off);
   // The same figures, in the same units, as the form takes them.
   const limits = planDraft(plan.name, plan.limits);
-  const figures = [["Disk", `${limits.disk} GB`], ["Memory", `${limits.memory} GB`], ["CPU", limits.cpu], ["Processes", limits.processes], ["Disk speed", `${limits.speed} MB/s, ${Number(limits.operations).toLocaleString()} operations/s`]];
+  const figures = [["Disk", `${limits.disk} GB`], ["Memory", `${limits.memory} GB`], ["CPU", limits.cpu], ["Processes", limits.processes], ["Disk speed", `${limits.speed} MB/s, ${Number(limits.operations).toLocaleString(globalThis.panelLocale)} operations/s`]];
 
   return <section className="flex flex-col gap-3 text-sm" aria-labelledby={`${ids}-name`} data-testid="plan" data-plan={plan.name}>
     <div className={`relative flex flex-col gap-1 ${columns}`}>

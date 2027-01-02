@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Eye, Menu, Moon, RefreshCw, Search, ShieldAlert, Sun } from "lucide-react";
 import { AccentLine, BrandLogo, homeLabel } from "@/components/brand-mark";
@@ -47,6 +47,7 @@ import { splitServices } from "@/shell/server-model";
 import { StatusLight } from "@/components/ui/status-light";
 import { formatDateTime } from "@/lib/format";
 import { LoadingState } from "@/shell/views";
+import { useDirection } from "@/hooks/use-direction";
 import { useLanguage } from "@/hooks/use-language";
 import { t, tx } from "@/lib/i18n";
 import { synonymsOf } from "@/shell/synonyms";
@@ -72,16 +73,6 @@ function pageForPath(pathname: string): Page | undefined {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   return pages.find((p) => p.path === path || p.pattern?.test(path));
 }
-
-// The reading direction of the page: a right-to-left language sets dir="rtl"
-// on <html>. shadcn's Sidebar places its fixed panel by a physical side, so the
-// shell follows the direction and puts the menu on its start side.
-function subscribeDirection(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
-  return () => observer.disconnect();
-}
-const documentDirection = (): "ltr" | "rtl" => document.documentElement.dir.toLowerCase() === "rtl" ? "rtl" : "ltr";
 
 // The address "View as customer" was started from, with its search, so that
 // going back returns to the same list; kept for this tab, since a reload
@@ -128,7 +119,9 @@ export function AppShell() {
   const href = useRouterState({ select: (s) => s.location.href });
   const rangeParam = useRouterState({ select: (s) => String((s.location.search as Record<string, unknown>).range ?? "") });
   const page = pageForPath(pathname);
-  const direction = useSyncExternalStore(subscribeDirection, documentDirection);
+  // shadcn's Sidebar places its fixed panel by a physical side, so the shell
+  // follows the direction and puts the menu on its start side.
+  const direction = useDirection();
   const [theme, setTheme] = useState(initialTheme);
   const [revision, setRevision] = useState(0);
   const range = ranges.includes(rangeParam) ? rangeParam : "60";
@@ -671,7 +664,7 @@ function ViewAsBanner({ customer, admin, onBack }: { customer: string; admin?: s
     <div className="mx-auto flex w-full max-w-400 flex-wrap items-center gap-x-4 gap-y-2">
       <Eye className="size-4 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-64 flex-1 text-sm text-foreground">
-        {tx("Viewing as {name}: only this customer's websites. Changes are recorded as yours{admin}.", { name: <strong key="name" className="font-semibold wrap-anywhere" translate="no">{customer}</strong>, admin: admin ? <span key="admin"> (<span translate="no">{admin}</span>)</span> : "" })}
+        {tx("Viewing as {name}: only this customer's websites. Changes are recorded as yours{admin}.", { name: <strong key="name" className="font-semibold wrap-anywhere" translate="no">{customer}</strong>, admin: admin ? <span key="admin" className="bidi-page"> (<span translate="no">{admin}</span>)</span> : "" })}
       </div>
       <Button variant="outline" onClick={() => void back()} disabled={busy} data-testid="end-view-as"><ArrowLeft aria-hidden="true" className="rtl:rotate-180" />{busy ? t("Going back…") : t("Back to admin view")}</Button>
       {error && <div className="basis-full"><ProblemAlert problem={{ what: "You are still viewing as this customer", why: error, next: "Reload the page, then choose Back to admin view again.", technical: "", status: 0 }} testId="end-view-as-problem" /></div>}

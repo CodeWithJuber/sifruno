@@ -347,7 +347,6 @@ func TestProtectedFolderChecks(t *testing.T) {
 		protected []ProtectedFolder
 		field     string
 	}{
-		"site root":         {nil, []ProtectedFolder{own("/")}, "site.protected[0].path"},
 		"no slash at end":   {nil, []ProtectedFolder{own("/members")}, "site.protected[0].path"},
 		"dot dot":           {nil, []ProtectedFolder{own("/a/../b/")}, "site.protected[0].path"},
 		"doubled slash":     {nil, []ProtectedFolder{own("/a//b/")}, "site.protected[0].path"},
@@ -376,7 +375,7 @@ func TestProtectedFolderChecks(t *testing.T) {
 		t.Error(err)
 	}
 	s := baseServer()
-	s.Sites[0].Protected = []ProtectedFolder{own("/")}
+	s.Sites[0].Protected = []ProtectedFolder{own("/.git/")}
 	if Validate(s) == nil {
 		t.Error("a site with a refused folder is rendered")
 	}
@@ -539,5 +538,50 @@ func TestAddressPattern(t *testing.T) {
 		if got := addressPattern(netip.MustParsePrefix(network)); got != want {
 			t.Errorf("%s: %s, want %s", network, got, want)
 		}
+	}
+}
+
+// A whole website behind a password keeps its own rewriting and its folders'
+// settings, and every rule of its files asks for the password as well.
+func TestWholeSiteAsksForItsPassword(t *testing.T) {
+	s := baseServer()
+	s.Sites[0].Protected = []ProtectedFolder{own(WholeSite)}
+	s.Sites[0].PHPFolders = []PHPFolder{{Path: "/blog/", Settings: []PHPSetting{{Name: "memory_limit", Value: "128M"}}}}
+	s.Sites[0].Folders = []Folder{{Path: "/office/", Hosts: HostsOnly, Networks: []string{"203.0.113.0/24"}}, {Path: "/storage/", Hosts: HostsNone}}
+	conf := vhost(t, s)
+	for _, want := range []string{
+		"\nrealm sifruno-own1 {\n  userDB  {\n    location              " + own(WholeSite).UserFile + "\n  }\n}\n",
+		"\ncontext / {\n  allowBrowse             1\n  realm                   sifruno-own1\n  authName                Protected website\n  required                valid-user\n}\n",
+		"\ncontext /blog/ {\n  allowBrowse             1\n  phpIniOverride  {\n",
+		"  noCacheUrl              /\n",
+		"  autoLoadHtaccess        1\n",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("not in the vhost: %q", want)
+		}
+	}
+	if body := answering(t, conf, "/office/plan.html"); !strings.Contains(body, "realm                   sifruno-own1") || !strings.Contains(body, "203.0.113.0/24") {
+		t.Errorf("a folder with an address rule:\n%s", body)
+	}
+	if body := answering(t, conf, "/storage/x"); !strings.Contains(body, "allowBrowse             0") {
+		t.Errorf("a closed folder:\n%s", body)
+	}
+	if body := answering(t, conf, "/index.html"); body != "" {
+		t.Errorf("an ordinary address meets a regex context:\n%s", body)
+	}
+	if got := ShadowedPHPFolders(s.Sites[0]); len(got) != 0 {
+		t.Errorf("shadowed folders: %v", got)
+	}
+}
+
+func TestWholeSiteStandsAlone(t *testing.T) {
+	if err := CheckProtected("blog", nil, []ProtectedFolder{own(WholeSite)}); err != nil {
+		t.Fatal(err)
+	}
+	if CheckProtected("blog", nil, []ProtectedFolder{own(WholeSite), own("/members/")}) == nil {
+		t.Fatal("a folder inside a whole protected website was let in")
+	}
+	if ValidFolderPath(WholeSite) {
+		t.Fatal("the site root is no folder")
 	}
 }

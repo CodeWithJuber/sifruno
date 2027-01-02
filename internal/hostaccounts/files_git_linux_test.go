@@ -3,9 +3,12 @@
 package hostaccounts
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,12 +38,12 @@ func gitReply(t *testing.T, run sitefiles.GitRun) string {
 }
 
 func TestFilesGitThroughTheBroker(t *testing.T) {
-	for _, op := range []string{sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect} {
+	for _, op := range []string{sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect, sitefiles.OpGitPulls, sitefiles.OpGitPack} {
 		if !fileWrites(op) {
 			t.Errorf("%s must be a change", op)
 		}
 	}
-	if fileWrites(sitefiles.OpGitStatus) || fileLimit(sitefiles.OpGitDeploy) != fileTransferTimeout || fileLimit(sitefiles.OpGitConnect) != fileTimeout {
+	if fileWrites(sitefiles.OpGitStatus) || fileLimit(sitefiles.OpGitDeploy) != fileTransferTimeout || fileLimit(sitefiles.OpGitPack) != fileTransferTimeout || fileLimit(sitefiles.OpGitConnect) != fileTimeout {
 		t.Error("the operations' limits")
 	}
 	s, f := webStore(t)
@@ -55,6 +58,14 @@ func TestFilesGitThroughTheBroker(t *testing.T) {
 	}
 	_, err = c.DeployGit(ctx, a.ID, GitDeployInput{}, actor)
 	fileError(t, err, sitefiles.ErrGitNotConnected)
+	var previews GitPreviewService = c
+	_, err = previews.GitPulls(ctx, a.ID, actor)
+	fileError(t, err, sitefiles.ErrGitNotConnected)
+	_, err = previews.PackGit(ctx, a.ID, "feature/menu", actor)
+	fileError(t, err, sitefiles.ErrGitNotConnected)
+	if _, err := previews.PackGit(ctx, a.ID, "--upload-pack=x", actor); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("a branch that is an option: %v", err)
+	}
 	status, err = c.ConnectGit(ctx, a.ID, gitFixture, actor)
 	if err != nil || !status.Connected || status.Source != gitFixture || !strings.HasPrefix(status.PublicKey, "ssh-ed25519 ") || status.HostKey == "" {
 		t.Fatalf("connect %+v %v", status, err)
@@ -75,6 +86,11 @@ func TestFilesGitThroughTheBroker(t *testing.T) {
 	_, e1 := c.ConnectGit(ctx, a.ID, gitFixture, actor)
 	_, e2 := c.DeployGit(ctx, a.ID, GitDeployInput{}, actor)
 	_, e3 := c.DisconnectGit(ctx, a.ID, actor)
+	_, e4 := previews.GitPulls(ctx, a.ID, actor)
+	_, e5 := previews.PackGit(ctx, a.ID, "feature/menu", actor)
+	if !errors.Is(e4, ErrConflict) || !errors.Is(e5, ErrConflict) {
+		t.Fatalf("previews of a suspended website: %v, %v", e4, e5)
+	}
 	if !errors.Is(e1, ErrConflict) || !errors.Is(e2, ErrConflict) || !errors.Is(e3, ErrConflict) || f.fileRuns() != runs {
 		t.Fatalf("changes on a suspended website: %v, %v, %v", e1, e2, e3)
 	}
@@ -135,6 +151,39 @@ func TestFilesGitWakesTheWatcher(t *testing.T) {
 	source := gitFixture
 	if err := run(sitefiles.Request{Op: sitefiles.OpGitConnect, Git: &source}); err != nil || wakes != 0 {
 		t.Errorf("a connect: %v, %d wakes", err, wakes)
+	}
+}
+
+// The largest answer that is valid passes the helper's line and the client: as
+// many pull requests and branches as there can be, each name as long as it can
+// be, of a character that JSON writes as six.
+func TestTheLargestListOfPullRequestsFits(t *testing.T) {
+	status := GitStatus{Connected: true, Source: gitFixture, PublicKey: "ssh-ed25519 " + strings.Repeat("A", 68) + " sifruno-deploy", Pulls: &GitPulls{More: true}}
+	for i := range sitefiles.MaxGitPulls {
+		var names []string
+		for j := range sitefiles.MaxGitBranches {
+			end := fmt.Sprintf("%d-%d", i, j)
+			names = append(names, strings.Repeat("&", sitefiles.MaxGitBranch-len(end))+end)
+		}
+		status.Pulls.Open = append(status.Pulls.Open, GitPull{Number: 999_999_999 - i, Branch: names[0], Commit: fmt.Sprintf("%040x", i), Also: names[1:]})
+	}
+	line, err := sitefiles.EncodeLine(sitefiles.Answer{Git: &status})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sitefiles.ReadLine(bufio.NewReader(bytes.NewReader(line)), sitefiles.MaxAnswerLine); err != nil {
+		t.Errorf("the helper's line of %d bytes: %v", len(line), err)
+	}
+	body, err := json.Marshal(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &http.Client{Transport: previewRoundTrip(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: -1, Request: r}, nil
+	})}
+	got, err := (&client{configured: true, long: h, slow: h}).GitPulls(context.Background(), strings.Repeat("a", 32), "op")
+	if err != nil || len(got.Pulls.Open) != sitefiles.MaxGitPulls {
+		t.Errorf("an answer of %d bytes: %v", len(body), err)
 	}
 }
 

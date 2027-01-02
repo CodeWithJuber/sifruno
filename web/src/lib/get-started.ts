@@ -57,7 +57,7 @@ export interface ServerState {
 
 const defaultDay = (iso: string) => {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "an unknown day" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+  return Number.isNaN(date.getTime()) ? "an unknown day" : (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, { dateStyle: "medium" }).format(date));
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

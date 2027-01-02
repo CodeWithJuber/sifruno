@@ -85,7 +85,7 @@ function Websites({ sites, primary, retry }: { sites: HomeModel["sites"]; primar
           </Link>
         </li>)}
       </ul>}
-    {sites.total > sites.rows.length && <div className="border-t border-border px-4 py-3 md:px-6"><Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline">All {sites.total.toLocaleString()} websites</Link></div>}
+    {sites.total > sites.rows.length && <div className="border-t border-border px-4 py-3 md:px-6"><Link to="/websites" className="text-sm font-medium text-primary underline-offset-4 hover:underline">All {sites.total.toLocaleString(globalThis.panelLocale)} websites</Link></div>}
   </section>;
 }
 

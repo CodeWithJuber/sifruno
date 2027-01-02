@@ -100,7 +100,7 @@ func TestAPITokenThroughThePanelAPI(t *testing.T) {
 			// Credential set-up inside an allowed area.
 			{"GET", "/api/v1/websites/backup-storage"}, {"POST", "/api/v1/websites/backup-storage"},
 			{"POST", "/api/v1/websites/backup-storage/password"}, {"POST", "/api/v1/websites/backup-storage/password-saved"},
-			{"POST", "/api/v1/websites/backup-storage/open"}, {"POST", "/api/v1/websites/backup-storage/server-copy"},
+			{"POST", "/api/v1/websites/backup-storage/open"}, {"POST", "/api/v1/websites/backup-storage/server-copy"}, {"POST", "/api/v1/websites/backup-storage/lock-check"},
 			{"GET", "/api/v1/websites/backup-storage/old-websites"}, {"POST", "/api/v1/websites/backup-storage/old-websites/restore"},
 			// What an admin lets customers change.
 			{"GET", phpLimitsPath}, {"POST", phpLimitsPath},
@@ -202,6 +202,7 @@ var tokenBackupRoutes = map[string]bool{
 	"POST /api/v1/websites/backup-storage/password":                   false,
 	"POST /api/v1/websites/backup-storage/password-saved":             false,
 	"POST /api/v1/websites/backup-storage/server-copy":                false,
+	"POST /api/v1/websites/backup-storage/lock-check":                 false,
 	"GET /api/v1/websites/backup-storage/old-websites":                false,
 	"POST /api/v1/websites/backup-storage/old-websites/restore":       false,
 	// The older static sites and their ZIP backups.

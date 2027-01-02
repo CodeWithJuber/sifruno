@@ -141,15 +141,21 @@ type state struct {
 	NoStorageNight string `json:"no_storage_night,omitempty"`
 	// ServerCopyNight is the last night whose copy of the server's own
 	// settings has ended, whether it succeeded or not.
-	ServerCopyNight string                `json:"server_copy_night,omitempty"`
-	ServerCopy      *ServerCopy           `json:"server_copy,omitempty"`
-	GoodServerCopy  *ServerCopy           `json:"good_server_copy,omitempty"`
-	LastPruneWeek   string                `json:"last_prune_week"`
-	LastDrillWeek   string                `json:"last_drill_week"`
-	DrillAfter      string                `json:"drill_after"`
-	LastDrill       *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune       *BackupPrune          `json:"last_prune,omitempty"`
-	Sites           map[string]*siteState `json:"sites"`
+	ServerCopyNight string      `json:"server_copy_night,omitempty"`
+	ServerCopy      *ServerCopy `json:"server_copy,omitempty"`
+	GoodServerCopy  *ServerCopy `json:"good_server_copy,omitempty"`
+	// LockCheckNight is the last night that checked add-only storage,
+	// LockCheckTries how often it did, and LockCheckAgain when it tries
+	// once more, nil when it has its answer or has given up.
+	LockCheckNight string                `json:"lock_check_night,omitempty"`
+	LockCheckTries int                   `json:"lock_check_tries,omitempty"`
+	LockCheckAgain *time.Time            `json:"lock_check_again,omitempty"`
+	LastPruneWeek  string                `json:"last_prune_week"`
+	LastDrillWeek  string                `json:"last_drill_week"`
+	DrillAfter     string                `json:"drill_after"`
+	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
+	Sites          map[string]*siteState `json:"sites"`
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -197,12 +203,19 @@ type Manager struct {
 	// only gets "not compared" results until this comes from its config.
 	home     HomeCheck
 	homeWait time.Duration
+	// leftOut says which accounts the nights leave out (LeaveOut).
+	leftOut func(hostaccounts.Account) bool
 
 	mu      sync.Mutex
 	st      state
 	running map[string]BackupJob
 	jobs    sync.WaitGroup
 }
+
+// LeaveOut has the nightly backups leave out the accounts is names: the
+// previews of pull requests, which hold nothing but a commit of a repository.
+// It is set before the first night.
+func (m *Manager) LeaveOut(is func(hostaccounts.Account) bool) { m.leftOut = is }
 
 // Open reads the state file (0600) or starts an empty one.
 func Open(path string, broker Broker, dbs Databases) (*Manager, error) {
@@ -483,7 +496,7 @@ func (m *Manager) runBackup(ctx context.Context, a hostaccounts.Account, actor, 
 	result.FinishedAt = m.now().UTC()
 	if err != nil {
 		result.Status = "failed"
-		result.Message, result.Step, result.Detail = Explain(err, "backup")
+		result.Message, result.Step, result.Detail = Explain(err, m.kindThere("backup"))
 	} else {
 		result.Status, result.Snapshot = "succeeded", snap.ID
 		result.Message = "The site and its databases were backed up."
@@ -594,7 +607,7 @@ func (m *Manager) startRestore(a hostaccounts.Account, result BackupResult, acto
 		done, err := run()
 		if err != nil {
 			result.Status = "failed"
-			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			result.Message, result.Step, result.Detail = Explain(err, m.kindThere("restore"))
 			if words := itemStopped(&result); words != "" {
 				result.Message = words + " Open Technical details for what stopped it."
 			}
@@ -645,13 +658,13 @@ func (m *Manager) drill(ctx context.Context, a hostaccounts.Account, actor, reas
 	switch {
 	case err != nil:
 		d.CheckedAt = m.now().UTC()
-		d.Message, d.Step, d.Detail = Explain(err, "drill")
+		d.Message, d.Step, d.Detail = Explain(err, m.kindThere("drill"))
 	case got.Passed:
 		d.Passed, d.CheckedAt, d.Snapshot, d.SnapshotTime, d.Files, d.Subset = true, got.CheckedAt, got.Snapshot, got.SnapshotTime, got.Files, got.Subset
 		d.Message = "The latest backup restored completely and matched its file list, and the checked part of the stored data was sound."
 	default:
 		d.CheckedAt, d.Snapshot, d.SnapshotTime, d.Subset = got.CheckedAt, got.Snapshot, got.SnapshotTime, got.Subset
-		d.Message, d.Step, d.Detail = Explain(&hostaccounts.BackupError{Step: got.Step, Detail: got.Detail}, "drill")
+		d.Message, d.Step, d.Detail = Explain(&hostaccounts.BackupError{Step: got.Step, Detail: got.Detail}, m.kindThere("drill"))
 	}
 	m.end(a.ID, func(st *state) { st.LastDrill = &d })
 }
@@ -745,7 +758,9 @@ func (m *Manager) nightlyOrder(sites []hostaccounts.Account, night string) []hos
 
 // RunDue runs the nightly backups once a day after 02:30 server time, the
 // copy of the server's own settings first, then,
-// once per ISO week, the prune and a drill of the next site in turn. A site
+// once per ISO week, the prune and a drill of the next site in turn. On
+// add-only storage the night first has the lock checked, and nothing is
+// pruned. A site
 // counts as done for the night when its backup has ended, failed or not,
 // and the night when every site has: a panel restarted mid-run goes on with
 // the sites not yet done. Each site has SiteLimit, so one that hangs does
@@ -756,7 +771,13 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	m.mu.Lock()
 	due := local.Hour()*60+local.Minute() >= NightlyHour*60+NightlyMinute && m.st.LastNightly != today
 	m.mu.Unlock()
-	if !due || ctx.Err() != nil {
+	if ctx.Err() != nil {
+		return
+	}
+	if !due {
+		if m.lockCheckWaits(now, today) {
+			m.nightlyLockCheck(ctx, m.target(ctx), now, today)
+		}
 		return
 	}
 	status, err := m.broker.BackupStatus(ctx)
@@ -788,10 +809,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 		_ = m.save()
 	}
 	m.mu.Unlock()
+	m.nightlyLockCheck(ctx, status.Target, now, today)
 	if !m.nightlyServerCopy(ctx, today) {
 		return
 	}
 	sites := liveSites(accounts)
+	if m.leftOut != nil {
+		sites = slices.DeleteFunc(sites, m.leftOut)
+	}
 	for _, a := range m.nightlyOrder(sites, today) {
 		if ctx.Err() != nil {
 			return
@@ -825,8 +850,14 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	_ = m.save()
 	m.mu.Unlock()
 	week := isoWeek(local)
+	// On add-only storage this server removes nothing: the clean-up runs on
+	// the storage server. The week stays open, so that the first night on
+	// other storage cleans up there. The storage may have been changed since
+	// the night began.
+	t := m.target(ctx)
+	addOnly := t != nil && t.AppendOnly
 	m.mu.Lock()
-	prune := m.st.LastPruneWeek != week
+	prune := m.st.LastPruneWeek != week && !addOnly
 	if prune {
 		m.st.LastPruneWeek = week
 		_ = m.save()

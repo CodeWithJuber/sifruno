@@ -34,7 +34,7 @@ export const shownPage = (queue: MailQueue) => Math.floor(queue.offset / queue.p
 
 // ---- Words --------------------------------------------------------------------------
 
-const count = (n: number) => n.toLocaleString();
+const count = (n: number) => n.toLocaleString(globalThis.panelLocale);
 const some = (n: number, one: string, many: string) => n === 1 ? `1 ${one}` : `${count(n)} ${many}`;
 export const messagesText = (n: number) => some(n, "message", "messages");
 

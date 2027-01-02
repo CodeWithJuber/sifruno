@@ -193,6 +193,8 @@ type Request struct {
 	// newest commit is this one.
 	Replace string `json:"replace,omitempty"`
 	Unless  string `json:"unless,omitempty"`
+	// Branch is the branch a Git pack is made of (git_preview.go).
+	Branch string `json:"branch,omitempty"`
 }
 
 // Entry is one name in a folder, or the file an operation read, wrote or
@@ -463,7 +465,7 @@ func Validate(r Request) error {
 		return nil
 	}
 	names, ok := SplitPath(r.Path)
-	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
+	if !ok || r.Git != nil || r.Unless != "" || r.Replace != "" || r.Branch != "" || (r.Names != nil && r.Op != OpCompress && r.Op != OpCopy) {
 		return errInvalid
 	}
 	modified := r.ExpectedVersion == "" || versionPattern.MatchString(r.ExpectedVersion)

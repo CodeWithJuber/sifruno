@@ -119,7 +119,7 @@ func (m *Manager) copyServer(ctx context.Context, actor, reason string, started 
 	result.FinishedAt = m.now().UTC()
 	if err != nil {
 		result.Status = "failed"
-		result.Message, result.Step, result.Detail = Explain(err, "server")
+		result.Message, result.Step, result.Detail = Explain(err, m.kindThere("server"))
 	} else {
 		result.Status, result.Snapshot, result.Bytes = "succeeded", made.ID, made.Bytes
 		result.Message = "The server's own settings were copied to the backup storage."

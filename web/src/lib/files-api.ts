@@ -120,17 +120,17 @@ export const sizeLabel = formatBytes;
 
 // Building an Intl.DateTimeFormat costs far more than using one, and a folder
 // can list thousands of names: keep one formatter per locale.
-const modifiedFormats = new Map<string, Intl.DateTimeFormat>();
+const modifiedFormats = new Map<string | undefined, Intl.DateTimeFormat>();
 export function modifiedLabel(modified: string, locale?: string): string {
   const when = new Date(modified);
   if (Number.isNaN(when.getTime())) return "Unknown";
-  const key = locale ?? "";
+  const key = locale ?? globalThis.panelLocale;
   let format = modifiedFormats.get(key);
   if (!format) {
-    format = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+    format = new Intl.DateTimeFormat(key, { dateStyle: "medium", timeStyle: "short" });
     modifiedFormats.set(key, format);
   }
-  return format.format(when);
+  return (globalThis.panelDate ?? String)(format.format(when));
 }
 
 export interface Permissions { owner: Triple; group: Triple; others: Triple }

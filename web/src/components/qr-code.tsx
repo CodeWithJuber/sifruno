@@ -42,7 +42,7 @@ function KeyDisclosure({ entry, username, testId }: { entry: SetupSecret; userna
   };
   return <Disclosure label="Cannot scan? Type the key">
     <span className="text-xs">Key for <bdi translate="no">{username}</bdi></span>
-    <code className="block font-mono text-base tracking-wider break-all text-foreground" translate="no" data-testid={testId}>{groupedSecret(entry.secret)}</code>
+    <code dir="ltr" className="block font-mono text-base tracking-wider break-all text-foreground" translate="no" data-testid={testId}>{groupedSecret(entry.secret)}</code>
     <span className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" onClick={() => void copyKey()}>Copy key</Button>
       <span role="status" className="text-xs">{copied}</span>

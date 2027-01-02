@@ -26,12 +26,12 @@ func registerOldWebsites(a huma.API, o Options, op func(id, method, path string,
 		b := in.Body
 		ctx, cancel := context.WithTimeout(ctx, backupStorageWait-30*time.Second)
 		defer cancel()
-		status, err := o.Backups.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, Password: strings.TrimSpace(b.Password), Replace: b.Replace, Reason: "Old backups opened on the Backup storage page"}, siteActor(ctx))
+		status, err := o.Backups.OpenTarget(ctx, hostaccounts.BackupOpenInput{Host: strings.TrimSpace(b.Host), Port: b.Port, User: strings.TrimSpace(b.User), Path: strings.TrimSpace(b.Path), KnownHosts: b.KnownHosts, AppendOnly: b.AppendOnly, Password: strings.TrimSpace(b.Password), Replace: b.Replace, Reason: "Old backups opened on the Backup storage page"}, siteActor(ctx))
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			return nil, huma.Error409Conflict(backupStorageBusy, errors.New("account service: "+err.Error()))
 		}
 		if err != nil {
-			return nil, backupError(err, "open", backupOpenRule)
+			return nil, backupError(err, openKind(b.AppendOnly), backupOpenRule)
 		}
 		return &backupStorageOutput{Body: page(ctx, status)}, nil
 	})

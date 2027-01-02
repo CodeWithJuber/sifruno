@@ -32,7 +32,7 @@ const sources = [
   "lib/site-domains-api.ts", "lib/auth-api.ts", "shell/AppShell.tsx", "shell/home-model.ts",
   "SiteDomains.tsx", "SiteProtection.tsx", "lib/site-protection-api.ts", "websites/use-site-protection.ts", "components/dns-help.tsx", "lib/dns-help.ts", "lib/dns-check-api.ts", "lib/dnssec.ts", "lib/setup-welcome.ts",
   "websites/PhpSettingsSection.tsx", "lib/php-settings-api.ts", "shell/CustomersPhp.tsx", "lib/php-limits-api.ts", "websites/LimitsSection.tsx",
-  "websites/SiteGit.tsx", "lib/site-git.ts", "websites/ContainerSection.tsx", "lib/website-container.ts",
+  "websites/SiteGit.tsx", "lib/site-git.ts", "websites/GitPreviews.tsx", "lib/git-previews.ts", "websites/ContainerSection.tsx", "lib/website-container.ts",
   "lib/website-email.ts", "websites/ChangeCustomersDialog.tsx",
 ];
 

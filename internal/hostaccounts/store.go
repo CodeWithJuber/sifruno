@@ -327,6 +327,9 @@ type store struct {
 	// backupKeyMu guards making the backup key and password, so reading
 	// the backup status never waits for backupMu.
 	backupKeyMu sync.Mutex
+	// backupLockMu lets one check of an append-only storage run at a time.
+	// It does not wait for backupMu: a backup may run for hours.
+	backupLockMu sync.Mutex
 	// migrate holds migrations' keys and runs their programs (nil: off).
 	// migrateMu lets one migration operation read or change migration
 	// records and the source at a time; a copy holds it only while it

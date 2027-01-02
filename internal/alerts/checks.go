@@ -40,17 +40,31 @@ type serviceCheck struct {
 	units               []string
 }
 
+// serviceUnits names the systemd units of each service kind: any of them is
+// the service.
+var serviceUnits = map[string][]string{
+	KindWebService:      {"lshttpd.service", "lsws.service", "openlitespeed.service"},
+	KindDatabaseService: {"mariadb.service", "mysqld.service", "mysql.service"},
+	KindBrokerService:   {"sifruno-broker.service"},
+	KindDNSService:      {"pdns.service"},
+	KindMailService:     {"stalwart.service"},
+}
+
+// ServiceUnits is the units of one service kind, for the status page
+// (internal/statuspage), so that the page and the alerts look at the same.
+func ServiceUnits(kind string) []string { return slices.Clone(serviceUnits[kind]) }
+
 // Each service has its own kind so an incomplete inventory keeps only
 // that service's previous finding, without delaying other recoveries.
 func ServiceChecks(monitor ServiceMonitor) []Check {
 	return []Check{
-		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", []string{"lshttpd.service", "lsws.service", "openlitespeed.service"}},
-		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", []string{"mariadb.service", "mysqld.service", "mysql.service"}},
-		serviceCheck{monitor, KindBrokerService, "The Panel helper has stopped", "The panel cannot change hosting accounts or website files.", []string{"sifruno-broker.service"}},
+		serviceCheck{monitor, KindWebService, "OpenLiteSpeed has stopped", "Websites may not load.", serviceUnits[KindWebService]},
+		serviceCheck{monitor, KindDatabaseService, "MariaDB has stopped", "Websites that use a database may not load.", serviceUnits[KindDatabaseService]},
+		serviceCheck{monitor, KindBrokerService, "The Panel helper has stopped", "The panel cannot change hosting accounts or website files.", serviceUnits[KindBrokerService]},
 		// Installed only when asked for; without them their units are not in
 		// the inventory and the check finds nothing.
-		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", []string{"pdns.service"}},
-		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", []string{"stalwart.service"}},
+		serviceCheck{monitor, KindDNSService, "PowerDNS has stopped", "The domains whose DNS is hosted here cannot be looked up, so their websites and email may not be reached.", serviceUnits[KindDNSService]},
+		serviceCheck{monitor, KindMailService, "Stalwart, the mail server, has stopped", "Mailboxes on this server cannot be opened, and new mail waits at its senders.", serviceUnits[KindMailService]},
 	}
 }
 
@@ -92,8 +106,12 @@ type Monitor interface {
 	Snapshot(rangeSeconds int) serverinfo.Report
 }
 
-// DiskCheck finds each volume DiskFullPercent or more full.
-type DiskCheck struct{ Monitor Monitor }
+// DiskCheck finds each volume that is as full as its limit says, or fuller.
+// Limits may be nil: the standard ones.
+type DiskCheck struct {
+	Monitor Monitor
+	Limits  *LimitStore
+}
 
 func (DiskCheck) Kind() string { return KindDisk }
 
@@ -106,9 +124,10 @@ func (c DiskCheck) Run(_ context.Context, _ time.Time) ([]Finding, error) {
 	if !storage.Available {
 		return nil, ErrUnavailable
 	}
+	limit := float64(c.Limits.InUse().Disk)
 	var out []Finding
 	for _, d := range storage.Disks {
-		if !d.Available || d.UsedPercent == nil || math.IsNaN(*d.UsedPercent) || *d.UsedPercent < DiskFullPercent {
+		if !d.Available || d.UsedPercent == nil || math.IsNaN(*d.UsedPercent) || *d.UsedPercent < limit {
 			continue
 		}
 		percent := int(math.Floor(*d.UsedPercent))
@@ -371,7 +390,7 @@ type Usage interface {
 }
 
 // WebsiteDiskCheck finds each website the Websites page lists that has used
-// WebsiteDiskNearPercent or more of its own disk limit (near), or all of it
+// the limit's share or more of its own disk limit (near), or all of it
 // (full). Near and full each have their own key, so a website that goes on
 // to fill is news, and the panel shows a full one as the more urgent. A
 // website with no limit (0) is never near, and one the usage read does not
@@ -385,8 +404,11 @@ type WebsiteDiskCheck struct {
 	// check ran, one below the limit too: the email to its customer goes by
 	// it (internal/spacemail). A website that is not among them (suspended,
 	// not reported) is unknown, not below. It must not block. A run that
-	// failed says nothing.
+	// failed says nothing. It goes by WebsiteDiskNearPercent, whatever Limits
+	// says: what a customer is told does not change with the admins' alerts.
 	Seen func([]WebsiteSpace)
+	// Limits may be nil: the standard ones.
+	Limits *LimitStore
 }
 
 // WebsiteSpace is a website's disk use as the check found it. The words are
@@ -440,6 +462,7 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 	for _, u := range items {
 		usage[u.AccountID] = u
 	}
+	alertAt := int64(c.Limits.InUse().WebsiteDisk)
 	var out []Finding
 	for _, w := range live {
 		u, ok := usage[w.ID]
@@ -448,11 +471,11 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 		if !ok || u.DiskLimitKiB <= 0 || u.DiskLimitKiB > math.MaxInt64/100 || u.DiskUsedKiB < 0 {
 			continue
 		}
-		if u.DiskUsedKiB < u.DiskLimitKiB && u.DiskUsedKiB*100 < u.DiskLimitKiB*WebsiteDiskNearPercent {
-			read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain})
-			continue
+		reached := func(percent int64) bool {
+			return u.DiskUsedKiB >= u.DiskLimitKiB || u.DiskUsedKiB*100 >= u.DiskLimitKiB*percent
 		}
-		full := u.DiskLimitKiB-u.DiskUsedKiB < websiteFullKiB
+		near, alert := reached(WebsiteDiskNearPercent), reached(alertAt)
+		full := near && u.DiskLimitKiB-u.DiskUsedKiB < websiteFullKiB
 		used, limit := size(uint64(u.DiskUsedKiB)<<10), size(uint64(u.DiskLimitKiB)<<10)
 		// The percent the website's own page and Home show for it
 		// (diskUse in web/src/lib/site-tools-api.ts: rounded, and 100 only
@@ -461,7 +484,14 @@ func (c WebsiteDiskCheck) Run(ctx context.Context, _ time.Time) ([]Finding, erro
 		if !full {
 			percent = min(99, int(math.Round(float64(u.DiskUsedKiB)/float64(u.DiskLimitKiB)*100)))
 		}
-		read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Near: true, Full: full})
+		if near {
+			read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain, Used: used, Limit: limit, Percent: percent, Near: true, Full: full})
+		} else {
+			read = append(read, WebsiteSpace{ID: w.ID, Domain: w.Domain})
+		}
+		if !alert && !full {
+			continue
+		}
 		f := Finding{Kind: KindWebsiteDisk, Website: w.ID}
 		if full {
 			f.Key = KindWebsiteDisk + ":" + w.ID + ":full"
@@ -488,7 +518,7 @@ type Plans interface {
 }
 
 // WebsiteTrafficCheck finds each website that has served
-// WebsiteTrafficNearPercent or more of the traffic its plan names for a month
+// the limit's share or more of the traffic its plan names for a month
 // (near), or all of it (over). Nothing is cut off: it is for the admins to
 // offer a larger plan. The count starts again with each month, and the finding
 // goes with it. A suspended website is left out, as it serves nothing. The
@@ -497,6 +527,8 @@ type WebsiteTrafficCheck struct {
 	Websites Websites
 	Usage    Usage
 	Plans    Plans
+	// Limits may be nil: the standard ones.
+	Limits *LimitStore
 }
 
 func (WebsiteTrafficCheck) Kind() string { return KindWebsiteTraffic }
@@ -540,11 +572,12 @@ func (c WebsiteTrafficCheck) Run(ctx context.Context, _ time.Time) ([]Finding, e
 	for _, u := range items {
 		served[u.AccountID] = u.TrafficBytes
 	}
+	alertAt := int64(c.Limits.InUse().WebsiteTraffic)
 	var out []Finding
 	for _, h := range counted {
 		// One the read does not name has served nothing that is known.
 		bytes, most := served[h.site.ID], int64(h.plan.Most.TrafficGiB)<<30
-		if bytes < most/100*WebsiteTrafficNearPercent {
+		if bytes < most/100*alertAt {
 			continue
 		}
 		f := Finding{Kind: KindWebsiteTraffic, Website: h.site.ID}

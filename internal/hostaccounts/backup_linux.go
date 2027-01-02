@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -57,6 +58,8 @@ type resticEngine struct {
 	stage string
 	run   func(context.Context, backupCommand) ([]byte, int, error)
 	tools func() error
+	// ssh opens one connection for the check of an append-only target.
+	ssh func(ctx context.Context, args []string, dir string) (*remoteLine, error)
 	// prepare makes dir, its subfolders and stage; owner is who their
 	// files must belong to (root). chown sets an owner. They are fields so
 	// a test that is not root can run the engine on scratch folders.
@@ -76,7 +79,7 @@ type resticEngine struct {
 }
 
 func newResticEngine(stateDir string) *resticEngine {
-	e := &resticEngine{dir: stateDir + "/backup", stage: restoreRoot, run: runBackupCommand, tools: checkBackupTools, owner: 0,
+	e := &resticEngine{dir: stateDir + "/backup", stage: restoreRoot, run: runBackupCommand, tools: checkBackupTools, ssh: startSSH, owner: 0,
 		chown: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) }, lchown: os.Lchown, chmod: os.Chmod, space: diskSpace,
 		panel: PanelStatePath, options: installOptionsPath}
 	e.prepare = e.prepareDirs
@@ -464,8 +467,25 @@ func (e *resticEngine) resticWith(ctx context.Context, t BackupTarget, hosts, pa
 	if !ok || e.tools() != nil {
 		return nil, -1, ErrUnavailable
 	}
-	return e.run(ctx, backupCommand{path: resticPath, args: append(global, args...), env: resticEnv(e.dir, password), dir: e.dir, stdout: stdout, limit: limit})
+	run := func(args ...string) ([]byte, int, error) {
+		return e.run(ctx, backupCommand{path: resticPath, args: append(slices.Clone(global), args...), env: resticEnv(e.dir, password), dir: e.dir, stdout: stdout, limit: limit})
+	}
+	out, code, err := run(args...)
+	if t.AppendOnly && err == nil && code == resticLocked && len(args) > 0 && args[0] != "unlock" {
+		// Another run's lock stood for the whole wait. The weekly clean-up
+		// takes stale ones away on SFTP storage; it does not run here, so a
+		// restore test cut off by a restart would stop every backup. unlock
+		// takes only locks whose run is gone. restic writes nothing to its
+		// output before it has its own lock, so it can start again.
+		if _, unlocked, unlockErr := run("unlock"); unlockErr == nil && unlocked == 0 {
+			return run(args...)
+		}
+	}
+	return out, code, err
 }
+
+// resticLocked is restic's exit code when another run's lock stays.
+const resticLocked = 11
 
 // rootSQL runs SQL from stdin as root over the MariaDB socket.
 func (e *resticEngine) rootSQL(ctx context.Context, sql string) ([]byte, int, error) {
@@ -476,23 +496,31 @@ func siteEnv(r record) []string {
 	return []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HOME=" + r.Account.Home, "USER=" + r.Account.Username, "LOGNAME=" + r.Account.Username}
 }
 
-func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, error) {
+// SetTarget first asks an append-only target for what its key must not get,
+// and last, once the repository is there, for what the storage must refuse.
+// A target that is not locked is not taken; one of which that is not known
+// is, and says so.
+func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, *BackupLock, error) {
 	dir, err := e.openDir()
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer dir.Close()
 	const next = knownHostsNext
 	if e.writePrivate(dir, next, knownHostsFile(t), e.owner, e.owner, 0600) != nil {
-		return false, ErrUnavailable
+		return false, nil, ErrUnavailable
 	}
 	defer unix.Unlinkat(int(dir.Fd()), next, 0)
+	tied, err := e.lockBefore(ctx, t, next)
+	if err != nil {
+		return false, nil, err
+	}
 	initialized := false
 	out, code, err := e.restic(ctx, t, next, backupTargetTimeout, nil, "cat", "config")
 	switch {
 	case err == nil && code == 0:
 	case err == nil && code == 12:
-		return false, &BackupError{Step: "password", Detail: "The storage path already holds a backup repository that this server's password does not open."}
+		return false, nil, &BackupError{Step: "password", Detail: "The storage path already holds a backup repository that this server's password does not open."}
 	default:
 		// Most often there is no repository yet (restic says 10); any other
 		// failure, such as a refused key, fails the init the same way.
@@ -501,53 +529,96 @@ func (e *resticEngine) SetTarget(ctx context.Context, t BackupTarget) (bool, err
 			if code == 10 {
 				out = initOut
 			}
-			return false, backupFailed("connect", out)
+			return false, nil, backupFailed("connect", out)
 		}
 		initialized = true
 	}
+	lock, err := e.lockAfter(ctx, t, next, tied)
+	if err != nil {
+		return false, nil, err
+	}
 	if unix.Renameat(int(dir.Fd()), next, int(dir.Fd()), knownHosts) != nil {
-		return false, ErrUnavailable
+		return false, nil, ErrUnavailable
 	}
 	_ = dir.Sync()
-	return initialized, nil
+	return initialized, lock, nil
+}
+
+// lockBefore and lockAfter are the two halves of the check around opening a
+// new target: nil for an SFTP one, an error for one that is not locked.
+func (e *resticEngine) lockBefore(ctx context.Context, t BackupTarget, hosts string) (*BackupLock, error) {
+	if !t.AppendOnly {
+		return nil, nil
+	}
+	if e.tools() != nil {
+		return nil, ErrUnavailable
+	}
+	l := e.keyTied(ctx, t, hosts)
+	if l.State == Locked {
+		// Before restic makes a repository in what may be a home.
+		l = e.holdsNoHome(ctx, t, hosts)
+	}
+	if l.State == NotLocked {
+		return nil, notLocked(l)
+	}
+	return &l, nil
+}
+
+func (e *resticEngine) lockAfter(ctx context.Context, t BackupTarget, hosts string, tied *BackupLock) (*BackupLock, error) {
+	if tied == nil {
+		return nil, nil
+	}
+	l := bothAnswers(*tied, e.refusesDeletes(ctx, t, hosts))
+	if l.State == NotLocked {
+		return nil, notLocked(l)
+	}
+	return &l, nil
 }
 
 // OpenTarget tries the password on the target's repository with one
 // read-only restic run, from files beside the broker's own. Only when it
 // opens do they take the place of the broker's password and host keys. The
 // password is in no argument, environment or error.
-func (e *resticEngine) OpenTarget(ctx context.Context, t BackupTarget, password string) error {
+func (e *resticEngine) OpenTarget(ctx context.Context, t BackupTarget, password string) (*BackupLock, error) {
 	if !repositoryPasswordPattern.MatchString(password) {
-		return ErrInvalid
+		return nil, ErrInvalid
 	}
 	dir, err := e.openDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer dir.Close()
 	for name, data := range map[string][]byte{knownHostsNext: knownHostsFile(t), passwordNext: []byte(password)} {
 		defer unix.Unlinkat(int(dir.Fd()), name, 0)
 		if e.writePrivate(dir, name, data, e.owner, e.owner, 0600) != nil {
-			return ErrUnavailable
+			return nil, ErrUnavailable
 		}
+	}
+	tied, err := e.lockBefore(ctx, t, knownHostsNext)
+	if err != nil {
+		return nil, err
 	}
 	out, code, err := e.resticWith(ctx, t, knownHostsNext, passwordNext, backupTargetTimeout, nil, openArgs()...)
 	switch {
 	case err == nil && code == 0:
 	case err == nil && code == 12:
-		return &BackupError{Step: "password", Detail: "The password does not open the backup repository in that storage folder."}
+		return nil, &BackupError{Step: "password", Detail: "The password does not open the backup repository in that storage folder."}
 	case err == nil && code == 10:
-		return &BackupError{Step: "repository", Detail: "There is no backup repository in that storage folder."}
+		return nil, &BackupError{Step: "repository", Detail: "There is no backup repository in that storage folder."}
 	default:
-		return backupFailed("connect", out, password)
+		return nil, backupFailed("connect", out, password)
+	}
+	lock, err := e.lockAfter(ctx, t, knownHostsNext, tied)
+	if err != nil {
+		return nil, err
 	}
 	// The password first: were the broker stopped between the two, the
 	// target in use would still have its own host keys, and opening again
 	// puts both right.
 	if unix.Renameat(int(dir.Fd()), passwordNext, int(dir.Fd()), passwordFile) != nil || unix.Renameat(int(dir.Fd()), knownHostsNext, int(dir.Fd()), knownHosts) != nil || dir.Sync() != nil {
-		return ErrUnavailable
+		return nil, ErrUnavailable
 	}
-	return nil
+	return lock, nil
 }
 
 // boundedBuffer keeps a whole output up to max bytes and fails the write

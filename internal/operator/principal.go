@@ -32,8 +32,10 @@ type Principal struct {
 	// The activity record keeps them beside Actor.
 	TokenID, TokenName, Admin string
 	AccessKey                 bool
-	// LookToken says the token may only look (tokens.go).
+	// LookToken says the token may only look (tokens.go); scope is the access
+	// of whichever token it is.
 	LookToken bool
+	scope     string
 	// Session is the handle of the admin's session that made the request, for
 	// what must end with that session (AdminSessionLives). It is the one the
 	// list of sessions shows, never the cookie's. It is empty for a token and
@@ -54,6 +56,13 @@ func (p Principal) MakesWebsites() bool { return p.Makes.Websites > 0 }
 
 // Viewing reports whether an admin views the panel as a customer.
 func (p Principal) Viewing() bool { return p.Restricted() && (p.Admin != "" || p.AccessKey) }
+
+// TokenMay reports whether the principal is an API token whose access covers
+// the request. It is for showing what a token can do; the request itself is
+// still checked when it is made.
+func (p Principal) TokenMay(method, path string) bool {
+	return p.TokenID != "" && scopeAllows(p.scope, method, path)
+}
 
 // Restricted reports whether the principal is limited to one customer's
 // websites.

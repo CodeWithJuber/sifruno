@@ -52,6 +52,10 @@ type backupBroker struct {
 	// A server copy waits for copyGate, when set, then answers copyErr.
 	copyGate chan struct{}
 	copyErr  error
+	// lock is what a check of add-only storage finds.
+	lock    *hostaccounts.BackupLock
+	lockErr error
+	checks  int
 }
 
 // packedState stands in for the panel's own state (panelstate.State).
@@ -74,8 +78,17 @@ func (b *backupBroker) status() hostaccounts.BackupStatus {
 	if b.configured {
 		s.Target = &hostaccounts.BackupTarget{Host: "backup.example.test", Port: 22, User: "sifbackup", Path: "/srv/restic", HostKeys: []string{"ssh-ed25519 AAAA"}}
 	}
+	if b.lock != nil && s.Target != nil {
+		s.Target.AppendOnly, s.Lock = true, b.lock
+	}
 	s.PasswordSaved = b.saved
 	return s
+}
+func (b *backupBroker) CheckBackupLock(context.Context, hostaccounts.BackupLockInput, string) (hostaccounts.BackupStatus, error) {
+	b.bmu.Lock()
+	defer b.bmu.Unlock()
+	b.checks++
+	return b.status(), b.lockErr
 }
 func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.BackupTargetInput, _ string) (hostaccounts.BackupTargetResult, error) {
 	b.bmu.Lock()
@@ -85,9 +98,12 @@ func (b *backupBroker) SetBackupTarget(_ context.Context, in hostaccounts.Backup
 		return hostaccounts.BackupTargetResult{}, b.targetErr
 	}
 	b.configured = true
-	res := hostaccounts.BackupTargetResult{Initialized: true, Status: hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: b.saved, Target: &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, HostKeys: []string{"ssh-ed25519 AAAA"}}}}
+	res := hostaccounts.BackupTargetResult{Initialized: true, Status: hostaccounts.BackupStatus{Ready: true, Configured: true, PasswordSaved: b.saved, Target: &hostaccounts.BackupTarget{Host: in.Host, Port: in.Port, User: in.User, Path: in.Path, AppendOnly: in.AppendOnly, HostKeys: []string{"ssh-ed25519 AAAA"}}}}
 	if !b.saved {
 		res.Password = b.password
+	}
+	if in.AppendOnly {
+		res.Status.Lock = b.lock
 	}
 	return res, nil
 }

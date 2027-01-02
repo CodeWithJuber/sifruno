@@ -965,3 +965,36 @@ func TestFolderHashIsOneTheWebServerTakes(t *testing.T) {
 		t.Fatalf("%q %q %v", got, users, err)
 	}
 }
+
+// TestWholeWebsiteAsksForAPassword is the protection a preview of a pull
+// request gets before its first file: every address, and the only one.
+func TestWholeWebsiteAsksForAPassword(t *testing.T) {
+	s, f, r := guardedFixture(t)
+	id := r.Account.ID
+	whole := ProtectionInput{Change: ProtectFolder, Folder: WholeWebsite, User: "preview", Password: folderPassword}
+	if err := change(t, s, id, protectMembers); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, s, id, whole); !refusedWith(err, RefusedAround, "/members/") {
+		t.Fatalf("around a protected folder: %v", err)
+	}
+	if err := change(t, s, id, ProtectionInput{Change: UnprotectFolder, Folder: "/members/"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(t, s, id, whole); err != nil {
+		t.Fatal(err)
+	}
+	if !passwordOf(f, id, "preview", folderPassword) || !strings.Contains(vhostOf(t, f, id), "\ncontext / {\n") {
+		t.Fatalf("the website is open:\n%s", vhostOf(t, f, id))
+	}
+	if err := change(t, s, id, protectMembers); !refusedWith(err, RefusedInside, WholeWebsite) {
+		t.Fatalf("a folder inside: %v", err)
+	}
+	view, err := brokerClient(t, s).Protection(context.Background(), id)
+	if err != nil || !reflect.DeepEqual(view.Folders, []ProtectedFolder{{Path: WholeWebsite, Users: []string{"preview"}}}) {
+		t.Fatalf("the panel's view: %+v %v", view, err)
+	}
+	if _, problem := ProtectedFolderPath(WholeWebsite); problem == "" {
+		t.Fatal("somebody can type the whole website as a folder")
+	}
+}

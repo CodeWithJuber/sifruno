@@ -16,7 +16,7 @@ import { StatusLight } from "@/components/ui/status-light";
 
 type Disk = ServerReport["storage"]["disks"][number];
 const reading = (available: boolean, value: number | null) => available ? value : null;
-const rate = (value: number | null) => value === null ? "Unavailable" : value > 0 && value < 1 ? `${value.toLocaleString(undefined, { maximumSignificantDigits: 3 })}\u00a0B/s` : `${bytes(value)}/s`;
+const rate = (value: number | null) => value === null ? "Unavailable" : value > 0 && value < 1 ? `${value.toLocaleString(globalThis.panelLocale, { maximumSignificantDigits: 3 })}\u00a0B/s` : `${bytes(value)}/s`;
 const diskName = (disk: Disk, index: number) => disk.label || `Disk ${index + 1}`;
 
 // One disk: the row is the button that opens its facts.
@@ -88,7 +88,7 @@ function NetworkChart({ report, range, setRange }: { report: ServerReport; range
     let open = false;
     return history.map((s) => { const value = s[key]; if (value === null) { open = false; return ""; } const command = open ? "L" : "M"; open = true; return `${command}${x(s).toFixed(2)},${y(value).toFixed(2)}`; }).join(" ");
   };
-  const time = (v: number) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(v));
+  const time = (v: number) => new Intl.DateTimeFormat(globalThis.panelLocale, { hour: "numeric", minute: "2-digit", second: "2-digit" }).format(new Date(v));
   return <section className={`${panel} min-w-0`} aria-labelledby="network-activity-heading">
     <div className="flex flex-wrap items-center justify-between gap-3 p-4 md:px-6"><h2 id="network-activity-heading">Traffic</h2><Segments label="Network chart time range" testId="network-range" value={range} onChange={setRange} options={rangeSegments} /></div>
     <div ref={box} className="px-4 md:px-6">
@@ -124,8 +124,8 @@ export function NetworkResources({ report, range, setRange }: { report: ServerRe
     <Disclosure label="How these are measured" bodyClassName="ps-0">
       <dl className={`${panel} max-w-xl px-4`}>
         <DetailRow label="Scope">All network interfaces together</DetailRow>
-        <DetailRow label="Reading every">{new Intl.NumberFormat(undefined, { style: "unit", unit: "second", unitDisplay: "long" }).format(report.collector.interval_seconds)}</DetailRow>
-        <DetailRow label="Readings kept">{report.history.length.toLocaleString()}</DetailRow>
+        <DetailRow label="Reading every">{new Intl.NumberFormat(globalThis.panelLocale, { style: "unit", unit: "second", unitDisplay: "long" }).format(report.collector.interval_seconds)}</DetailRow>
+        <DetailRow label="Readings kept">{report.history.length.toLocaleString(globalThis.panelLocale)}</DetailRow>
         <DetailRow label="Totals">From the server's start, not a billing month</DetailRow>
         <DetailRow label="Collector"><span translate="no">{report.collector.name} {report.collector.version}</span></DetailRow>
       </dl>

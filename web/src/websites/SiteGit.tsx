@@ -19,15 +19,18 @@ import { formatDateTime, formatNumber, formatRelative } from "@/lib/format";
 import { pollWhileUsed } from "@/lib/resource-use";
 import {
   automaticHint, automaticUnavailable, automaticWaits, blankSource, cleanSource, connectGit, deployGit, deployLeftOut, deploySummary, disconnectGit, getSiteGit, gitRoute, GitApiError, gitSourceProblems, inTheWay,
-  keySteps, needsKey, replacingMeans, sameSource, setGitAutomatic, shortCommit,
+  keySteps, needsKey, replacingMeans, sameSource, setGitAutomatic, setGitPreviews, shortCommit,
 } from "@/lib/site-git";
 import type { GitAutomatic, GitDeployed, GitProblems, GitRun, GitSource, SiteGit as SiteGitState } from "@/lib/site-git";
+import { previewsMoving } from "@/lib/git-previews";
+import { t } from "@/lib/i18n";
 import type { Website } from "@/lib/websites-api";
 import { serverWordsForCustomer } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { Outcome } from "../WebsitesPage";
 import { BusyButton } from "./busy-button";
 import { CopyFact } from "./CopyFact";
+import { GitPreviews } from "./GitPreviews";
 import { usePlanToolsOff } from "./plan-tools";
 import type { Problem } from "./state";
 import { useAnnouncer, useChange, useHostName, useRead } from "./state";
@@ -40,9 +43,11 @@ import { useAnnouncer, useChange, useHostName, useRead } from "./state";
 
 // The section's address on the page (#git).
 export const gitAnchor = "git";
-type Change = "connect" | "deploy" | "automatic" | "disconnect";
-// How often the page reads again while automatic deploys are on.
+type Change = "connect" | "deploy" | "automatic" | "previews" | "disconnect";
+// How often the page reads again while automatic deploys or previews are on,
+// and while a preview is being made or removed.
 const readAgainMs = 30_000;
+const readSoonMs = 10_000;
 
 // onDeployed is called when a deploy changed files, for the list above.
 export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () => void }) {
@@ -69,7 +74,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   const hash = useLocation({ select: (location) => location.hash });
   const [shown, setShown] = useState<boolean | undefined>(hash === gitAnchor ? true : undefined);
   useEffect(() => { if (hash === gitAnchor) setShown(true); }, [hash]);
-  const more = Boolean(git?.connected) && (shown ?? Boolean(!git?.last || git.automatic.waiting || git.automatic.problem));
+  const more = Boolean(git?.connected) && (shown ?? Boolean(!git?.last || git.automatic.waiting || git.automatic.problem || git.previews.problem));
   const stopped = run && !run.placed ? run : undefined;
   const canFiles = !usePlanToolsOff().includes("files");
   const leftOut = run?.placed ? deployLeftOut(run, canFiles) : undefined;
@@ -85,11 +90,13 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
   // While automatic deploys are on, the page follows them as long as someone
   // is at it; the list above is read again when one put files in place.
   const automatic = Boolean(git?.automatic.on);
+  const moving = git ? previewsMoving(git.previews) : false;
+  const follow = automatic || moving || Boolean(git?.previews.on);
   const retry = read.retry;
   useEffect(() => {
-    if (!automatic || change.busy) return;
-    return pollWhileUsed(retry, { every: readAgainMs, target: window, visible: () => document.visibilityState === "visible" });
-  }, [automatic, change.busy, retry]);
+    if (!follow || change.busy) return;
+    return pollWhileUsed(retry, { every: moving ? readSoonMs : readAgainMs, target: window, visible: () => document.visibilityState === "visible" });
+  }, [follow, moving, change.busy, retry]);
   const deployed = git?.last?.deployed;
   const lastDeployed = useRef<string>(undefined);
   const told = useRef(onDeployed);
@@ -142,6 +149,10 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
     read.replace(next);
     return on ? "Automatic deploys are on." : "Automatic deploys are off. Deploy with the button from now on.";
   });
+  const setPreviews = (on: boolean) => void change.run("previews", t("Previews were not changed."), () => reading(setGitPreviews(site.account_id, on)), (next) => {
+    read.replace(next);
+    return on ? t("Previews are on. The first ones are here in a few minutes.") : t("Previews are off. The ones there were are being removed.");
+  });
   const keepFiles = () => { setRun(undefined); change.reset(); deployRef.current?.focus(); };
   const disconnect = async () => {
     const ok = await change.run("disconnect", "Git was not disconnected.", () => reading(disconnectGit(site.account_id)), (next) => {
@@ -181,6 +192,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
       {git.automatic.available
         ? <Automatic auto={git.automatic} suspended={site.state === "suspended"} saving={change.busy === "automatic"} disabled={!may("automatic")} locked={Boolean(change.busy)} problem={change.failed("automatic")} onChange={setAutomatic} />
         : <p className="text-sm text-muted-foreground" data-testid="git-automatic-unavailable">{automaticUnavailable(viewer.restricted, hostName)}</p>}
+      <GitPreviews previews={git.previews} suspended={site.state === "suspended"} saving={change.busy === "previews"} may={may("previews")} locked={Boolean(change.busy)} problem={change.failed("previews")} onChange={setPreviews} />
       <div className="flex flex-wrap gap-2">
         {may("connect") && <Button ref={openRef} variant="outline" size="sm" disabled={Boolean(change.busy)} onClick={() => open("settings")} data-testid="git-settings"><Settings2 data-icon="inline-start" aria-hidden="true" />Change settings</Button>}
         {may("disconnect") && <Button variant="ghost" size="sm" disabled={Boolean(change.busy)} onClick={() => open("disconnect")} data-testid="git-open-disconnect"><Unplug data-icon="inline-start" aria-hidden="true" />Disconnect Git</Button>}
@@ -217,7 +229,7 @@ export function SiteGit({ site, onDeployed }: { site: Website; onDeployed: () =>
       <DialogContent className="sm:max-w-md" finalFocus={() => headingRef.current ?? true} data-testid="git-disconnect-dialog">
         <DialogHeader>
           <DialogTitle>Disconnect Git?</DialogTitle>
-          <DialogDescription>The website's files stay as they are. Its settings, its last deploy and its key are deleted. Connecting again makes a new key, so the old one can be removed from your Git host.</DialogDescription>
+          <DialogDescription>The website's files stay as they are. Its settings, its last deploy and its key are deleted, and its previews of pull requests are removed. Connecting again makes a new key, so the old one can be removed from your Git host.</DialogDescription>
         </DialogHeader>
         {change.failed("disconnect") && <ProblemAlert problem={change.failed("disconnect")!} testId="git-disconnect-problem" />}
         <DialogFooter>

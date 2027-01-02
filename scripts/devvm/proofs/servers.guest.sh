@@ -4,6 +4,7 @@
 #   servers.guest.sh start-other WORK DIR PORT TLSPORT   the second panel, with its own state
 #   servers.guest.sh token WORK DIR TLSPORT OFFPORT  (the token on stdin) what it opens over HTTPS
 #   servers.guest.sh kept WORK DIR DIR2            (the token on stdin) where the token is, and is not
+#   servers.guest.sh kept-manage WORK DIR DIR2     (the second token on stdin) the same for managing websites
 #   servers.guest.sh gone WORK DIR                 (the token on stdin) no file of this panel holds it
 #   servers.guest.sh finish WORK DIR DIR2          put the server back, and remove both panels' folders
 # The first panel and the broker are customer-login.guest.sh's. The second
@@ -104,6 +105,20 @@ case "$cmd" in
       check "the token is not in $log" bash -c "test -s '$log' && ! grep -qFf <(cat) '$log'" <<<"$token"
     done
     check "there is a journal to look through" bash -c "journalctl -b --no-pager -o cat | grep -q ."
+    check "nor in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf <(printf '%s\n' \"\$(cat)\")" <<<"$token"
+    exit "$fails"
+    ;;
+  kept-manage)
+    dir="$3" dir2="$4"
+    read -r token
+    file="$dir/state/servers/manage.json"
+    check "there is a second token to look for" test "${#token}" -eq 47
+    check "its file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$file" 2>/dev/null)" = "sifpanel 600"
+    check "and is the only file of this panel that holds it" test "$(printf '%s\n' "$token" | grep -rlFf - "$dir/state")" = "$file"
+    check "the list an older release reads says nothing of it" bash -c "! grep -q manage '$dir/state/servers/servers.json'"
+    for log in "$dir/panel.log" "$dir2/panel.log"; do
+      check "the second token is not in $log" bash -c "test -s '$log' && ! grep -qFf <(cat) '$log'" <<<"$token"
+    done
     check "nor in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf <(printf '%s\n' \"\$(cat)\")" <<<"$token"
     exit "$fails"
     ;;

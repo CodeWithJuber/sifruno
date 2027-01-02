@@ -27,6 +27,7 @@ const lookPath = "/api/v1/look"
 const (
 	lookWait       = 3500 * time.Millisecond
 	lookUpdateWait = time.Second
+	lookUpdateKept = 24 * time.Hour
 )
 
 // The thresholds are Home's (web/src/shell/home-model.ts and lib): a
@@ -45,7 +46,7 @@ type lookOutput struct{ Body servers.Look }
 func registerLook(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-look", Method: http.MethodGet, Path: lookPath,
 		Summary:     "What another Sifruno's Servers page shows of this server",
-		Description: "An admin's session, or a Look only API token; any other token answers 403 token_not_look. The server's host name, Sifruno version, whether an update waits, disk and memory, and each website's domain, state and why it needs a look. No secret, customer, path or log line."},
+		Description: "An admin's session, or a Look only API token; any other token answers 403 token_not_look. The server's host name, Sifruno version, whether an update waits, disk and memory, which parts of hosting run, and each website's domain, state and why it needs a look. No secret, customer, path or log line."},
 		func(ctx context.Context, _ *struct{}) (*lookOutput, error) {
 			return &lookOutput{Body: lookOf(ctx, o)}, nil
 		})
@@ -65,6 +66,9 @@ func lookAdmitted(w http.ResponseWriter, r *http.Request) bool {
 func lookOf(ctx context.Context, o Options) servers.Look {
 	ctx, cancel := context.WithTimeout(ctx, lookWait)
 	defer cancel()
+	// Beside the rest, so that a slow answer costs only itself.
+	offers := make(chan *servers.LookOffers, 1)
+	go func() { offers <- lookOffers(ctx, o) }()
 	name, _ := os.Hostname()
 	out := servers.Look{Name: name, Version: version.Current().Version, Websites: []servers.LookSite{}, Update: lookUpdate(ctx, o)}
 	collector := o.Server
@@ -79,6 +83,11 @@ func lookOf(ctx context.Context, o Options) servers.Look {
 		out.Memory = &servers.LookSpace{UsedBytes: *m.UsedBytes, TotalBytes: *m.TotalBytes}
 	}
 	sites, err := listWebsites(ctx, o)
+	select {
+	case out.Offers = <-offers:
+	case <-ctx.Done():
+		out.Offers = offersUnknown()
+	}
 	if err != nil {
 		return out
 	}
@@ -95,11 +104,52 @@ func lookOf(ctx context.Context, o Options) servers.Look {
 	return out
 }
 
+func offersUnknown() *servers.LookOffers {
+	return &servers.LookOffers{Websites: servers.OfferUnknown, Email: servers.OfferUnknown, DNS: servers.OfferUnknown}
+}
+
+// lookOffers reads which parts of hosting this server offers from its
+// services, as Server health lists them. Nobody types it in.
+func lookOffers(ctx context.Context, o Options) *servers.LookOffers {
+	out := offersUnknown()
+	service := hostingServices(ctx, o)
+	if service == nil {
+		return out
+	}
+	now, err := service.HostServices(ctx)
+	if err != nil {
+		return out
+	}
+	state := func(id string) string {
+		for _, item := range now.Items {
+			switch {
+			case item.ID != id:
+			case item.State == "running" || item.State == "starting":
+				return servers.OfferOn
+			default:
+				return servers.OfferStopped
+			}
+		}
+		return servers.OfferOff
+	}
+	out.Websites, out.Email, out.DNS = state("web"), state("email"), state("dns")
+	return out
+}
+
 // lookUpdate asks the release feed, which may ask GitHub. It goes on by
 // itself after the wait, so that the Updates page never finds a request that
 // this one cut off.
+//
+// For an AI assistant it asks nobody: a model decides when to ask, and how
+// often. What the panel learned within a day is its answer.
 func lookUpdate(ctx context.Context, o Options) string {
 	if o.Releases == nil {
+		return servers.UpdateUnknown
+	}
+	if mcpAsked(ctx) {
+		if latest, ok := o.Releases.Kept(); ok && time.Since(latest.CheckedAt) < lookUpdateKept {
+			return lookUpdateWord(latest)
+		}
 		return servers.UpdateUnknown
 	}
 	answer := make(chan updates.Latest, 1)
@@ -107,13 +157,18 @@ func lookUpdate(ctx context.Context, o Options) string {
 	go func() { answer <- o.Releases.Latest(detached, false) }()
 	select {
 	case latest := <-answer:
-		switch {
-		case latest.State == updates.Found && latest.Installable && newer(latest.Tag, version.Current()):
-			return servers.UpdateAvailable
-		case latest.State == updates.Found || latest.State == updates.None:
-			return servers.UpdateNone
-		}
+		return lookUpdateWord(latest)
 	case <-time.After(lookUpdateWait):
+	}
+	return servers.UpdateUnknown
+}
+
+func lookUpdateWord(latest updates.Latest) string {
+	switch {
+	case latest.State == updates.Found && latest.Installable && newer(latest.Tag, version.Current()):
+		return servers.UpdateAvailable
+	case latest.State == updates.Found || latest.State == updates.None:
+		return servers.UpdateNone
 	}
 	return servers.UpdateUnknown
 }

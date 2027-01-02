@@ -319,8 +319,8 @@ export function dateLabel(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? "Date unavailable"
-    : new Intl.DateTimeFormat(undefined, {
+    : (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, {
         dateStyle: "medium",
         timeStyle: "short",
-      }).format(date);
+      }).format(date));
 }

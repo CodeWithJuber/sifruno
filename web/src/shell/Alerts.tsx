@@ -11,9 +11,10 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { AlertsError, checkedSummary, deliveryLine, findingTone, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookHow, webhookProblem, webhookState, when, whatFailed, whatIsChecked } from "@/lib/alerts-api";
+import { AlertsError, deliveryLine, findingTone, fixLink, getAlerts, readRoute, saveAlerts, saveRoute, sendingLine, sendTestAlert, statusLine, testRoute, webhookHelp, webhookHow, webhookProblem, webhookState, when, whatFailed } from "@/lib/alerts-api";
 import type { AlertsState, Finding } from "@/lib/alerts-api";
 import { useShell } from "@/shell/context";
+import { AlertLimits } from "@/shell/AlertLimits";
 import { EmailAlerts } from "@/shell/EmailAlerts";
 import type { EmailForm } from "@/shell/EmailAlerts";
 import { SavedLine, useRowForm } from "@/shell/SettingsNav";
@@ -89,8 +90,9 @@ export function AlertsSettings() {
   const [stale, setStale] = useState(false);
   const change = useChange<"save" | "test">();
   const input = useRef<HTMLInputElement | null>(null);
-  // Which row's form is open: the webhook's, or one of those by email.
-  const [open, setOpen] = useState<"webhook" | EmailForm>();
+  // Which row's form is open: the limits', the webhook's, or one of those by
+  // email.
+  const [open, setOpen] = useState<"webhook" | "limits" | EmailForm>();
   const focus = useRowForm(open === "webhook");
   // The form takes what is saved when it loads and after a save, and a save
   // names that revision: what is read again since (the header's refresh, a
@@ -183,11 +185,7 @@ export function AlertsSettings() {
     {!data && !problem && <div className="flex flex-col gap-3" role="status" aria-label="Loading alerts…"><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" /></div>}
     {data && <SettingRows labelledBy="alerts-heading">
       <NeedsAttention state={data} />
-      <SettingRow title="What is checked" state={checkedSummary} below={<Disclosure label="The full list" testId="alerts-checked">
-        <ul role="list" className="flex list-disc flex-col gap-1 ps-4">
-          {whatIsChecked.map((line) => <li key={line}>{line}</li>)}
-        </ul>
-      </Disclosure>} />
+      <AlertLimits open={open === "limits"} onOpen={(on) => setOpen(on ? "limits" : undefined)} />
       <SettingRow title="Webhook" state={<>{webhookState(data)}{touched && open !== "webhook" ? ". Changes not saved." : ""}</>} below={<>
         {open === "webhook" && canSave && <form ref={focus.form} className="flex min-w-0 flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate aria-label="Webhook alerts" data-testid="alerts-form">
           <div className="flex min-w-0 flex-col gap-1">
@@ -247,7 +245,7 @@ export function AlertsSettings() {
         </Button>}
         {canSave && open !== "webhook" && <Button ref={focus.button} type="button" variant="outline" onClick={begin} data-testid="change-alerts-webhook">{data.webhook_set ? "Change" : "Set up"}<span className="sr-only"> webhook alerts</span></Button>}
       </SettingRow>
-      {canSave && <EmailAlerts onSaved={retry} open={open === "webhook" ? undefined : open} onOpen={setOpen} />}
+      {canSave && <EmailAlerts onSaved={retry} open={open === "webhook" || open === "limits" ? undefined : open} onOpen={setOpen} />}
     </SettingRows>}
   </section>;
 }

@@ -32,7 +32,7 @@ async function withFetch(mock, operation) {
 }
 
 test("the checks are stated with their thresholds", () => {
-  assert.deepEqual([...al.whatIsChecked], [
+  assert.deepEqual([...al.whatIsChecked(al.standardLimits)], [
     "A disk volume is 85% full or more.",
     "A website has used 80% or more of its disk space.",
     "A website has used 80% or more of the traffic its plan names for a month.",
@@ -179,6 +179,8 @@ test("the thresholds and kinds are the server's", () => {
   assert.equal(al.websiteTrafficPercent, number("WebsiteTrafficNearPercent"));
   assert.equal(al.websiteTrafficPercent, Number(/export const trafficNearPercent = (\d+);/.exec(tools)[1]));
   assert.equal(al.websiteDiskPercent, Number(/export const usageWarningPercent = (\d+);/.exec(tools)[1]));
+  const limits = readFileSync(new URL("../../../internal/alerts/limits.go", import.meta.url), "utf8");
+  assert.deepEqual([al.minLimit, al.maxLimit], ["MinLimit", "MaxLimit"].map((name) => Number(new RegExp(`\\b${name}\\s*=\\s*(\\d+)`).exec(limits)[1])));
   const kinds = [...go.matchAll(/\bKind[A-Za-z]+\s*=\s*"([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual([...al.findingKinds].sort(), [...kinds].sort());
   assert.equal(kinds.length, 14);
@@ -304,4 +306,37 @@ test("Get these as messages: findings and no webhook address saved", () => {
   assert.equal(al.parseAlerts(state({ email_on: "yes" })), undefined);
   assert.equal(al.offerMessages(state()), false);
   assert.equal(al.offerMessages(state({ webhook_set: false, findings: [] })), false);
+});
+
+const savedLimits = (over = {}) => ({ disk: 85, website_disk: 80, website_traffic: 80, standard: { disk: 85, website_disk: 80, website_traffic: 80 }, revision: 0, ...over });
+
+test("the list says the limits an admin set", () => {
+  const list = al.whatIsChecked({ disk: 70, website_disk: 90, website_traffic: 95 });
+  assert.deepEqual(list.slice(0, 3), ["A disk volume is 70% full or more.", "A website has used 90% or more of its disk space.", "A website has used 95% or more of the traffic its plan names for a month."]);
+  assert.equal(list.length, al.whatIsChecked(al.standardLimits).length);
+});
+
+test("a limit is a whole number from 50 to 99", () => {
+  assert.deepEqual(["50", " 99 ", "85"].map(al.limitOf), [50, 99, 85]);
+  for (const typed of ["", "49", "100", "80.5", "80%", "8e1", "-80", "0x50", "abc"]) assert.equal(al.limitProblem(typed), "Enter a whole number from 50 to 99.", typed);
+  assert.equal(al.limitProblem("85"), "");
+});
+
+test("the limits are read, saved with their revision, and refused by name", async () => {
+  await withFetch(async (url, init) => { assert.equal(url, "/api/v1/alerts/limits"); assert.equal(init.method, "GET"); return Response.json(savedLimits()); },
+    async () => assert.deepEqual(await al.getLimits(), savedLimits()));
+  const mine = { disk: 90, website_disk: 70, website_traffic: 60 };
+  await withFetch(async (url, init) => {
+    assert.equal(init.method, "POST"); assert.equal(init.headers["X-CSRF-Token"], "csrf"); assert.deepEqual(JSON.parse(init.body), { ...mine, expected_revision: 4 });
+    return Response.json(savedLimits({ ...mine, revision: 5 }));
+  }, async () => assert.equal((await al.saveLimits(mine, 4, "csrf")).revision, 5));
+  await withFetch(async () => Response.json({ detail: "A limit is a whole number.", errors: [{ location: "body.website_disk", message: "alerts: website_disk" }] }, { status: 422 }),
+    async () => assert.rejects(al.saveLimits(mine, 4, "csrf"), (e) => e.field === "website_disk" && e.message === "The limits were not saved" && e.next === "Correct it, then save again."));
+  await withFetch(async () => Response.json({ detail: "x" }, { status: 409 }), async () => assert.rejects(al.saveLimits(mine, 4, "csrf"), (e) => e.stale));
+  await withFetch(async () => { throw new Error("sent"); }, async () => assert.rejects(al.saveLimits(mine, 4, ""), (e) => e.status === 401));
+});
+
+test("an answer that is not limits is refused", () => {
+  assert.deepEqual(al.parseLimits({ $schema: "s", ...savedLimits() }), savedLimits());
+  for (const over of [{ disk: "85" }, { disk: 0 }, { website_disk: 80.5 }, { website_traffic: 101 }, { revision: -1 }, { standard: undefined }, { standard: { disk: 85 } }, { more: 1 }]) assert.equal(al.parseLimits(savedLimits(over)), undefined, JSON.stringify(over));
 });

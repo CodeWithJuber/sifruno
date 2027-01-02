@@ -73,9 +73,14 @@ const (
 	folderCheckTimeout = 15 * time.Second
 )
 
-// ProtectionInput is one change. Folder is a path ProtectedFolderPath made,
-// Address a network BlockedNetwork made; each change takes the fields it
-// needs and no other.
+// WholeWebsite is the Folder of a website that asks for a password
+// everywhere, its certificate challenge apart, as the previews of pull
+// requests do. ProtectedFolderPath never makes it, so nobody can type it.
+const WholeWebsite = olsweb.WholeSite
+
+// ProtectionInput is one change. Folder is WholeWebsite or a path
+// ProtectedFolderPath made, Address a network BlockedNetwork made; each change
+// takes the fields it needs and no other.
 type ProtectionInput struct {
 	Change           string `json:"change"`
 	Folder           string `json:"folder,omitempty"`
@@ -292,7 +297,7 @@ func CheckProtectionInput(in ProtectionInput) []ProtectionProblem {
 		return problems
 	}
 	unused := "This change does not take it."
-	if path, problem := ProtectedFolderPath(in.Folder); folder && (problem != "" || path != in.Folder) {
+	if path, problem := ProtectedFolderPath(in.Folder); folder && in.Folder != WholeWebsite && (problem != "" || path != in.Folder) {
 		add("folder", cmp.Or(problem, "Write the folder as "+path+"."))
 	} else if !folder && in.Folder != "" {
 		add("folder", unused)
@@ -674,7 +679,7 @@ func (s *store) lookAtFolder(ctx context.Context, id, path string) error {
 	defer release()
 	look, cancel := context.WithTimeout(ctx, folderCheckTimeout)
 	defer cancel()
-	_, err = s.askHelper(look, r, sitefiles.Request{Op: sitefiles.OpList, Path: "public_html/" + strings.Trim(path, "/")}, nil, nil)
+	_, err = s.askHelper(look, r, sitefiles.Request{Op: sitefiles.OpList, Path: strings.TrimSuffix("public_html/"+strings.Trim(path, "/"), "/")}, nil, nil)
 	var failed *FileError
 	if !errors.As(err, &failed) {
 		return err
@@ -933,7 +938,7 @@ func validProtectionView(v ProtectionView, id string) bool {
 		return false
 	}
 	for _, f := range v.Folders {
-		if !olsweb.ValidFolderPath(f.Path) || len(f.Users) == 0 || slices.ContainsFunc(f.Users, func(u string) bool { return !folderUser.MatchString(u) }) {
+		if f.Path != WholeWebsite && !olsweb.ValidFolderPath(f.Path) || len(f.Users) == 0 || slices.ContainsFunc(f.Users, func(u string) bool { return !folderUser.MatchString(u) }) {
 			return false
 		}
 	}

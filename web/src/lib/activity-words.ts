@@ -272,6 +272,12 @@ export const sentences: Readonly<Record<string, string>> = {
   "save-my-brand": "Changed their own brand, for their customers",
   "reset-my-brand": "Removed their own brand",
   "save-customer-notice": "Changed the notice to customers",
+  // What a customer asks its host for
+  "send-website-request": "Asked the host for something for a website",
+  "withdraw-website-request": "Withdrew a request to the host",
+  "answer-customer-request": "Answered a customer's request",
+  "answer-customer-request:done": "Marked a customer's request as done",
+  "answer-customer-request:declined": "Declined a customer's request",
   "save-status-page": "Turned the status page on or off",
   "save-status-page:on": "Turned the status page on",
   "save-status-page:off": "Turned the status page off",

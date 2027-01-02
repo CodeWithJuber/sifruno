@@ -16,6 +16,7 @@ import (
 	"sifruno/internal/alerts"
 	"sifruno/internal/brand"
 	"sifruno/internal/customernotice"
+	"sifruno/internal/customerrequests"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/hostpkgs"
@@ -70,6 +71,9 @@ func openOthers(t *testing.T, dir string) *plans.Store {
 		t.Fatal(err)
 	}
 	if _, err := customernotice.Open(filepath.Join(dir, "customer-notice")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := customerrequests.Open(filepath.Join(dir, "customer-requests")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := statuspage.Open(statuspage.Config{Dir: filepath.Join(dir, "status-page")}); err != nil {
@@ -160,6 +164,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		"packages.json":                                 `{}`,
 		"operator/customers.json":                       `{"version":1,"customers":[]}`,
 		"operator/sessions.json":                        "open sign-ins",
+		"customer-requests/requests.json":               `{"version":1,"requests":[]}`,
 		"operator/customers.json.tmp-Ab1":               "half a file",
 		"whmapi-sessions.json":                          "open sign-ins",
 		"phpmyadmin/logins.json":                        "temporary database users",
@@ -232,7 +237,7 @@ func TestPackedStateOpensAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := unpack(t, keep, dir)
-	for _, want := range []string{"packages.json", "plans/plans.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
+	for _, want := range []string{"packages.json", "plans/plans.json", "operator/.sifruno-state", "operator/access.key", "operator/customers.json", "customer-requests/requests.json", "sites/sites.db", "trail/key", "trail/events.jsonl"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s is not in the copy", want)
 		}

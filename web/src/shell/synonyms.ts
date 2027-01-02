@@ -20,6 +20,7 @@ const words: Readonly<Record<string, string>> = {
   "page-new-website": "website banao nayi website वेबसाइट बनाओ انشاء موقع جديد",
   "page-move-website": "website lao website shift karo वेबसाइट लाओ نقل موقع استيراد",
   "page-customers": "grahak customer dekho ग्राहक عملاء زبائن",
+  "page-requests": "grahak ne kya manga maang ग्राहक की मांग अनुरोध طلبات العملاء طلب",
   "page-plans": "plan banao package प्लान باقات خطط",
   "page-email": "email banao naya email mail banao ईमेल बनाओ नया ईमेल انشاء بريد ايميل جديد",
   "page-backup-storage": "backup wapas backup lagao बैकअप वापस نسخ احتياطي استعادة",

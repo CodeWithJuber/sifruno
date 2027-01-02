@@ -39,7 +39,8 @@ import (
 // database or database user a create made; "wordpress_user" and
 // "wordpress_user_id" for who a website's WordPress was opened as; "server" and
 // "server_domain" for another server of the Servers page and the website
-// changed there. Never a body, query string,
+// changed there; "request_id" for what a customer asked its host for, and its
+// website's "account_id" in the answer's entry. Never a body, query string,
 // header, cookie or CSRF value; so never a password, setup link, webhook
 // address, file content or a file's path inside a website.
 
@@ -271,6 +272,8 @@ var activityVariants = map[string][]string{
 	"send-ai-help":         {"not-answered"},
 	"save-status-page":     {"on", "off"},
 	"write-status-message": {"problem", "maintenance"},
+	// The answer to a customer's request, without the note.
+	"answer-customer-request": {"done", "declined"},
 	// The weekly malware scan of every website.
 	"change-malware-weekly": {"on", "off"},
 

@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Customers can ask their host for more.** On a website's **Overview**, **Ask
+  your host** sends a short request: more disk space, more mailboxes, another PHP
+  version or something else. The admin finds it on the new page **Requests** and
+  answers done or declined with a note, and the customer reads it in the same
+  place. While alerts by email are on, a new request is emailed, at most once an
+  hour. A reseller's customers still use the reseller's contact details.
 - **Customers can check their own WordPress website for updates** and install
   them from its Overview, after a backup. Plans have a new entry, **WordPress
   updates**, which is on for every plan, also existing ones. Before going back to

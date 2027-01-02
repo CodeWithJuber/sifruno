@@ -953,6 +953,7 @@
   "The website's plan does not include restoring backups. Ask {host} to restore the one taken just before the update.": "لا تشمل باقة الموقع استعادة النسخ الاحتياطية. اطلب من {host} استعادة النسخة المأخوذة قبل التحديث مباشرة.",
   "Open the website to check it, then check for updates again. If it does not work, ask {host} to restore the backup taken just before the update.": "افتح الموقع وافحصه، ثم تحقق من التحديثات مرة أخرى. إذا لم يعمل، فاطلب من {host} استعادة النسخة الاحتياطية المأخوذة قبل التحديث مباشرة.",
   "The update keeps running on the server. Wait a few minutes, reload the page, then check for updates again to see what is left.": "يستمر التحديث على الخادم. انتظر بضع دقائق، وأعد تحميل الصفحة، ثم تحقق من التحديثات مرة أخرى لترى ما بقي.",
+  "Starting the update. Keep this page open until the backup starts.": "يجري بدء التحديث. أبقِ هذه الصفحة مفتوحة حتى يبدأ النسخ الاحتياطي.",
   "Backing up the website, then updating WordPress. This can take several minutes.": "يجري نسخ الموقع احتياطيًا ثم تحديث WordPress. قد يستغرق ذلك عدة دقائق.",
   "The website was not checked for WordPress updates.": "لم يُفحص الموقع بحثًا عن تحديثات WordPress.",
   "Check for updates": "التحقق من التحديثات",

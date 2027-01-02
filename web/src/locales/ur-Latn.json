@@ -782,6 +782,7 @@
   "The website's plan does not include restoring backups. Ask {host} to restore the one taken just before the update.": "Is website ke plan mein Backup wapas lana shamil nahi hai. Update se theek pehle liya gaya Backup {host} wapas la sakta hai, us se kahein.",
   "Open the website to check it, then check for updates again. If it does not work, ask {host} to restore the backup taken just before the update.": "Website khol kar dekhein, phir updates dobara jaanchein. Website na chale to update se theek pehle liya gaya Backup {host} wapas la sakta hai, us se kahein.",
   "The update keeps running on the server. Wait a few minutes, reload the page, then check for updates again to see what is left.": "Update server par chalta rahega. Kuch minute rukein, page dobara kholein, phir updates jaanchein ke kya baaqi hai.",
+  "Starting the update. Keep this page open until the backup starts.": "Update shuru ho raha hai. Backup shuru hone tak yeh page khula rakhein.",
   "Backing up the website, then updating WordPress. This can take several minutes.": "Website ka Backup, phir WordPress ka update ho raha hai. Is mein kai minute lag sakte hain.",
   "The website was not checked for WordPress updates.": "Website ke WordPress updates nahi jaanche gaye.",
   "Check for updates": "Updates jaanchein",

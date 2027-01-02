@@ -10,7 +10,7 @@ import { useLanguage } from "@/hooks/use-language";
 import { formatWhen, getSiteBackups, jobFailure, pollIntervalMs, startWordPressUpdate, whatFailed as backupWhatFailed } from "@/lib/site-backups-api";
 import type { JobResult, RunningJob, SiteBackups } from "@/lib/site-backups-api";
 import { t, tx } from "@/lib/i18n";
-import { afterUpdateWords, checkingLabel, checkWordPressUpdates, mayHaveChanged, newestCore, updateList, updateParts, updatesDue, updatesSummary, updateView, updatingLabel, whatFailed } from "@/lib/wordpress-updates-api";
+import { afterUpdateWords, checkingLabel, checkWordPressUpdates, mayHaveChanged, newestCore, updateList, updateParts, updatesDue, updatesSummary, updateProgress, updateView, whatFailed } from "@/lib/wordpress-updates-api";
 import type { WordPressUpdate, WordPressUpdates } from "@/lib/wordpress-updates-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
 import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
@@ -105,7 +105,7 @@ export function WordPressUpdatesSection({ site, backups, canUpdate, onEnded }: {
     {/* The header's button checks again; the alert needs no second one. */}
     {problem && <ProblemAlert problem={problem} testId="wordpress-updates-problem" />}
     <p role="status" className={updating ? "flex items-center gap-2 text-sm text-foreground" : "sr-only"} data-testid="wordpress-updates-progress">
-      {updating && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{updating ? t(updatingLabel) : update.result ? update.result.status === "failed" ? t("The WordPress update failed.") : t("The WordPress update finished.") : ""}
+      {updating && <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{update.phase !== "idle" ? t(updateProgress(update.phase)) : update.result ? update.result.status === "failed" ? t("The WordPress update failed.") : t("The WordPress update finished.") : ""}
     </p>
     {update.problem && <ProblemAlert problem={update.problem} testId="wordpress-update-problem" />}
     {result && <div className="flex flex-col gap-2">

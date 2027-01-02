@@ -9,6 +9,12 @@
   updates**, which is on for every plan, also existing ones. Before going back to
   an older release, tick it on each plan.
 
+### Fixed
+
+- **Update all** for WordPress says that the update is starting until the server
+  has taken it. It said "Backing up the website" from the press on, although
+  reloading the page at once meant that no update ran.
+
 ## [0.9.9] - 2027-01-02
 
 A repair of 0.9.8 for servers whose panel opens from other computers, those

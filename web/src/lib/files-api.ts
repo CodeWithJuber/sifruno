@@ -38,6 +38,10 @@ export const maxEntries = 5000;
 // The folder the website serves. The page does not delete, rename or
 // re-permission it; the server refuses that too.
 export const siteFolder = "public_html";
+// The website's trash folder, in the home (sitefiles.TrashFolder). The home's
+// listing leaves it out; the Trash view shows what is in it.
+export const trashFolder = ".sifruno-trash";
+export const inTrash = (path: string) => path === trashFolder || path.startsWith(`${trashFolder}/`);
 
 export const readTimeoutMs = 20000;
 // The server gives a change 3 minutes, and an upload 16.
@@ -373,8 +377,8 @@ export function parseCopyResult(v: unknown, to: string, ticked: number): CopyRes
 
 // ---- Errors ---------------------------------------------------------------------------
 
-export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract" | "compress" | "copy";
-const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract", "compress", "copy"];
+export type Operation = "list" | "read" | "save" | "upload" | "folder" | "rename" | "move" | "delete" | "mode" | "extract" | "compress" | "copy" | "trash" | "trashList" | "putBack" | "purge" | "emptyTrash";
+const changes: readonly Operation[] = ["save", "upload", "folder", "rename", "move", "delete", "mode", "extract", "compress", "copy", "trash", "putBack", "purge", "emptyTrash"];
 
 export const whatFailed: Record<Operation, string> = {
   list: "The folder could not be opened.",
@@ -389,6 +393,11 @@ export const whatFailed: Record<Operation, string> = {
   extract: "Nothing was extracted.",
   compress: "Nothing was compressed.",
   copy: "Nothing was copied.",
+  trash: "Nothing was moved to the trash.",
+  trashList: "The trash could not be opened.",
+  putBack: "It was not put back.",
+  purge: "Nothing was deleted.",
+  emptyTrash: "The trash was not emptied.",
 };
 const notConfirmed = "The panel could not confirm the change.";
 const seeItNow = "Reload the folder to see it as it is now, then try again.";
@@ -530,7 +539,7 @@ export function checkText(content: string): string | undefined {
   return undefined;
 }
 
-async function change(operation: Operation, accountId: string, action: string, body: Record<string, string>, signal?: AbortSignal): Promise<FileEntry> {
+async function change(operation: Operation, accountId: string, action: string, body: Record<string, string | boolean>, signal?: AbortSignal): Promise<FileEntry> {
   const csrf = await csrfToken(operation, signal);
   const url = `${base(accountId)}/${action}`;
   const entry = parseEntry(await request(operation, url, { method: "POST", body, csrf, timeoutMs: changeTimeoutMs, signal }));
@@ -570,9 +579,90 @@ export async function moveEntry(accountId: string, from: string, folder: string,
   return entry;
 }
 
-export async function deleteEntry(accountId: string, path: string, options: { signal?: AbortSignal } = {}): Promise<FileEntry> {
-  checkRequest("delete", accountId, [path]);
-  return change("delete", accountId, "delete", { path }, options.signal);
+// Deletes for good, or with trash moves it to the website's trash, where it
+// can be put back and counts against the disk quota.
+export async function deleteEntry(accountId: string, path: string, options: { signal?: AbortSignal; trash?: boolean } = {}): Promise<FileEntry> {
+  const operation: Operation = options.trash ? "trash" : "delete";
+  checkRequest(operation, accountId, [path]);
+  return change(operation, accountId, "delete", options.trash ? { path, trash: true } : { path }, options.signal);
+}
+
+// ---- The trash (internal/api/website_trash.go) -----------------------------------
+
+export interface TrashItem {
+  // Names the item in put back and delete for good.
+  id: string;
+  // Where it was, relative to the home.
+  path: string;
+  type: EntryType;
+  // A folder's size is partial when it was too large to add up.
+  size: number; size_partial: boolean;
+  deleted: string;
+  // From then on the next use of the file manager removes it.
+  removed_after: string;
+}
+// skipped: things in the trash folder the panel cannot read as items.
+export interface Trash { items: TrashItem[]; skipped: number; truncated: boolean; keep_days: number }
+
+const trashId = /^[0-9]{10}-[0-9a-f]{16}$/;
+const maxTrashItems = 1000;
+
+export function parseTrashItem(v: unknown): TrashItem | undefined {
+  if (!object(v) || !text(v.id) || !trashId.test(v.id) || !text(v.path) || v.path === "" || !validPath(v.path)) return undefined;
+  if (!text(v.type) || !types.includes(v.type) || !count(v.size) || typeof v.size_partial !== "boolean") return undefined;
+  if (!text(v.deleted) || Number.isNaN(Date.parse(v.deleted)) || !text(v.removed_after) || Number.isNaN(Date.parse(v.removed_after))) return undefined;
+  return { id: v.id, path: v.path, type: v.type as EntryType, size: v.size, size_partial: v.size_partial, deleted: v.deleted, removed_after: v.removed_after };
+}
+
+export function parseTrash(v: unknown): Trash | undefined {
+  if (!object(v) || !Array.isArray(v.items) || v.items.length > maxTrashItems || !count(v.skipped) || typeof v.truncated !== "boolean" || !count(v.keep_days)) return undefined;
+  const items: TrashItem[] = [];
+  const seen = new Set<string>();
+  for (const value of v.items as unknown[]) {
+    const item = parseTrashItem(value);
+    if (!item || seen.has(item.id)) return undefined;
+    seen.add(item.id);
+    items.push(item);
+  }
+  return { items, skipped: v.skipped, truncated: v.truncated, keep_days: v.keep_days };
+}
+
+export async function listTrash(accountId: string, options: { signal?: AbortSignal } = {}): Promise<Trash> {
+  checkRequest("trashList", accountId, []);
+  const url = `${base(accountId)}/trash`;
+  const trash = parseTrash(await request("trashList", url, { timeoutMs: changeTimeoutMs, signal: options.signal }));
+  if (!trash) throw unexpected("trashList", `GET ${url}`);
+  return trash;
+}
+
+async function trashChange(operation: Operation, accountId: string, action: string, body: Record<string, string>, signal?: AbortSignal): Promise<{ url: string; value: unknown }> {
+  checkRequest(operation, accountId, []);
+  if (body.id !== undefined && !trashId.test(body.id)) throw refused(operation, "That is not an item of the trash. Reload the trash and choose it again.", "id outside the trash contract");
+  const csrf = await csrfToken(operation, signal);
+  const url = `${base(accountId)}/${action}`;
+  return { url, value: await request(operation, url, { method: "POST", body, csrf, timeoutMs: changeTimeoutMs, signal }) };
+}
+
+// Puts one item back where it was; nothing is ever replaced.
+export async function putBack(accountId: string, id: string, options: { signal?: AbortSignal } = {}): Promise<TrashItem> {
+  const { url, value } = await trashChange("putBack", accountId, "put-back", { id }, options.signal);
+  const item = parseTrashItem(value);
+  if (!item || item.id !== id) throw unexpected("putBack", `POST ${url}`);
+  return item;
+}
+
+// left: what is still in the trash after a delete for good or an empty.
+function leftOf(operation: Operation, url: string, value: unknown): number {
+  if (!object(value) || !count(value.left)) throw unexpected(operation, `POST ${url}`);
+  return value.left;
+}
+export async function purgeItem(accountId: string, id: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  const { url, value } = await trashChange("purge", accountId, "purge", { id }, options.signal);
+  return leftOf("purge", url, value);
+}
+export async function emptyTrash(accountId: string, options: { signal?: AbortSignal } = {}): Promise<number> {
+  const { url, value } = await trashChange("emptyTrash", accountId, "empty-trash", {}, options.signal);
+  return leftOf("emptyTrash", url, value);
 }
 
 export async function setPermissions(accountId: string, path: string, mode: string, options: { signal?: AbortSignal } = {}): Promise<FileEntry> {

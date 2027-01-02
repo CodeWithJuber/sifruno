@@ -3,6 +3,7 @@ package customerrequests
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -31,6 +32,10 @@ type Resellers struct {
 	Log func(string)
 	// Now is for tests.
 	Now func() time.Time
+	// last is when each reseller's last email was tried. The requests keep it
+	// too, for after a restart, but one that is withdrawn or whose website is
+	// deleted takes it along.
+	last map[Customer]time.Time
 }
 
 // Run looks at once, on each new request, and every few minutes for one whose
@@ -61,10 +66,20 @@ func (n *Resellers) round(ctx context.Context) {
 	if n.Now != nil {
 		now = n.Now()
 	}
-	due, err := n.Store.claimResellers(now, func(host Customer) bool { to, found := n.Reseller(host); return found && to.Address != "" })
+	due, err := n.Store.claimResellers(now, func(host Customer) bool {
+		to, found := n.Reseller(host)
+		return found && to.Address != "" && !withinHour(n.last[key(host)], now)
+	})
 	if err != nil {
 		n.Log("requests to resellers: no email was sent: " + err.Error())
 		return
+	}
+	if n.last == nil {
+		n.last = map[Customer]time.Time{}
+	}
+	maps.DeleteFunc(n.last, func(_ Customer, at time.Time) bool { return !withinHour(at, now) })
+	for _, d := range due {
+		n.last[key(d.newest.Host)] = now
 	}
 	for _, d := range due {
 		if ctx.Err() != nil {
@@ -91,6 +106,19 @@ func (n *Resellers) round(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// key is the login as a map's key: two times are equal there only in one zone
+// and without a monotonic reading.
+func key(c Customer) Customer {
+	return Customer{Username: c.Username, Since: c.Since.Round(0).UTC()}
+}
+
+// withinHour says whether an email tried at at keeps the next one waiting. A
+// time ahead of now is a clock that was put back.
+func withinHour(at, now time.Time) bool {
+	since := now.Sub(at)
+	return !at.IsZero() && since >= 0 && since < mailEvery
 }
 
 // resellerDue is one reseller's email: its newest request that no email
@@ -122,8 +150,7 @@ func (s *Store) claimResellers(now time.Time, reads func(host Customer) bool) ([
 			if !r.Host.same(hosts[len(hosts)-1]) {
 				continue
 			}
-			// A time ahead of now is a clock that was put back.
-			if since := now.Sub(r.MailedAt); !r.MailedAt.IsZero() && since >= 0 && since < mailEvery {
+			if withinHour(r.MailedAt, now) {
 				wait = true
 			}
 			if r.State != StateOpen {

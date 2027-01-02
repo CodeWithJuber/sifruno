@@ -53,6 +53,40 @@ func TestAResellersCustomerAsksAndTheResellerAnswers(t *testing.T) {
 	}
 }
 
+// The customer reads who answers it: the reseller's brand, never the server's
+// name while the reseller has none. A reseller that is turned off reads
+// nothing, so nothing can be sent to it; what was asked stays to be read.
+func TestWhoAResellersCustomerAsks(t *testing.T) {
+	r := newRequestRig(t)
+	r.must(t, r.admin, "POST", hostContactPath, map[string]any{"name": "Server Co", "email": "", "phone": "", "url": "", "expected_revision": 0})
+	for who, c := range map[string]struct {
+		p    person
+		want string
+	}{"the admin's customer": {r.cafe, "Server Co"}, "the reseller": {r.agency, "Server Co"}, "the reseller's customer": {r.bakery, ""}} {
+		if got := r.mine(t, c.p); got.Host != c.want || !got.CanAsk {
+			t.Errorf("%s: %+v, want %q", who, got, c.want)
+		}
+	}
+	r.must(t, r.admin, "POST", serverBrandPath, brandSave("Server Brand", "", 0))
+	if got := [2]string{r.mine(t, r.cafe).Host, r.mine(t, r.bakery).Host}; got != [2]string{"Server Brand", ""} {
+		t.Errorf("with the server's brand: %q", got)
+	}
+	r.must(t, r.agency, "POST", myBrandPath, brandSave("Agency Web", "", 0))
+	if got := r.mine(t, r.bakery).Host; got != "Agency Web" {
+		t.Errorf("with the reseller's brand: %q", got)
+	}
+	r.must(t, r.bakery, "POST", r.send, requestBody("disk", ""))
+	r.must(t, r.admin, "POST", "/api/v1/session/customers/agency/state", map[string]bool{"disabled": true})
+	if got := r.mine(t, r.bakery); got.CanAsk || len(got.Items) != 1 {
+		t.Errorf("while the reseller is off: %+v", got)
+	}
+	refused(t, "sending then", r.ask(r.bakery, "POST", r.send, requestBody("php", "")), 403, requestsOtherHost)
+	r.must(t, r.admin, "POST", "/api/v1/session/customers/agency/state", map[string]bool{"disabled": false})
+	if got := r.mine(t, r.bakery); !got.CanAsk || len(got.Items) != 1 {
+		t.Errorf("on again: %+v", got)
+	}
+}
+
 // Only the reseller's own login has the list: no customer, no person it
 // added, not the admin's session, and an admin viewing as it reads alone.
 func TestOnlyTheResellerAnswersItsCustomers(t *testing.T) {

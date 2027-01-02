@@ -52,7 +52,8 @@ type WebsiteRequest struct {
 
 // WebsiteRequests are one customer's requests about one website.
 type WebsiteRequests struct {
-	CanAsk bool             `json:"can_ask" doc:"Whether this customer can send a request from the panel. When it cannot, it reaches its host by the contact details."`
+	CanAsk bool             `json:"can_ask" doc:"Whether this customer can send a request from the panel now. When it cannot, it reaches its host by the contact details."`
+	Host   string           `json:"host" doc:"The name of who reads the requests and answers them. Empty when there is none to show: say your host."`
 	Items  []WebsiteRequest `json:"items" doc:"Newest first: the open ones and the last answered ones, this customer's own only."`
 }
 
@@ -181,7 +182,7 @@ func customerRequestError(ctx context.Context, o Options, err error) error {
 		log.Printf("customer requests: %v", err)
 		return huma.Error503ServiceUnavailable(requestsNotNow)
 	case errors.Is(err, customerrequests.ErrUnreadable):
-		return huma.Error503ServiceUnavailable(requestsUnreadable, errors.New(o.Requests.Path()+": "+err.Error()))
+		return huma.Error503ServiceUnavailable(requestsUnreadable, err)
 	}
 	return huma.Error503ServiceUnavailable(requestsUnwritable, err)
 }
@@ -214,8 +215,27 @@ func requestsStore(o Options, c operator.CustomerHost) *customerrequests.Store {
 	return o.Requests
 }
 
-// canAsk: a customer whose reseller is not there has nobody who reads it.
-func canAsk(c operator.CustomerHost) bool { return !c.Reseller || c.Under != "" }
+// canAsk: a customer whose reseller is not there, or is turned off, has nobody
+// who reads what it sends.
+func canAsk(c operator.CustomerHost) bool { return !c.Reseller || c.Under != "" && !c.Off }
+
+// requestsHost is the name of who reads the customer's requests. The contact
+// details of a reseller's customer are the server's own while its reseller has
+// no brand (contactBrand), and that is not who reads them.
+func requestsHost(o Options, login string, c operator.CustomerHost) string {
+	b, alone, err := contactBrand(o, login)
+	if err != nil || c.Reseller && !alone {
+		return ""
+	}
+	if alone || o.HostContact == nil {
+		return b.Contact().Name
+	}
+	saved, err := o.HostContact.Read()
+	if err != nil {
+		return ""
+	}
+	return b.Over(saved.Contact).Name
+}
 
 // requestsToChange is requestsOf for a change: an admin viewing as the
 // customer makes none.
@@ -236,7 +256,7 @@ func requester(c operator.CustomerHost) customerrequests.Customer {
 }
 
 // websiteRequests answers the customer's requests about the website.
-func websiteRequests(ctx context.Context, o Options, accountID string, c operator.CustomerHost) (*websiteRequestsOutput, error) {
+func websiteRequests(ctx context.Context, o Options, accountID string, p operator.Principal, c operator.CustomerHost) (*websiteRequestsOutput, error) {
 	all, err := requestsStore(o, c).Of(accountID, requester(c), time.Now())
 	if err != nil {
 		return nil, customerRequestError(ctx, o, err)
@@ -249,7 +269,7 @@ func websiteRequests(ctx context.Context, o Options, accountID string, c operato
 	for _, r := range answered[:min(len(answered), lastAnswered)] {
 		shown[r.ID] = true
 	}
-	out := &websiteRequestsOutput{Body: WebsiteRequests{CanAsk: true, Items: []WebsiteRequest{}}}
+	out := &websiteRequestsOutput{Body: WebsiteRequests{CanAsk: canAsk(c), Host: requestsHost(o, p.Login, c), Items: []WebsiteRequest{}}}
 	for _, r := range all {
 		if r.State == customerrequests.StateOpen || shown[r.ID] {
 			out.Body.Items = append(out.Body.Items, websiteRequestOf(r))
@@ -297,14 +317,11 @@ func registerCustomerRequests(a huma.API, o Options) {
 		Summary:     "What the customer asked its host about a website",
 		Description: "A customer's session, and an admin's viewing as one: that customer's own requests about one of its websites, never another customer's (an admin's own session: 403; an API token: 403). A reseller's customer asks its reseller here the same way, and is not told that it is one."},
 		func(ctx context.Context, in *websiteRequestsInput) (*websiteRequestsOutput, error) {
-			_, c, err := requestsOf(ctx, o)
+			p, c, err := requestsOf(ctx, o)
 			if err != nil {
 				return nil, err
 			}
-			if !canAsk(c) {
-				return &websiteRequestsOutput{Body: WebsiteRequests{Items: []WebsiteRequest{}}}, nil
-			}
-			return websiteRequests(ctx, o, in.AccountID, c)
+			return websiteRequests(ctx, o, in.AccountID, p, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "send-website-request", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/request-send", MaxBodyBytes: maxRequestBody, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
@@ -328,14 +345,14 @@ func registerCustomerRequests(a huma.API, o Options) {
 				return nil, customerRequestError(ctx, o, err)
 			}
 			noteActivityID(ctx, "request_id", sent.ID)
-			return websiteRequests(ctx, o, site.AccountID, c)
+			return websiteRequests(ctx, o, site.AccountID, p, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "withdraw-website-request", Method: http.MethodPost, Path: "/api/v1/websites/sites/{account_id}/request-withdraw", BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
 		Summary:     "Withdraw a request the host has not answered",
 		Description: "As sending one. Its text is removed at once; a request the host answered stays (409). Answers the customer's requests about the website."},
 		func(ctx context.Context, in *websiteRequestWithdrawInput) (*websiteRequestsOutput, error) {
-			_, c, err := requestsToChange(ctx, o)
+			p, c, err := requestsToChange(ctx, o)
 			if err != nil {
 				return nil, err
 			}
@@ -347,7 +364,7 @@ func registerCustomerRequests(a huma.API, o Options) {
 				return nil, customerRequestError(ctx, o, err)
 			}
 			noteActivityID(ctx, "request_id", in.Body.RequestID)
-			return websiteRequests(ctx, o, site.AccountID, c)
+			return websiteRequests(ctx, o, site.AccountID, p, c)
 		})
 
 	huma.Register(a, huma.Operation{OperationID: "list-customer-requests", Method: http.MethodGet, Path: customerRequestsPath, SkipValidateParams: true,

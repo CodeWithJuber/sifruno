@@ -198,9 +198,17 @@ func TestAResellerIsEmailedOnceAnHour(t *testing.T) {
 	if m := round(4*time.Hour+time.Minute, 1)[0]; m.To != "studio@example.com" || !strings.Contains(m.Text, "Hello studio,") || strings.Contains(m.Text, "https://") {
 		t.Fatalf("%+v", m)
 	}
+	// A request that is withdrawn, or whose website is deleted, does not free
+	// the hour.
+	if err := s.Forget(siteB); err != nil {
+		t.Fatal(err)
+	}
+	mustSend(t, s, askOf(studio, bob, siteA, KindDisk, ""), now)
+	round(4*time.Hour+30*time.Minute, 0)
+	round(5*time.Hour+2*time.Minute, 1)
 	// The studio's login is removed: so is what was asked of it.
 	delete(there, "studio")
-	round(5*time.Hour, 0)
+	round(6*time.Hour, 0)
 	if got, err := s.For(studio, at); err != nil || len(got) != 0 {
 		t.Fatalf("left behind: %+v, %v", got, err)
 	}

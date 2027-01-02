@@ -16,6 +16,8 @@ type CustomerHost struct {
 	// made. Under is empty when the reseller is not there.
 	Under      string
 	UnderSince time.Time
+	// Off: that reseller's sign-in is turned off, so it reads nothing now.
+	Off bool
 }
 
 // CustomerHost answers for the customer with exactly this username. It is not
@@ -32,7 +34,7 @@ func (m *Manager) CustomerHost(username string) (CustomerHost, bool) {
 	// Under alone decides, whether or not that reseller is still there.
 	host := CustomerHost{Username: c.Username, Name: c.Name, Since: c.CreatedAt, Reseller: c.Under != ""}
 	if j, found := logins.find(c.Under); host.Reseller && found && logins.Customers[j].Reseller != nil {
-		host.Under, host.UnderSince = c.Under, logins.Customers[j].CreatedAt
+		host.Under, host.UnderSince, host.Off = c.Under, logins.Customers[j].CreatedAt, logins.Customers[j].Disabled
 	}
 	return host, true
 }

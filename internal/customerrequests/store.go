@@ -547,7 +547,7 @@ func (v *file) dropFirst(most int, counts func(Request) bool) {
 
 func (s *Store) read() (file, error) {
 	bad := func(format string, args ...any) (file, error) {
-		return file{}, fmt.Errorf("%w: %s", ErrUnreadable, fmt.Sprintf(format, args...))
+		return file{}, fmt.Errorf("%s: %w: %s", s.Path(), ErrUnreadable, fmt.Sprintf(format, args...))
 	}
 	path := s.Path()
 	if err := securestate.CheckPath(path); err != nil {

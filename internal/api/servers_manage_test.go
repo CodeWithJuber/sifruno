@@ -565,6 +565,10 @@ func TestAChangeIsNotedUntilItIsDone(t *testing.T) {
 func TestAskingAgainKeepsTheJob(t *testing.T) {
 	p := newTwoPanels(t)
 	p.manage()
+	// The first is still being made when the second is asked for.
+	p.otherBroker.hold = make(chan struct{})
+	done := sync.OnceFunc(func() { close(p.otherBroker.hold) })
+	t.Cleanup(done)
 	var job ServerJob
 	p.read(p.do("POST", "/"+p.id+"/websites", newWebsite), 200, &job)
 	p.read(p.do("POST", "/"+p.id+"/websites", newWebsite), 409, nil)
@@ -572,6 +576,7 @@ func TestAskingAgainKeepsTheJob(t *testing.T) {
 	if len(c) != 1 || c[0].State != "going" || c[0].JobID != job.ID {
 		t.Fatalf("%+v", c)
 	}
+	done()
 	p.otherRunner.Wait()
 	p.read(p.do("POST", "/"+p.id+"/changes/"+c[0].ID+"/dismiss", map[string]any{}), 204, nil)
 	if c := p.changes(); len(c) != 0 {

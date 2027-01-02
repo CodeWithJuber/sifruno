@@ -27,6 +27,11 @@
   once, and results are kept from each job's next run on. What a failed job
   printed can hold a password, and everyone who can open the page can read it.
   Going back to an earlier release keeps the jobs running and keeps no results.
+- **Customers can be emailed when a cron job of their website fails.** Turn it on
+  in **Settings**, **Alerts**; it is off at first and needs the outgoing email
+  account. One email names the jobs of a website that began to fail, with their
+  schedule, time and exit code, at most one a day for a website. The command and
+  what it printed are never in it, because they can hold passwords.
 
 ### Changed
 

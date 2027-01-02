@@ -29,6 +29,7 @@ function run({ active, needed, fails = "", socket = true }) {
           is-enabled) return 0 ;;
           is-failed) return 0 ;;
           is-active) [ -n "\${up[$3]:-}" ]; return ;;
+          show) echo 990; return ;; # asks for the process, and changes nothing
         esac
         echo "$*" >>"$LOG"
         [ "$*" != "$FAILS" ] || return 1

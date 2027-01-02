@@ -4670,6 +4670,39 @@ start_unit() { # start_unit UNIT
   fi
 }
 
+# stays_up: whether the broker and the panel go on running for ten seconds. A
+# program can answer once and end a moment later, and systemd starts it again in
+# between, so the process has to be the same one all the time.
+stays_up() {
+  local broker panel
+  broker="$(systemctl show -p MainPID --value "$BROKER_UNIT")" || return 1
+  panel="$(systemctl show -p MainPID --value "$PANEL_UNIT")" || return 1
+  for _ in $(seq 1 10); do
+    sleep 1
+    systemctl is-active --quiet "$BROKER_UNIT" && systemctl is-active --quiet "$PANEL_UNIT" || return 1
+    [ "$(systemctl show -p MainPID --value "$BROKER_UNIT")" = "$broker" ] || return 1
+    [ "$(systemctl show -p MainPID --value "$PANEL_UNIT")" = "$panel" ] || return 1
+  done
+}
+
+# One that ended once may have put its own cause right, so it gets a minute or
+# two. One that keeps ending is a release that does not work here, and the
+# update goes back.
+both_stay_up() {
+  for _ in $(seq 1 12); do
+    stays_up && return 0
+    if systemctl is-failed --quiet "$BROKER_UNIT"; then break; fi
+    if systemctl is-failed --quiet "$PANEL_UNIT"; then
+      unit_failed "$PANEL_UNIT" "The panel started and then stopped again."
+    fi
+    sleep 2
+  done
+  if systemctl is-active --quiet "$BROKER_UNIT" && ! systemctl is-active --quiet "$PANEL_UNIT"; then
+    unit_failed "$PANEL_UNIT" "The panel does not stay up."
+  fi
+  unit_failed "$BROKER_UNIT" "The account broker does not stay up."
+}
+
 step_start() {
   local uid report
   uid="$(id -u "$PANEL_USER")"
@@ -4715,6 +4748,8 @@ step_start() {
   done
   curl -fsS -o /dev/null "http://$PANEL_LISTEN/" || unit_failed "$PANEL_UNIT" "The panel did not answer on http://$PANEL_LISTEN/."
   echo "the panel answers on http://$PANEL_LISTEN/"
+  both_stay_up
+  echo "both services stayed up for 10 seconds"
   update_works
 }
 

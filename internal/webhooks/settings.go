@@ -40,8 +40,11 @@ const (
 	MaxName = 60
 	// OldSecretFor is how long a replaced secret still signs beside the new
 	// one, so that no message is refused while the program is given the new
-	// one.
+	// one. Each of several replaced in that time does: the program may have
+	// any of them, for a new one that was lost is replaced again.
 	OldSecretFor = 24 * time.Hour
+	// maxOldSecrets is how many do; one more drops the oldest.
+	maxOldSecrets = 10
 
 	settingsName     = "webhooks.json"
 	maxSettingsBytes = 1 << 20
@@ -53,15 +56,21 @@ const (
 // package but in a request to that address, and the secret once, when it is
 // made.
 type Endpoint struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Address   string    `json:"address"`
-	Events    []string  `json:"events"`
-	On        bool      `json:"on"`
-	Secret    string    `json:"secret"`
-	SecretAt  time.Time `json:"secret_at"`
-	OldSecret string    `json:"old_secret,omitempty"`
-	OldUntil  time.Time `json:"old_until"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Address  string    `json:"address"`
+	Events   []string  `json:"events"`
+	On       bool      `json:"on"`
+	Secret   string    `json:"secret"`
+	SecretAt time.Time `json:"secret_at"`
+	// Old are the replaced secrets, the oldest first.
+	Old []OldSecret `json:"old,omitempty"`
+}
+
+// OldSecret is a replaced secret, and until when it still signs.
+type OldSecret struct {
+	Secret string    `json:"secret"`
+	Until  time.Time `json:"until"`
 }
 
 // wants: the endpoint is on and its event is ticked.
@@ -69,10 +78,22 @@ func (e Endpoint) wants(event string) bool { return e.On && slices.Contains(e.Ev
 
 // secrets are those a message is signed with at a time, the newest first.
 func (e Endpoint) secrets(now time.Time) []string {
-	if e.OldSecret != "" && now.Before(e.OldUntil) {
-		return []string{e.Secret, e.OldSecret}
+	out := []string{e.Secret}
+	for _, old := range slices.Backward(e.old(now)) {
+		out = append(out, old.Secret)
 	}
-	return []string{e.Secret}
+	return out
+}
+
+// old are the replaced secrets that still sign at a time, the oldest first.
+func (e Endpoint) old(now time.Time) []OldSecret {
+	var out []OldSecret
+	for _, old := range e.Old {
+		if now.Before(old.Until) {
+			out = append(out, old)
+		}
+	}
+	return out
 }
 
 type settings struct {
@@ -173,8 +194,10 @@ func (s *Service) readSettings() (settings, error) {
 		_, name := cleanName(e.Name)
 		_, secret := secretKey(e.Secret)
 		old := error(nil)
-		if e.OldSecret != "" {
-			_, old = secretKey(e.OldSecret)
+		for _, replaced := range e.Old {
+			if _, err := secretKey(replaced.Secret); err != nil {
+				old = err
+			}
 		}
 		if !validID.MatchString(e.ID) || v.find(e.ID) != i || name != nil || secret != nil || old != nil || webpost.ValidAddress(e.Address) != nil {
 			return settings{}, fmt.Errorf("%w: address number %d is not as the panel saves it", ErrUnreadable, i+1)

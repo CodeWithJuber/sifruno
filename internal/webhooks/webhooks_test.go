@@ -529,6 +529,85 @@ func TestReplacedSecretSignsForADay(t *testing.T) {
 	})
 }
 
+// A new secret that was lost is replaced again: the program still has the one
+// from before both, which signs for its whole day.
+func TestSecretReplacedTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, dir := &receivers{answer: ok}, stateDir(t)
+		s := open(t, dir, r)
+		id, a := add(t, s, "Billing", secretHook)
+		signedWith := func(want ...string) {
+			t.Helper()
+			s = open(t, dir, r) // and as it is saved
+			if _, _, err := s.SendTest(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+			calls := r.got()
+			c, signatures := calls[len(calls)-1], []string{}
+			for _, secret := range want {
+				one, _ := sign(secret, c.header.Get("webhook-id"), c.at.Unix(), []byte(c.body))
+				signatures = append(signatures, one)
+			}
+			if got := c.header.Get("webhook-signature"); got != strings.Join(signatures, " ") {
+				t.Fatalf("%s, want %d of %v", got, len(want), signatures)
+			}
+		}
+		_, b, _ := s.ReplaceSecret(id, 1)
+		end := view(t, s).Endpoints[0].OldSecretUntil
+		time.Sleep(time.Hour)
+		_, c, _ := s.ReplaceSecret(id, 2)
+		signedWith(c, b, a)
+		if until := view(t, s).Endpoints[0].OldSecretUntil; !until.Equal(end) {
+			t.Fatalf("%s, want the end of the first, %s", until, end)
+		}
+		time.Sleep(OldSecretFor - time.Hour)
+		signedWith(c, b)
+		time.Sleep(time.Hour)
+		signedWith(c)
+		for range maxOldSecrets + 2 {
+			if _, _, err := s.ReplaceSecret(id, view(t, s).Revision); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := len(s.set.Endpoints[0].Old); n != maxOldSecrets {
+			t.Fatalf("%d old secrets are kept", n)
+		}
+	})
+}
+
+// Damaged settings that are put right while the panel runs: what waits is due.
+func TestSettingsPutRight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, dir := &receivers{answer: ok}, stateDir(t)
+		s := open(t, dir, r)
+		add(t, s, "Billing", secretHook)
+		s.Record(suspended)
+		s.Close()
+		good, err := os.ReadFile(s.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.Path(), []byte("{"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s = open(t, dir, r)
+		stop := running(s)
+		defer stop()
+		time.Sleep(time.Minute)
+		if _, err := s.View(); !errors.Is(err, ErrUnreadable) || len(r.got()) != 0 {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(s.Path(), good, 0600); err != nil {
+			t.Fatal(err)
+		}
+		view(t, s)
+		time.Sleep(time.Second)
+		if v := view(t, s); len(r.got()) != 1 || v.Endpoints[0].Waiting != 0 {
+			t.Fatalf("%+v", v)
+		}
+	})
+}
+
 func TestSettingsRefusals(t *testing.T) {
 	s := open(t, stateDir(t), &receivers{answer: ok})
 	for name, c := range map[string]struct {
@@ -541,6 +620,7 @@ func TestSettingsRefusals(t *testing.T) {
 		"long name":     {strings.Repeat("a", MaxName+1), secretHook, Events, 0, ErrName},
 		"line break":    {"a\nb", secretHook, Events, 0, ErrName},
 		"http":          {"a", "http://hooks.example.com/x", Events, 0, ErrAddress},
+		"long host":     {"a", "https://" + strings.Repeat("a.", 130) + "example/x", Events, 0, ErrAddress},
 		"password":      {"a", "https://user:pw@hooks.example.com/x", Events, 0, ErrAddress},
 		"nothing":       {"a", secretHook, nil, 0, ErrEvents},
 		"unknown event": {"a", secretHook, []string{BackupFailed, "website.exploded"}, 0, ErrEvents},
@@ -600,7 +680,7 @@ func TestPrivateFilesAndDamage(t *testing.T) {
 	}
 
 	// Damaged settings are kept as they are, and say so without their text.
-	damaged := []byte(`{"version":1,"revision":1,"endpoints":[{"id":"wh_0123456789abcdef","name":"a","address":"https://SYNTHETIC:x@example.com","events":[],"on":true,"secret":"` + secret + `","secret_at":"2027-01-01T00:00:00Z","old_until":"0001-01-01T00:00:00Z"}]}`)
+	damaged := []byte(`{"version":1,"revision":1,"endpoints":[{"id":"wh_0123456789abcdef","name":"a","address":"https://SYNTHETIC:x@example.com","events":[],"on":true,"secret":"` + secret + `","secret_at":"2027-01-01T00:00:00Z"}]}`)
 	if err := os.WriteFile(s.Path(), damaged, 0600); err != nil {
 		t.Fatal(err)
 	}

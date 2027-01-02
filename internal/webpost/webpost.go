@@ -46,6 +46,7 @@ const (
 	maxAnswerBytes = 4 << 10
 	// MaxAddress is the longest address, in bytes.
 	MaxAddress = 2048
+	maxHost    = 253 // the longest name DNS has
 )
 
 // Result is what a delivery did, in words the panel may show and keep.
@@ -67,7 +68,7 @@ func ValidAddress(s string) error {
 		return ErrAddress
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Hostname() == "" {
+	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Hostname() == "" || len(u.Hostname()) > maxHost {
 		return ErrAddress
 	}
 	return nil
@@ -114,9 +115,9 @@ func Client(o Options) *http.Client {
 }
 
 // Post posts body, which is JSON, to address with a client of Client, and
-// answers what happened. It never returns the address or the receiver's words. later ends the reason
-// when the receiver had trouble of its own (an HTTP 500): what the panel does
-// next.
+// answers what happened. It never returns the address or the receiver's
+// words. later ends the reason when the receiver had trouble of its own (an
+// HTTP 500): what the panel does next.
 func Post(ctx context.Context, client *http.Client, address string, header http.Header, body []byte, later string) Result {
 	if ValidAddress(address) != nil {
 		return Result{Reason: "The saved address is not a whole https:// address, so nothing was sent."}

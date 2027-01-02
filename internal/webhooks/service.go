@@ -312,7 +312,8 @@ type EndpointView struct {
 	Events         []string
 	On             bool
 	SecretAt       time.Time
-	// OldSecretUntil is zero unless a replaced secret still signs.
+	// OldSecretUntil is zero unless a replaced secret still signs. Of
+	// several it is the first end: the program may have that one.
 	OldSecretUntil time.Time
 	Waiting        int
 	FailingSince   time.Time
@@ -339,14 +340,19 @@ func (s *Service) View() (View, error) {
 	return s.view()
 }
 
-// reload reads damaged settings again: an admin may have moved the file away.
-// The caller holds saving.
+// reload reads damaged settings again: an admin may have put the file right
+// or moved it away. What waits is then due, or gone. The caller holds saving.
 func (s *Service) reload() {
 	s.mu.Lock()
 	broken := s.broken != nil
 	s.mu.Unlock()
 	if broken {
 		s.load()
+		s.mu.Lock()
+		if s.broken == nil {
+			s.changed()
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -360,8 +366,8 @@ func (s *Service) view() (View, error) {
 		h := s.queue.Health[e.ID]
 		out := EndpointView{ID: e.ID, Name: e.Name, Host: webpost.Host(e.Address), Events: slices.Clone(e.Events), On: e.On, SecretAt: e.SecretAt,
 			FailingSince: h.FailingSince, Dropped: h.Dropped, DroppedAt: h.DroppedAt}
-		if len(e.secrets(now)) > 1 {
-			out.OldSecretUntil = e.OldUntil
+		if old := e.old(now); len(old) > 0 {
+			out.OldSecretUntil = old[0].Until
 		}
 		for _, d := range s.queue.Waiting {
 			if d.Endpoint == e.ID {
@@ -488,8 +494,8 @@ func (s *Service) Remove(id string, expected uint64) (View, error) {
 	}, func(q *queue) { q.forget(id, true) })
 }
 
-// ReplaceSecret makes a new secret and answers it, this once. The old one
-// signs beside it for OldSecretFor.
+// ReplaceSecret makes a new secret and answers it, this once. The one before
+// signs beside it for OldSecretFor, as do those replaced in that time.
 func (s *Service) ReplaceSecret(id string, expected uint64) (View, string, error) {
 	secret, now := newSecret(), s.now().UTC()
 	v, err := s.change(expected, func(set *settings) error {
@@ -498,7 +504,8 @@ func (s *Service) ReplaceSecret(id string, expected uint64) (View, string, error
 			return ErrNotFound
 		}
 		e := &set.Endpoints[i]
-		e.OldSecret, e.OldUntil = e.Secret, now.Add(OldSecretFor)
+		old := append(e.old(now), OldSecret{Secret: e.Secret, Until: now.Add(OldSecretFor)})
+		e.Old = old[max(0, len(old)-maxOldSecrets):]
 		e.Secret, e.SecretAt = secret, now
 		return nil
 	}, func(*queue) {})

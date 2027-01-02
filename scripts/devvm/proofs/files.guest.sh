@@ -346,8 +346,9 @@ echo
 echo "## 12. The trash: delete into it, put back, never overwrite, empty"
 TRASH="$HOME_DIR/.sifruno-trash"
 # item PATH: the ID of the trash item that was at PATH.
-item() { drive files-trash-list --id "$id" | python3 -c "import json,sys; print(next(i['id'] for i in json.load(sys.stdin)['items'] if i['path']==sys.argv[1]))" "$1"; }
-in_trash() { drive files-trash-list --id "$id" | field "['items'].__len__()"; }
+item() { drive files-trash-list --id "$id" | python3 -c "import json,sys; print(next(i['id'] for i in json.load(sys.stdin).get('items', []) if i['path']==sys.argv[1]))" "$1"; }
+in_trash() { drive files-trash-list --id "$id" | field ".get('items', []).__len__()"; }
+as_user mkdir "$HOME_DIR/public_html/new"
 printf 'to the trash\n' | as_user tee "$HOME_DIR/public_html/new/note.txt" >/dev/null
 as_user ln -s /etc "$HOME_DIR/public_html/new/etc"
 drive files-trash --id "$id" --file-path public_html/new >/dev/null || fail "the broker moves a folder to the trash"

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **An old web server shows on the Security page.** "How safe is this server" now
+  also looks at the version of OpenLiteSpeed. One with known security holes needs
+  work, and the check names the command that updates it. Sifruno leaves a web
+  server that was installed before it, or long ago, at its version.
+
 ## [0.9.9] - 2027-01-02
 
 A repair of 0.9.8 for servers whose panel opens from other computers, those

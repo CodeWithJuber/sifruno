@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -54,13 +55,13 @@ type SecurityAdvice struct {
 // SecurityAdviceCheck is one check. The panel has the sentences for each
 // check and code (web/src/lib/security-advice.ts).
 type SecurityAdviceCheck struct {
-	ID        string                  `json:"id" enum:"admins,firewall,signin_blocking,malware_found,php_versions,updates,web_firewall,website_certificates,panel_certificate,backups,malware_scanner,api_tokens,alerts"`
+	ID        string                  `json:"id" enum:"admins,firewall,signin_blocking,malware_found,php_versions,web_server,updates,web_firewall,website_certificates,panel_certificate,backups,malware_scanner,api_tokens,alerts"`
 	State     string                  `json:"state" enum:"good,bad,unknown" doc:"unknown: it could not be read, or nothing says yet whether it is good."`
 	Code      string                  `json:"code" doc:"What was found, as one word of this check's own; unread when its source did not answer."`
 	Count     int                     `json:"count" doc:"How many of total the finding is about; 0 when it counts nothing."`
 	Total     int                     `json:"total"`
 	Websites  []SecurityAdviceWebsite `json:"websites" doc:"The first websites it is about, at most 5; count says how many there are."`
-	Version   string                  `json:"version,omitempty" doc:"The newer release, or the PHP versions that are past their end."`
+	Version   string                  `json:"version,omitempty" doc:"The newer release, the PHP versions that are past their end, or the web server's version."`
 	Technical string                  `json:"technical,omitempty" doc:"Why it could not be read, for Technical details."`
 	Aside     *SecurityAdviceAside    `json:"aside" doc:"Set when an admin set the check aside; null otherwise."`
 }
@@ -258,6 +259,7 @@ func adviceChecks(ctx context.Context, o Options, now time.Time) []securityadvic
 		securityadvice.SignInBlocking:      s.signInBlocking,
 		securityadvice.MalwareFound:        s.malwareFound,
 		securityadvice.PHPVersions:         s.phpVersions,
+		securityadvice.WebServer:           s.webServer,
 		securityadvice.Updates:             s.updates,
 		securityadvice.WebFirewall:         s.webFirewall,
 		securityadvice.WebsiteCertificates: s.websiteCertificates,
@@ -378,6 +380,18 @@ func (s adviceSources) webFirewall(ctx context.Context) (securityadvice.Check, e
 		return securityadvice.Check{}, technicalError(err)
 	}
 	return securityadvice.CheckWebFirewall(f.Offered, f.Ready, f.Enabled, f.Mode == olsweb.WAFBlock), nil
+}
+
+// webServerVersion is where OpenLiteSpeed's package says its version. A
+// variable for the tests.
+var webServerVersion = "/usr/local/lsws/VERSION"
+
+func (s adviceSources) webServer(context.Context) (securityadvice.Check, error) {
+	installed, err := os.ReadFile(webServerVersion)
+	if err != nil {
+		return securityadvice.Check{}, err
+	}
+	return securityadvice.CheckWebServer(strings.TrimSpace(string(installed))), nil
 }
 
 func (s adviceSources) updates(context.Context) (securityadvice.Check, error) {

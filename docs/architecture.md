@@ -96,7 +96,7 @@ Each layer works without the others. The panel decides who may ask, and the brok
 | A Linux user for each website | A website that was broken into reads no other website's files | Nobody: it is how each one is made |
 | Malware scan (ClamAV) | Reads one website's files as its own user, one website at a time. It only reports: a person moves a file to quarantine, which only root can open, and can put it back for 30 days | An admin; a customer for its own websites |
 
-A scan runs with the website's own rights, so a program that controls the website can get in its way; then scan a copy from a backup. The **Security** page's "How safe is this server" goes over 13 settings, these among them, and says what to do ([`internal/securityadvice`](../internal/securityadvice/)). It reads and changes nothing.
+A scan runs with the website's own rights, so a program that controls the website can get in its way; then scan a copy from a backup. The **Security** page's "How safe is this server" goes over 14 settings, these among them, and says what to do ([`internal/securityadvice`](../internal/securityadvice/)). It reads and changes nothing.
 
 ### A terminal in the browser
 

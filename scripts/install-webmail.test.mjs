@@ -46,7 +46,7 @@ test("webmail comes with email, unless the mail server's name is also the panel'
   const on = sh(show, { args: email }).stdout.split("\n");
   assert.equal(on[0], "on");
   assert.match(on[1], / --mail-host mail\.example\.com --webmail$/);
-  assert.match(on[2], / --panel-host \S*mail\.example\.com --webmail-host mail\.example\.com$/);
+  assert.match(on[2], / --panel-host \S*mail\.example\.com --webmail-host mail\.example\.com --panel-public$/);
   for (const args of [[], ["--panel-host", "panel.example.com"], panelsName, ["--panel-host", "MAIL.example.com", ...email.slice(4)]]) {
     const off = sh(show, { args }).stdout;
     assert.match(off, /^off\n/, args.join(" "));

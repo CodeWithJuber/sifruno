@@ -46,6 +46,8 @@ export function openName(entry: string, sshPorts: readonly number[]): string {
   if (port && sshPorts.includes(Number(port[1])) && Number(port[1]) !== 8443) return `SSH (port ${port[1]})`;
   return openWords[entry] ?? (port ? `Port ${port[1]} (TCP)` : entry);
 }
+// Each once: a zone often has the ssh service and port 22 as well.
+export const openNames = (entries: readonly string[], sshPorts: readonly number[]): string[] => [...new Set(entries.map((entry) => openName(entry, sshPorts)))];
 
 export function firewallWords(f: FirewallState): { title: string; tone: "ok" | "warn" | "off" } {
   if (!f.installed) return { title: "Not installed", tone: "off" };
@@ -102,9 +104,10 @@ export function blockedMoreWords(r: SecurityReport): string {
 }
 
 export function yourAddressWords(r: SecurityReport): string {
-  if (!r.your_address) return "The panel could not tell which address you are signed in from. Add the address you connect from to the list below before you turn sign-in blocking on.";
-  if (isLoopback(r.your_address)) return "You reach the panel from this server itself, for example through an SSH tunnel, so the panel cannot tell the address you connect from and cannot add it. Add the address you connect to SSH from to the list below before you turn sign-in blocking on.";
-  return r.your_address_safe ? "which is never blocked." : "Turning sign-in blocking on adds it to the list below.";
+  const before = r.blocking.on ? "" : " before you turn sign-in blocking on";
+  if (!r.your_address) return `The panel could not tell which address you are signed in from. Add the address you connect from to the list below${before}.`;
+  if (isLoopback(r.your_address)) return `You reach the panel from this server itself, for example through an SSH tunnel, so the panel cannot tell the address you connect from and cannot add it. Add the address you connect to SSH from to the list below${before}.`;
+  return r.your_address_safe ? "which is never blocked." : r.blocking.on ? "Add it to the list below, so that it is never blocked." : "Turning sign-in blocking on adds it to the list below.";
 }
 
 // An IPv4 address or network as the panel writes it: "192.0.2.7",

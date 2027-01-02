@@ -52,26 +52,26 @@ const both = `${broker} ${panel}`;
 test("new files: the panel stops, which finishes a website being made, before the broker restarts", () => {
   const out = run({ active: both, needed: "yes" });
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(out.asked, [`stop ${panel}`, `restart ${broker}`, `start ${panel}`]);
+  assert.deepEqual(out.asked, [`stop ${panel}`, `reset-failed ${broker}`, `restart ${broker}`, `reset-failed ${panel}`, `start ${panel}`]);
 });
 
 test("nothing changed: neither is touched", () => {
   const out = run({ active: both, needed: "no" });
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(out.asked, []);
+  assert.deepEqual(out.asked.filter((call) => !call.startsWith("reset-failed ")), []);
 });
 
 test("a first install starts the broker, then the panel", () => {
   const out = run({ active: "", needed: "yes" });
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(out.asked, [`start ${broker}`, `start ${panel}`]);
+  assert.deepEqual(out.asked, [`reset-failed ${broker}`, `start ${broker}`, `reset-failed ${panel}`, `start ${panel}`]);
 });
 
 test("a broker that does not come back leaves the panel running, to say so", () => {
   for (const [name, broken] of [["its restart fails", { fails: `restart ${broker}` }], ["its socket does not appear", { socket: false }]]) {
     const out = run({ active: both, needed: "yes", ...broken });
     assert.notEqual(out.status, 0, name);
-    assert.deepEqual(out.asked, [`stop ${panel}`, `restart ${broker}`, `start --no-block ${panel}`], name);
+    assert.deepEqual(out.asked, [`stop ${panel}`, `reset-failed ${broker}`, `restart ${broker}`, `start --no-block ${panel}`], name);
     assert.match(out.stderr, /broker/, name);
   }
 });

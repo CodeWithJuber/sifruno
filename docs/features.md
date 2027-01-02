@@ -282,7 +282,7 @@ There is no "forgot password": a customer asks its host for a new setup link.
 | --- | --- | --- | --- |
 | **Install with one command** on a fresh AlmaLinux 9 server. `--dry-run` shows the plan and changes nothing. [Guide](installation.md#install-with-one-command) | On the server | Root | |
 | **The panel at its own name** over HTTPS, with a certificate it renews. [Guide](installation.md#first-run) | Settings, **Panel address**, shows it | Root changes it | `--panel-host` and `--acme-email` |
-| **Update from the panel.** Websites keep running. [Guide](installation.md#update-sifruno) | Updates | Admin | On |
+| **Update from the panel.** Websites keep running, and a release that does not work is taken back by itself (that part †). [Guide](installation.md#update-sifruno) | Updates | Admin | On |
 | **Go back** to one of the last three releases on this server. [Guide](installation.md#go-back-to-the-previous-release) | On the server: `sifruno-rollback` | Root | On |
 | **Rebuild on a new server** after losing one. [Guide](installation.md#rebuild-on-a-new-server) | On the new server | Root and admin | Needs [backups](#backups) |
 | **Take the panel off and keep the websites.** † [Guide](installation.md#uninstall-sifruno-and-keep-the-data) | On the server: `sifruno-uninstall` | Root | On |

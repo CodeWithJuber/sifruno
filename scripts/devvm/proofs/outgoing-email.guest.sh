@@ -2,7 +2,7 @@
 # Runs inside the dev VM as root (proof.sh outgoing-email copies it in).
 #   outgoing-email.guest.sh start DIR PORT    make the website and mailboxes, start the panel
 #   outgoing-email.guest.sh restart DIR PORT  restart the panel
-#   outgoing-email.guest.sh link DIR          print the setup link that arrived
+#   outgoing-email.guest.sh link DIR [password]  print the setup link that arrived, or the one for a new password
 #   outgoing-email.guest.sh fill DIR MIB      write MIB into the customer's website, or up to its limit
 #   outgoing-email.guest.sh check DIR         check what arrived and what was kept
 #   outgoing-email.guest.sh finish DIR        put the server back, remove DIR
@@ -59,7 +59,7 @@ start_panel() { # start_panel DIR PORT
 }
 
 dir="${2:-}"
-[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | fill DIR MIB | link|check|finish DIR" >&2; exit 2; }
+[ -n "$dir" ] || { echo "usage: outgoing-email.guest.sh start|restart DIR PORT | fill DIR MIB | link DIR [password] | check|finish DIR" >&2; exit 2; }
 case "${1:-}" in
   start)
     port="$3"
@@ -124,14 +124,16 @@ case "${1:-}" in
   restart)
     start_panel "$dir" "$3"
     ;;
-  link) # the setup link that reached the admin's mailbox; never into a transcript
+  link) # the link that reached the admin's mailbox; never into a transcript
+    kept=link.token subject='Set up your website panel login'
+    [ "${3:-}" != password ] || { kept=password.token; subject='Choose a new password'; }
     read -r _ _ domain <"$dir/website"
     for _ in $(seq 20); do
-      found="$(client link "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
+      found="$(client link "admin@$domain" "$dir/recipient.password" --subject "$subject" 2>/dev/null)"
       case "$found" in
-        https://*/setup#*)
+        https://*/setup#* | https://*/new-password#*)
           # Kept for "check", which looks for it in the panel's files.
-          (umask 077 && printf '%s\n' "${found##*#}" >"$dir/link.token")
+          (umask 077 && printf '%s\n' "${found##*#}" >"$dir/$kept")
           printf '%s\n' "$found"
           exit 0
           ;;
@@ -183,7 +185,7 @@ for line in sys.stdin:
     letters="$(client letters "admin@$domain" "$dir/recipient.password" 2>/dev/null)"
     check "it says what was asked for and that it is done" grep -qF "answered your request for more disk space about the website made-$domain. It is done." <<<"$letters"
     check "and no email has the words of the customer or the admin" bash -c '! grep -qF "words for the panel only"' <<<"$letters"
-    for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json customer-mail/cron.json; do
+    for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json customer-mail/cron.json customer-mail/password.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"
@@ -192,6 +194,10 @@ for line in sys.stdin:
     check "the setup link's secret is here to look for, and the panel wrote a log" bash -c "grep -qxE '[A-Za-z0-9_-]{43}' '$dir/link.token' && test -s '$dir/panel.log'"
     check "the emailed setup link is in no log of the panel" bash -c "! grep -qF -f '$dir/link.token' '$dir/panel.log'"
     check "no file of the panel holds it" bash -c "! grep -rqF -f '$dir/link.token' '$dir/state'"
+    check "one email to the customer: its password was changed" test "$(grep -cF 'Your password was changed' <<<"$listed")" = 1
+    check "the secret of the link for a new password is here to look for" grep -qxE '[A-Za-z0-9_-]{43}' "$dir/password.token"
+    check "it is in no log of the panel, no file of the panel and not in the journal" \
+      bash -c "! grep -qF -f '$dir/password.token' '$dir/panel.log' && ! grep -rqF -f '$dir/password.token' '$dir/state' && ! journalctl -b --no-pager -o cat | grep -qF -f '$dir/password.token'"
     check "the mail password is not in the journal" bash -c "! journalctl -b --no-pager -o cat | grep -qFf '$dir/mail.password'"
     check "nor in the arguments of a process" bash -c "! ps -eo args= | grep -v grep | grep -qFf '$dir/mail.password'"
     holds="$(grep -rlFf "$dir/mail.password" "$dir/state" 2>&1)"

@@ -76,6 +76,22 @@ export function signInLinkRefusal(status: number, code: string, message: string,
   }
 }
 
+// What stopped a new password from an emailed link, in three parts. The
+// link alone is never enough, so a lost phone is the host's to help with.
+export function newPasswordRefusal(status: number, code: string, message: string, hostName?: string): Problem {
+  const host = hostLabel(hostName);
+  const why = setupReasonForCustomer(message, hostName);
+  const technical = `HTTP ${status || "none"}${code ? ` (${code})` : ""}`;
+  switch (code) {
+    case "rate_limited": return { what: "Too many tries", why, next: "Wait a minute, then try again.", technical, status };
+    case "connection_failed": return { what: "The password was not changed", why, next: "Check that this device is online, then try again.", technical, status: 0 };
+    case "password_changed": return { what: "Your password was changed", why, next: "Sign in with the new password and a new code from your app.", technical, status };
+    case "password_reset_off": return { what: "This link does not work", why, next: `Ask ${host} for a new setup link.`, technical, status };
+    case "": case "reset_link_invalid": return { what: "This link does not work", why, next: `Ask for a new link on the sign-in page, or ask ${host} for a new setup link.`, technical, status };
+    default: return { what: "The password was not changed", why, next: `Try again in a minute. If it keeps failing, tell ${host}.`, technical, status };
+  }
+}
+
 // The next step when the address has no setup code after its #, and the way
 // on for someone whose setup is already finished (a bookmark of /setup).
 export function missingLinkNext(hostName?: string): string {

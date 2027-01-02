@@ -34,7 +34,7 @@ import { CommandPalette } from "@/shell/CommandPalette";
 import type { Command, CommandGroup } from "@/shell/CommandPalette";
 import { ShellContext } from "@/shell/context";
 import type { PanelWebsite, Shell, ShownBrand, SiteHandoff } from "@/shell/context";
-import { opensFor, pageById, pagePlace, pages, visiblePages, websitePage } from "@/shell/pages";
+import { linkPage, opensFor, pageById, pagePlace, pages, visiblePages, websitePage } from "@/shell/pages";
 import type { MenuRole, Page, PageId } from "@/shell/pages";
 import { paletteGroups, toolCommands } from "@/shell/palette";
 import type { PaletteCustomer, ToolAccess } from "@/shell/palette";
@@ -161,7 +161,7 @@ export function AppShell() {
   // admin is signed in. A customer's session never reads the server.
   const limited = restricted(auth.session);
   // Someone opening a setup link is about to be a customer: it sees that menu.
-  const menuRole: MenuRole = limited && auth.session?.reseller ? "reseller" : limited || (!auth.session && (page?.id === "setup" || page?.id === "sign-in")) ? "customer" : "admin";
+  const menuRole: MenuRole = limited && auth.session?.reseller ? "reseller" : limited || (!auth.session && linkPage(page)) ? "customer" : "admin";
   const makes = menuRole === "admin" || (menuRole === "reseller" && makesWebsites(auth.session));
   // The readings wait for the sign-in check: until it answers, nobody knows
   // whether a customer is reading, and a customer's page load would send
@@ -259,7 +259,7 @@ export function AppShell() {
   // page, Home and Server health included, asks for sign-in first (until
   // the first admin exists, the first-run setup); until the check answers,
   // a page waits for it rather than flash the panel.
-  const gated = pageId !== "setup" && pageId !== "sign-in" && !signedIn;
+  const gated = !linkPage(page) && !signedIn;
   // A page a customer has no use for; the server refuses its data anyway.
   const adminPage = Boolean(signedIn && limited && page && !opensFor(page, menuRole));
   useEffect(() => {
@@ -506,7 +506,7 @@ export function AppShell() {
   // Before sign-in a visitor has one job: sign in, or finish a setup link. So the
   // page shows that form alone, without the menu, page names, search or readings.
   const support = typeof brand === "object" ? supportLink(brand.support) : undefined;
-  const signedOut = !signedIn && (gated || pageId === "setup" || pageId === "sign-in");
+  const signedOut = !signedIn && (gated || linkPage(page));
   // `/` goes to the sidebar's search field, as it goes to the search box in
   // WHM and cPanel; where the sidebar is hidden (a phone) it opens the full
   // search. Not while typing in a field or inside a dialog.
@@ -524,7 +524,7 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [signedOut]);
   useEffect(() => {
-    document.title = titleOf(signedOut ? pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : auth.adminRequired ? t("Set up the panel") : t("Sign in") : page ? t(page.label) : t("Page not found"));
+    document.title = titleOf(signedOut ? page && linkPage(page) ? t(page.title) : auth.adminRequired ? t("Set up the panel") : t("Sign in") : page ? t(page.label) : t("Page not found"));
   }, [page, pageId, signedOut, auth.adminRequired, language, product]);
   // The first Tab stop, and the same element in both layouts below: on the
   // server itself the full panel replaces "Checking your sign-in" when the
@@ -536,7 +536,7 @@ export function AppShell() {
       <main id="panel-main" className="flex min-h-dvh flex-col items-center gap-6 bg-background px-4 py-12 sm:justify-center" data-testid="signed-out">
         <AccentLine brand={brand} className="fixed" />
         <BrandLogo brand={brand} dark={theme === "dark"} size="page" />
-        <h1 className="sr-only">{pageId === "setup" ? t("Set up your login") : pageId === "sign-in" ? t("Signing you in") : brand && typeof brand !== "object" ? t("Sign in") : t("Sign in to {name}", { name: product ?? "Sifruno" })}</h1>
+        <h1 className="sr-only">{page && linkPage(page) ? t(page.title) : brand && typeof brand !== "object" ? t("Sign in") : t("Sign in to {name}", { name: product ?? "Sifruno" })}</h1>
         <div className="w-full max-w-md">
           <Suspense fallback={<LoadingState label={t("Loading page")} />}>
             {!gated ? <Outlet /> : auth.checked

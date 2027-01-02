@@ -1,0 +1,141 @@
+# 2027-01-02 dev VM run: proof.sh outgoing-email, with a link for a forgotten password: 122 passed, 0 failed
+# The panel and the Panel helper built from f1b06b2f, and the real mail server, whose mailboxes were read.
+# The steps that are new: links are off at first; an unknown username gets the same answer; the emailed link opens, and a new password with a code signs the customer in; the link does not work twice; the old password is refused; the admin sees both emails and not the link's secret.
+# An alert that is being sent while the panel restarts is sent by the next start (found by an earlier run of this proof).
+# Not run: a mail server on another machine.
+# guest: AlmaLinux release 9.9 (Chartreuse Bobcat), kernel 5.14.0-741.22.1.el9_9.x86_64, SELinux Enforcing
+PASS  Stalwart runs (run proof.sh email first)
+PASS  the broker runs
+PASS  mail.proof.test resolves to the server's network address 10.0.2.15
+PASS  MariaDB is stopped, so there is something to alert about
+PASS  the panel answers on 127.0.0.1:47247
+PASS  the empty form asks for what is missing
+PASS  the password field is empty once saved
+PASS  a wrong password: the test says the sign-in was refused
+PASS  the server's reply is under Technical details
+PASS  1440-test-refused: nothing runs off a 1440 px screen
+PASS  who gets alerts is saved
+PASS  an alert that could not be sent shows on the page
+PASS  1440-alert-not-sent: nothing runs off a 1440 px screen
+PASS  another server name asks for the password again
+PASS  the right password: the test email is sent
+PASS  a save made from older settings is refused after a refresh
+PASS  loading what is saved shows the other admin's save
+PASS  and keeps the other form's changes
+PASS  nor does the webhook's form replace the other admin's save
+PASS  the alert is sent by email
+PASS  1280-sent: nothing runs off a 1280 px screen
+PASS  390-sent: nothing runs off a 390 px screen
+PASS  390-dark: nothing runs off a 390 px screen
+PASS  1280-dark-rtl: nothing runs off a 1280 px screen
+PASS  390-rtl: nothing runs off a 390 px screen
+PASS  the panel makes a website to give the customer
+PASS  beside the setup link the customer's address is filled in
+PASS  an address that is none is refused before it is sent
+PASS  one with letters the panel cannot send to says so
+PASS  while it is on its way, Done waits
+PASS  and Escape does not close the link
+PASS  the setup link is emailed
+PASS  1440-setup-link: nothing runs off a 1440 px screen
+PASS  390-setup-link: nothing runs off a 390 px screen
+PASS  390-setup-link-dark-rtl: nothing runs off a 390 px screen
+PASS  the link that arrived is the one the page shows
+PASS  and it opens the login's setup
+PASS  Activity names the login the link was for
+PASS  and holds neither the link nor the address
+PASS  the customer sets its login up and asks for more disk space
+PASS  the answer's email to the customer is ticked, with the address
+PASS  1440-request-answer: nothing runs off a 1440 px screen
+PASS  390-request-answer: nothing runs off a 390 px screen
+PASS  without a reload the page says that the customer was emailed
+PASS  390-request-emailed: nothing runs off a 390 px screen
+PASS  the customer reads the answer in the panel, and nothing of the email
+PASS  before an admin turns it on, the sign-in page offers no link for a new password
+PASS  links for a forgotten password are off at first
+PASS  1440-password-emails: nothing runs off a 1440 px screen
+PASS  a username nobody has and the customer's get the same words
+PASS  390-forgot-sent: nothing runs off the screen
+PASS  the link arrives, at the panel's own address
+PASS  it opens a page for this login, and its secret leaves the address bar
+PASS  390-new-password: nothing runs off the screen
+PASS  without the right code from the app nothing is saved
+PASS  with it the customer is signed in
+PASS  the link does not work a second time
+PASS  the old password is refused, and the new one signs in with the same app
+PASS  the admin sees both emails: the link, and that the password was changed
+PASS  and never the link's secret
+PASS  390-password-emails: nothing runs off a 390 px screen
+PASS  the website is listed, to give it cron jobs
+PASS  one of its two cron jobs has failed with exit code 3
+PASS  emails to customers about cron jobs are off at first
+PASS  1440-cron-emails: nothing runs off a 1440 px screen
+PASS  turned on, the customer is emailed about the one that failed
+PASS  and nothing failed
+PASS  the page holds neither the command nor what it printed
+PASS  390-cron-emails: nothing runs off a 390 px screen
+PASS  turned off and on again, no second email the same day
+PASS  emails to customers are off at first
+PASS  1440-customer-emails: nothing runs off a 1440 px screen
+PASS  a website almost full: its customer is emailed once
+PASS  and nothing failed
+PASS  390-customer-emails: nothing runs off a 390 px screen
+PASS  at 80% the almost full website is an alert
+PASS  a limit below 50 is refused beside its field
+PASS  390-alert-limits: nothing runs off a 390 px screen
+PASS  the limit of 95% is kept over a restart
+PASS  with it the website is no alert
+PASS  and its customer got no further email
+PASS  the limit of 80% is kept over a restart
+PASS  with it the website is an alert again
+PASS  and its customer got no further email
+PASS  the website is full: its customer is emailed once more
+PASS  and nothing failed
+PASS  and not again while it stays full
+PASS  turned off again
+PASS  no answer and no page holds a mail password
+PASS  the page raised no error
+PASS  the test message is in the admin's mailbox
+PASS  and the alert
+PASS  one email to the customer: its website has used [0-9]*% of its disk space
+PASS  one email to the customer: its website has used all of its disk space
+PASS  one email to the customer: a cron job failed
+    LETTER
+    Hello mailed,
+
+    A cron job of made-om82286.proof.test failed:
+
+    - Schedule * * * * *: exit code 3, in the run that started 2 Jan 2027 at 09:37 (UTC+00:00)
+
+    The website's Cron jobs page shows each command and what it printed: https://panel.proof.test:18443/websites/sites/e3269cf549d0124fee38f0aac691448b/cron
+    The commands and what they printed are left out of this email, because they can hold passwords.
+
+    For help, ask whoever hosts the website for you.
+
+    You are told of a failing job once, until it has worked again or was changed, and you get at most one such email a day for a website.
+PASS  it gives the schedule and the exit code
+PASS  the command and its output are in no email, log or file about it
+PASS  one email to the customer: its request is answered
+PASS  it says what was asked for and that it is done
+PASS  and no email has the words of the customer or the admin
+PASS  outmail/settings.json is sifpanel's and private (0600)
+PASS  alerts/email.json is sifpanel's and private (0600)
+PASS  alerts/limits.json is sifpanel's and private (0600)
+PASS  customer-mail/space.json is sifpanel's and private (0600)
+PASS  customer-mail/cron.json is sifpanel's and private (0600)
+PASS  customer-mail/password.json is sifpanel's and private (0600)
+PASS  the mail password is in no log of the panel
+PASS  the setup link's secret is here to look for, and the panel wrote a log
+PASS  the emailed setup link is in no log of the panel
+PASS  no file of the panel holds it
+PASS  one email to the customer: its password was changed
+PASS  the secret of the link for a new password is here to look for
+PASS  it is in no log of the panel, no file of the panel and not in the journal
+PASS  the mail password is not in the journal
+PASS  nor in the arguments of a process
+PASS  of the panel's files only the account's holds it
+PASS  the proof's panel has stopped
+PASS  Stalwart answers again
+PASS  email is turned off again
+PASS  the website is deleted again
+PASS  and the one the panel made
+PASS  the run's folder is removed

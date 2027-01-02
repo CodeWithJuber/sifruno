@@ -671,6 +671,19 @@ On **Customers**, a customer's username opens that customer's own page, at `/cus
 
 Changes on a website it no longer has are not in it. Nor is the start of a move, which names no website yet. Making the login, making the websites it has now with **New website** and starting to view the panel as it are in it; but the login and the viewing only from 0.9.10 on, because the record of an earlier release does not name the customer there. If an earlier login with the same username was removed, what it did is left out, except on a website the customer has now. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
+### When a customer forgot the password
+
+Turn on **Links for a forgotten password** in Settings, **Alerts**. It is off at first, and needs the account for outgoing email there and a [panel address](#first-run). The sign-in page then has **Forgot your password?**: the customer types its username and gets a link by email. On the page it opens, the customer chooses a new password and types the code its authenticator app shows, and is signed in.
+
+- **The email alone lets nobody in.** The link changes the password only, and only together with a code from the authenticator app the login already has. The app and the passkeys stay as they are. A customer who lost the phone too needs a new setup link from you.
+- **Who gets one:** a customer or reseller whose login is set up, turned on and has an email address on its page under **Customers**. Left out are admins (see `panelctl admin reset` under [Troubleshooting the local panel](#troubleshooting-the-local-panel)), people a customer added (that customer makes them a new setup link) and a reseller's customers (the reseller does).
+- **The page answers the same for every username,** so nobody learns from it which logins exist. Tell a customer who waits for an email in vain to look in the spam folder, and then look at its address yourself.
+- **The link** works once and for an hour. It ends sooner when the password is changed another way, when you make a new setup link, after 5 wrong codes, and when the panel restarts. It does not work while the login or these links are turned off.
+- **After it** every other device signed in with that login is signed out, and the customer gets an email that says the password was changed.
+- **How many:** 3 links for one login, then one more every hour; 30 for all logins together, then one a minute. Each address on the internet may ask 5 times, then once a minute. Anyone who knows a username can ask for links to it, and use these up. That changes nothing for the login itself: signing in works as before, the links already sent go on working, and the customer can use the newest one in its mailbox.
+- **The last 20 emails** are listed under the switch, with the reason when one was not sent. The list is gone after a restart of the panel. An email that is refused for now is tried twice more within 8 minutes. The link itself is never shown, logged or saved; where a mail server's answer quotes it, its secret is taken out.
+- **Activity** records a new password among the sign-ins.
+
 ### What customers ask you for
 
 On a website's **Overview** a customer finds **Ask your host**: more disk space, more mailboxes or mailbox space, another PHP version, or something else, with a text of up to 1,000 letters. The form asks not to write passwords there. **Requests**, in the admin's menu under **Websites and customers**, lists what every customer asked for, newest first and the open ones on top, with the number of open ones in the menu. Each leads to the place where you change it: the website's disk limit, its Email or its PHP version.

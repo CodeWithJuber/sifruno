@@ -38,6 +38,7 @@ import (
 	"sifruno/internal/phplimits"
 	"sifruno/internal/plans"
 	"sifruno/internal/platform"
+	"sifruno/internal/resetmail"
 	"sifruno/internal/securityadvice"
 	"sifruno/internal/serverinfo"
 	"sifruno/internal/servers"
@@ -179,6 +180,9 @@ type Options struct {
 	// CronMail writes to customers whose website's cron job failed
 	// (cron_mail.go); nil where there are no websites.
 	CronMail *cronmail.Sender
+	// ResetMail emails a customer the link for a forgotten password
+	// (reset_mail.go); nil answers 503.
+	ResetMail *resetmail.Sender
 	// MalwareWeekly scans every website once a week and writes when a scan
 	// finds something (website_malware.go); off until an admin turns it
 	// on. Nil answers 503 on its route.
@@ -279,6 +283,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
 	registerCronMail(api, o)
+	registerResetMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerMCPSetting(api, o)

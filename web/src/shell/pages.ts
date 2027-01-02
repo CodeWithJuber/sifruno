@@ -21,7 +21,7 @@ const msg = <Text extends string>(text: Text): Text => text;
 // person's Account is at the foot. testId keeps the ids the browser QA
 // scripts click.
 
-export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "requests" | "customer" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
+export type PageId = "home" | "websites" | "new-website" | "website-job" | "move-website" | "move-job" | "website" | "site-databases" | "site-backups" | "site-domains" | "site-protection" | "site-email" | "site-files" | "site-settings" | "site-cron" | "site-logs" | "site-terminal" | "static-sites" | "static-files" | "files" | "backups" | "activity" | "customers" | "requests" | "customer" | "plans" | "hosting-accounts" | "email" | "mail-queue" | "account" | "setup" | "sign-in" | "new-password" | "server" | "storage" | "network" | "server-logs" | "backup-storage" | "security" | "admins" | "api-tokens" | "firewall" | "settings" | "updates" | "servers" | "dns" | "certificates";
 
 export interface Page {
   id: PageId;
@@ -154,6 +154,8 @@ export const pages: readonly Page[] = [
   { id: "setup", path: "/setup", label: msg("Set up your login"), title: msg("Set up your login"), subtitle: "Choose a password and connect an authenticator app.", icon: ShieldCheck, testId: "nav-setup", pattern: /^\/setup$/ },
   // Where the hosting control panel sends a customer; the one-time link is in the #.
   { id: "sign-in", path: "/sign-in", label: msg("Signing in"), title: msg("Signing you in"), subtitle: "Opening your website from the control panel.", icon: ShieldCheck, testId: "nav-sign-in", pattern: /^\/sign-in$/ },
+  // Where the emailed link for a forgotten password goes; the link's secret is in the #.
+  { id: "new-password", path: "/new-password", label: msg("Choose a new password"), title: msg("Choose a new password"), subtitle: "", icon: ShieldCheck, testId: "nav-new-password", pattern: /^\/new-password$/ },
 ];
 
 export const serverTabs: readonly PageId[] = ["server", "storage", "network", "server-logs"];
@@ -180,9 +182,14 @@ export function websitePage(page: Page | undefined): boolean {
 // (the session says so), and has Customers as well.
 export type MenuRole = "admin" | "customer" | "reseller";
 
+// The pages an emailed or handed-over link opens: they need no session.
+export function linkPage(p: Pick<Page, "id"> | undefined): boolean {
+  return p?.id === "setup" || p?.id === "sign-in" || p?.id === "new-password";
+}
+
 export function customerPage(p: Page): boolean {
   if (p.id === "site-terminal") return false;
-  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || p.id === "setup" || p.id === "sign-in" || websitePage(p);
+  return p.id === "home" || p.id === "websites" || p.id === "files" || p.id === "email" || p.id === "account" || linkPage(p) || websitePage(p);
 }
 
 // Whether this role has the page at all. A reseller has New website and the

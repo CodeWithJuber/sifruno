@@ -53,7 +53,7 @@ const remoteHost = httpsOrigin ? new URL(httpsOrigin).hostname : "";
 // use. Each such answer is kept here and checked at the end, not counted as a
 // page error.
 const panelOrigins = new Set([origin, ...(httpsOrigin ? [new URL(httpsOrigin).origin] : [])]);
-const websiteRead = (url) => { try { const u = new URL(url); return panelOrigins.has(u.origin) && (u.pathname.startsWith("/api/v1/websites/") || ["/api/v1/alerts/customers", "/api/v1/alerts/customers/cron"].includes(u.pathname)); } catch { return false; } };
+const websiteRead = (url) => { try { const u = new URL(url); return panelOrigins.has(u.origin) && (u.pathname.startsWith("/api/v1/websites/") || ["/api/v1/alerts/customers", "/api/v1/alerts/customers/cron", "/api/v1/alerts/customers/password"].includes(u.pathname)); } catch { return false; } };
 const noAccountService = new Set();
 const browser = await chromium.launch({ headless: true, ...(chrome ? { executablePath: chrome } : {}), ...(remoteHost ? { args: [`--host-resolver-rules=MAP ${remoteHost} 127.0.0.1`] } : {}) });
 async function context(viewport, options = {}) {
@@ -235,7 +235,7 @@ try {
   await page.getByRole("heading", { name: "Activity", level: 1 }).waitFor();
   // Wait for these two answers too: leaving sooner drops them on a fast
   // computer, and the list of 503s at the end would depend on the speed.
-  const answers = Promise.all(["/api/v1/websites/terminals", "/api/v1/alerts/customers", "/api/v1/alerts/customers/cron"].map((read) => page.waitForResponse((r) => new URL(r.url()).pathname === read)));
+  const answers = Promise.all(["/api/v1/websites/terminals", "/api/v1/alerts/customers", "/api/v1/alerts/customers/cron", "/api/v1/alerts/customers/password"].map((read) => page.waitForResponse((r) => new URL(r.url()).pathname === read)));
   await page.goto(origin + "/settings");
   await page.getByRole("heading", { name: "AI spending" }).waitFor();
   await answers;
@@ -352,7 +352,7 @@ try {
 }
 const refused = [...noAccountService].sort();
 check("the only 503s are the website reads a panel without the account service refuses", refused.includes("GET /api/v1/websites/sites")
-  && refused.every((r) => ["GET /api/v1/alerts/customers", "GET /api/v1/alerts/customers/cron", "GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
+  && refused.every((r) => ["GET /api/v1/alerts/customers", "GET /api/v1/alerts/customers/cron", "GET /api/v1/alerts/customers/password", "GET /api/v1/websites/backup-storage", "GET /api/v1/websites/jobs", "GET /api/v1/websites/sites", "GET /api/v1/websites/terminals"].includes(r)), refused.join(", "));
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 const passed = checks.filter((c) => c.ok).length;
 writeFileSync(join(outDir, "report.json"), JSON.stringify({ origin, passed, failed: checks.length - passed, checks }, null, 2) + "\n");

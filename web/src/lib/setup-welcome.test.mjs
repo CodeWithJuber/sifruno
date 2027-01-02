@@ -204,3 +204,12 @@ test("a sign-in link asks first when someone is signed in, goes at once when nob
 test("the emailed message and the copied one say the same", () => {
   assert.equal(`${welcome.setupMessage({ username: "alice", name: "Alice Baker", link: "https://panel.example.test:2083/setup#LINK" })}\n`, read("../../../internal/api/testdata/setup-email.txt"));
 });
+
+test("what stopped a new password from an emailed link, and the next step", () => {
+  assert.deepEqual(welcome.newPasswordRefusal(404, "reset_link_invalid", "This link was used.", "HostLelo"), { what: "This link does not work", why: "This link was used.", next: "Ask for a new link on the sign-in page, or ask HostLelo (your host) for a new setup link.", technical: "HTTP 404 (reset_link_invalid)", status: 404 });
+  assert.equal(welcome.newPasswordRefusal(409, "password_changed", "x").what, "Your password was changed");
+  assert.equal(welcome.newPasswordRefusal(409, "password_reset_off", "x").next, "Ask your host for a new setup link.");
+  assert.equal(welcome.newPasswordRefusal(429, "rate_limited", "x").next, "Wait a minute, then try again.");
+  assert.equal(welcome.newPasswordRefusal(0, "connection_failed", "x").what, "The password was not changed");
+  assert.match(welcome.newPasswordRefusal(503, "operator_unavailable", "x").next, /tell your host\.$/);
+});

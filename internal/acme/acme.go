@@ -325,8 +325,8 @@ func (m *Manager) secure(ctx context.Context, accountID string, names []string, 
 // ErrTooSoon: the renewal loop asks then. Otherwise it answers the attempt's
 // error, nil when nothing was needed.
 //
-// The loop remembers a refused site in memory only (record.Again): after a
-// restart of the panel it comes back after the loop's own 6 hours.
+// The loop remembers a refused site (record.Again), also over a restart of
+// the panel.
 //
 // A site that uses its owner's own certificate (Site.Own) gets nothing; one
 // whose owner asked to go back to a free certificate (Site.Replace) gets

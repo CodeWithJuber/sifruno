@@ -3,6 +3,8 @@ package acme
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -46,6 +48,60 @@ func TestARefusedRefreshIsAskedWhenItsLogSays(t *testing.T) {
 	}
 	if r, _ := f.m.records.get(f.sites.sites[0].AccountID); r.Again {
 		t.Fatal("still remembered after its order")
+	}
+}
+
+// TestARefusedRefreshIsAskedAfterARestart: the panel opened again on the same
+// state asks at the time its log named, once, also when that time passed while
+// it was stopped.
+func TestARefusedRefreshIsAskedAfterARestart(t *testing.T) {
+	for name, stopped := range map[string]time.Duration{"within the hour": 10 * time.Minute, "over the hour": 5 * time.Hour} {
+		f, site := refused(t)
+		again := func() {
+			t.Helper()
+			list, err := openRecords(filepath.Dir(f.m.records.path), f.m.log)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.m.records = list
+		}
+		again()
+		f.now = f.now.Add(stopped)
+		f.m.check(context.Background())
+		if stopped < time.Hour {
+			if got := f.m.nextWait(); len(f.issuer.domains) != 0 || got != 47*time.Minute {
+				t.Fatalf("%s: asked %q, next in %v, want 47m", name, f.issuer.domains, got)
+			}
+			f.now = f.now.Add(47 * time.Minute)
+			f.m.check(context.Background())
+		}
+		if !slices.Equal(f.issuer.domains, []string{"example.com,www.example.com"}) {
+			t.Fatalf("%s: asked %q", name, f.issuer.domains)
+		}
+		// Asked is asked: another restart does not ask again.
+		again()
+		if r, _ := f.m.records.get(site.AccountID); r.Again {
+			t.Errorf("%s: still remembered after its order and a restart", name)
+		}
+		f.m.check(context.Background())
+		if len(f.issuer.domains) != 1 {
+			t.Errorf("%s: asked again: %q", name, f.issuer.domains)
+		}
+	}
+}
+
+// TestAnOldPanelReadsTheListOfRefusedSites: what 0.9.12 knows of the two files
+// is still all it needs, since it refuses a field of certificates.json it does
+// not know.
+func TestAnOldPanelReadsTheListOfRefusedSites(t *testing.T) {
+	f, site := refused(t)
+	raw, err := os.ReadFile(f.m.records.path)
+	if err != nil || strings.Contains(strings.ToLower(string(raw)), "again") {
+		t.Fatalf("certificates.json: %s, %v", raw, err)
+	}
+	raw, err = os.ReadFile(f.m.records.holdsPath)
+	if err != nil || !strings.Contains(string(raw), `"again":["`+site.AccountID+`"]`) {
+		t.Fatalf("certificates-left-out.json: %s, %v", raw, err)
 	}
 }
 

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.9.12] - 2027-01-02
+
 ### Added
 
 - **Download a database.** The menu beside each database on a website's Databases

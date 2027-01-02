@@ -725,6 +725,10 @@
     "many": "{n} موقعًا تعمل بإصدار PHP لا تعرف هذه اللوحة تاريخ انتهائه.",
     "other": "{n} موقع تعمل بإصدار PHP لا تعرف هذه اللوحة تاريخ انتهائه."
   },
+  "Web server version": "إصدار خادم الويب",
+  "Every website runs on it, and its programs start as root. Old versions have holes that are known to everybody.": "تعمل عليه كل المواقع، وتبدأ برامجه بصلاحيات root. ثغرات الإصدارات القديمة معروفة للجميع.",
+  "OpenLiteSpeed {version} has the security fixes this panel knows of.": "يتضمن OpenLiteSpeed {version} الإصلاحات الأمنية التي تعرفها هذه اللوحة.",
+  "OpenLiteSpeed {version} has known security holes. As root on this server, run dnf upgrade openlitespeed. The websites may pause for a moment.": "في OpenLiteSpeed {version} ثغرات أمنية معروفة. شغّل dnf upgrade openlitespeed بصلاحيات root على هذا الخادم. قد تتوقف المواقع لحظة.",
   "Sifruno updates": "تحديثات Sifruno",
   "New releases also close security holes.": "الإصدارات الجديدة تسد الثغرات الأمنية أيضًا.",
   "No newer release of Sifruno is known.": "لا يُعرف إصدار أحدث من Sifruno.",

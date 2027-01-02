@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Customers can check their own WordPress website for updates** and install
+  them from its Overview, after a backup. Plans have a new entry, **WordPress
+  updates**, which is on for every plan, also existing ones. Before going back to
+  an older release, tick it on each plan.
+
 ## [0.9.9] - 2027-01-02
 
 A repair of 0.9.8 for servers whose panel opens from other computers, those

@@ -711,8 +711,10 @@ On a website's **Protection** page, **Scan for malware** scans that website's ho
 On a WordPress website's **Overview**, **WordPress updates** shows which newer versions of WordPress, its plugins and its themes are out. **Update all** installs them. Admins have it, and everybody who has the website: its customer, the people on that login, and its reseller. An API token needs **Full admin access**.
 
 - **A backup is made first**, so backup storage must be set up, on the server panel's **Backups** page. If the backup fails, nothing is updated. It is made also where the plan leaves **Backups** out; such a customer asks you to restore it.
-- Afterwards the panel opens the home page. If that worked before and does not now, the page says so, and the backup taken just before puts the website back.
-- A website has one backup, restore or update at a time. A customer has one check at a time over all its websites, with five seconds between two, and the server runs at most eight checks for customers at once.
+- Afterwards the panel opens the home page. If that worked before and does not now, the page says so, and the backup taken just before puts the website back. When nothing was updated, the page does not advise a restore.
+- The update keeps running when the page is closed or reloaded. **Overview** then follows it again, and shows its result for an hour after it ended; after that it is one line, for a week.
+- Customers can update a website from here 3 times in 24 hours, its people and its reseller counted together, because each update keeps a full backup. An update whose backup failed is not counted. They can install only what the last check listed, as long as the panel has not restarted since. Admins have neither limit.
+- A website has one backup, restore or update at a time. A customer has one check at a time over all its websites, with five seconds between two, the server runs at most eight checks for customers at once, and after a customer's check the website rests four times as long as the check took: seconds after a quick one, about a quarter of an hour after the longest. Nobody can check a website while it has a backup, restore or update running.
 - To keep it from the customers of a plan, untick **WordPress updates** under **What its customers can use** on **Customers › Plans**. Plans from before this version have it on, also those without **WordPress admin sign-in**. A customer who can sign in to WordPress can still update there, without this backup.
 
 ### A test copy of a WordPress website

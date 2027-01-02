@@ -518,6 +518,9 @@ func registerMigrations(a huma.API, o Options) {
 				}
 				return nil, wizardError(err)
 			}
+			if job.Result != nil {
+				noteActivityID(ctx, "account_id", job.Result.AccountID)
+			}
 			return &websiteJobOutput{Body: websiteJobBody{Job: job}}, nil
 		})
 	}

@@ -400,6 +400,11 @@ export function who(e: Pick<ActivityEntry, "actor" | "token" | "admin" | "access
   return e.actor;
 }
 
+// Which login signed in, when a customer's did.
+export function signedIn(e: Pick<ActivityEntry, "actor">): string {
+  return e.actor.startsWith("customer:") ? e.actor.slice("customer:".length) : "";
+}
+
 // How somebody signed in, for the record of sign-ins.
 export function how(e: Pick<ActivityEntry, "operation" | "method" | "route" | "access_key">): string {
   switch (e.operation) {
@@ -605,9 +610,24 @@ export const keptText = [
   "The newest 5,000 to 10,000 changes are kept; older ones are deleted as new ones come in, so how far back this goes depends on how busy the server is. The same change made several times in a row, within an hour, is listed once, with how many times. A customer's login has up to 300 changes listed at once, then one more every minute; the rest are counted, not listed.",
 ] as const;
 
+// What of the record is about one customer, as the server picks it
+// (activityAbout in internal/api/activity.go).
+export const aboutCustomerText = "Shown here: what this customer's login and the people who sign in for it changed, and what others changed on them or on the websites it has now. Not shown: websites it no longer has, and what the record keeps without the customer's name, such as making the login, making a website for it or starting to view as it.";
+export const signInsOfCustomerText = "Shown here: this customer's own login and the people who sign in for it.";
+
+// When the record has nothing to show: a title and a sentence.
+export function emptyWords(record: RecordKind, failedOnly: boolean, ofCustomer: boolean): [string, string] {
+  if (failedOnly) return ["Nothing failed", ofCustomer ? "Nothing recorded for this customer failed or was refused." : noFailuresText];
+  if (!ofCustomer) return record === "signIns" ? ["No sign-ins yet", noSignInsText] : ["No changes yet", emptyText];
+  return record === "signIns"
+    ? ["No sign-ins in the record", "The record has no sign-in by this customer or its people. Older sign-ins are not kept."]
+    : ["No changes in the record", "The record has no change by this customer or its people, or on its login and websites. Older changes are not kept."];
+}
+
 // The line under the last entry when nothing older is kept.
 export const endText = "The record starts here. Older changes are not kept.";
 export const signInsEndText = "The record starts here. Older sign-ins are not kept.";
+export const endOfCustomerText = "The record has nothing older about this customer.";
 export const noFailuresText = "Nothing recorded failed or was refused.";
 export const noMatchText = "No change loaded matches the search.";
 export const noSignInMatchText = "No sign-in loaded matches the search.";

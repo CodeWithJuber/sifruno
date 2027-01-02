@@ -137,9 +137,9 @@ const paletteFor = (query, customers) => palette.paletteGroups({ pages: pages.vi
   admin: true, signedIn: true, theme: "light", websites: [bakery, shop], services: [], query, customers });
 const customersOf = (groups) => groups.find((g) => g.value === "Customers")?.items ?? [];
 
-test("Ctrl+K finds a customer login by its username, and opens Customers filtered on it", () => {
+test("Ctrl+K finds a customer login by its username, and opens that customer's page", () => {
   const [alice] = customersOf(adminGroups("ali"));
-  assert.deepEqual({ label: alice.label, hint: alice.hint, to: alice.to, toSearch: alice.toSearch }, { label: "alice · bakery.example.com and 1 more", hint: "Customer", to: "/customers", toSearch: { q: "alice" } });
+  assert.deepEqual({ label: alice.label, hint: alice.hint, to: alice.to, toSearch: alice.toSearch }, { label: "alice · bakery.example.com and 1 more", hint: "Customer", to: "/customers/logins/alice", toSearch: undefined });
   assert.ok(palette.paletteMatch(alice.search, "ali"));
   assert.deepEqual(customersOf(adminGroups("bob")).map((c) => c.label), ["bob"]);
   // "alice customer" and "customer alice" find alice; the kind of thing alone finds no one.

@@ -15,9 +15,10 @@ export const pageSize = 50;
 export interface ActivityPage { items: ActivityEntry[]; next_cursor: string }
 
 // The address of a page of pageSize: the newest, or older than cursor;
-// only the failed ones when failed; who signed in when signIns.
-export function activityAddress(cursor = "", failed = false, signIns = false): string {
-  const query = [`limit=${pageSize}`, signIns ? "sign_ins=true" : "", failed ? "failed=true" : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");
+// only the failed ones when failed; who signed in when signIns; only what is
+// about one customer, by its username, when customer.
+export function activityAddress(cursor = "", failed = false, signIns = false, customer = "", limit = pageSize): string {
+  const query = [`limit=${limit}`, signIns ? "sign_ins=true" : "", failed ? "failed=true" : "", customer ? `customer=${encodeURIComponent(customer)}` : "", cursor ? `cursor=${encodeURIComponent(cursor)}` : ""].filter(Boolean).join("&");
   return `${activityURL}?${query}`;
 }
 
@@ -28,6 +29,8 @@ const object = (v: unknown): v is ObjectValue => typeof v === "object" && v !== 
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
 const keysWithin = (v: ObjectValue, allowed: readonly string[]) => Object.keys(v).every((key) => allowed.includes(key) || (key === "$schema" && typeof v[key] === "string"));
 const cursorShape = /^[1-9][0-9]{0,19}$/;
+// A username, as the server takes one.
+const customerShape = /^[a-z][a-z0-9._-]{2,31}$/;
 const idShape = /^[A-Za-z0-9._@-]{1,128}$/;
 const nameShape = /^[A-Za-z0-9_]{1,32}$/;
 const variantShape = /^[a-z0-9-]{0,32}$/;
@@ -91,6 +94,7 @@ export function explain(status: number, code: string, detail: string): { why: st
     case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
       ? { why: "Only an admin of this server can see these records.", next: "Sign in as an admin." }
       : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
+    case 404: return { why: detail || "No customer of this server has this username.", next: "Open Customers to find the customer." };
     case 422: return { why: detail || "The panel asked for older entries in a form the server does not know.", next: "Reload the page." };
     case 503: return { why: detail || "The panel cannot read this record right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
@@ -105,10 +109,12 @@ function serverText(v: unknown, limit: number): string {
 
 export const timeoutMs = 20000;
 
-export async function getActivity(options: { cursor?: string; failed?: boolean; signIns?: boolean; signal?: AbortSignal } = {}): Promise<ActivityPage> {
+export async function getActivity(options: { cursor?: string; failed?: boolean; signIns?: boolean; customer?: string; limit?: number; signal?: AbortSignal } = {}): Promise<ActivityPage> {
   const operation: Operation = options.signIns ? (options.cursor ? "olderSignIns" : "readSignIns") : options.cursor ? "older" : "read";
   if (options.cursor && !cursorShape.test(options.cursor)) throw new ActivityError(0, whatFailed[operation], "The panel lost its place in the record.", "Reload the page.", "cursor is not a whole number; nothing was sent");
-  const url = activityAddress(options.cursor, options.failed, options.signIns);
+  // The name comes from the page's address, where anything can be typed.
+  if (options.customer && !customerShape.test(options.customer)) throw new ActivityError(0, whatFailed[operation], "The address of this page names a customer in a form no username has.", "Open Customers to find the customer.", "customer is not a username; nothing was sent");
+  const url = activityAddress(options.cursor, options.failed, options.signIns, options.customer, options.limit);
   const where = `GET ${url}`;
   const controller = new AbortController();
   let timedOut = false;

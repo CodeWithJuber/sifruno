@@ -75,10 +75,11 @@ type ActivityPage struct {
 }
 
 type activityInput struct {
-	Cursor  string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
-	Failed  bool   `query:"failed" doc:"Only changes that were refused or failed."`
-	SignIns bool   `query:"sign_ins" doc:"The record of sign-ins instead: who signed in, when, how and from which address. A refused sign-in is not in it."`
-	Limit   int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
+	Cursor   string `query:"cursor" doc:"next_cursor of the page before; empty for the newest."`
+	Failed   bool   `query:"failed" doc:"Only changes that were refused or failed."`
+	SignIns  bool   `query:"sign_ins" doc:"The record of sign-ins instead: who signed in, when, how and from which address. A refused sign-in is not in it."`
+	Customer string `query:"customer" maxLength:"32" pattern:"^[a-z][a-z0-9._-]{2,31}$" doc:"Only what is about the customer with this username; empty for everyone. Of the changes: those made by its own login and by the people who sign in for it; those others (an admin, a reseller, an API token, the panel itself) made to one of these logins, also while viewing as it; and those anyone made to a website it has now, from before it had it too. Of the sign-ins: those of its own login and of its people. Logins and websites are the ones it has when asked. Not included: a website it no longer has, a person it no longer has (but for what they did to its websites), what an earlier login of the same username did, unless it was to a website the customer has now, and changes recorded without a name to find them by, such as making the login, starting to view as it and making a website for it. 404 when no customer has this username, which a person who signs in for a customer is not."`
+	Limit    int    `query:"limit" minimum:"1" maximum:"200" default:"50" doc:"The most entries to answer, 1 to 200."`
 }
 type activityOutput struct{ Body ActivityPage }
 
@@ -86,13 +87,14 @@ const (
 	activityUnavailable = "This panel was started without a place to keep the record of changes, so it cannot be shown. Restart Sifruno; if it keeps happening, check the Sifruno service log."
 	activityAdminOnly   = "Only an admin of this server can see the record of changes, so nothing was shown. Sign in as an admin, then try again."
 	activityBadCursor   = "The address asked for older changes in a form the panel does not know, so nothing was shown. Open Activity again from the menu."
+	activityNoCustomer  = "No customer of this server has this username, so nothing was shown. The login may have been removed, or it is a person who signs in for a customer. Activity without a customer chosen lists everyone's changes."
 	activityUnreadable  = "The record of changes could not be read: the panel could not open its files. Changes are still made. Check the Sifruno service log, then try again."
 )
 
 func registerActivity(a huma.API, o Options) {
 	huma.Register(a, huma.Operation{OperationID: "get-activity", Method: http.MethodGet, Path: activityPath,
 		Summary:     "Who changed what, and when",
-		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, limit at a time (50 unless asked, at most 200); next_cursor asks for older ones, failed=true for only refused or failed ones, sign_ins=true for who signed in instead, which is a record of its own. A change repeated in a row is one entry with a count. No body, query or header of a change is kept."},
+		Description: "An admin's own session only (a customer's, or an admin's viewing as a customer: 403; an API token: 403; no session: 401). The changes the panel admitted, newest first, limit at a time (50 unless asked, at most 200); next_cursor asks for older ones, failed=true for only refused or failed ones, sign_ins=true for who signed in instead, which is a record of its own, and customer=<username> for only what is about one customer. All of them work together. Each page is full while there is more, and one request reads the record, at most 10000 entries, once. A change repeated in a row is one entry with a count. No body, query or header of a change is kept."},
 		func(ctx context.Context, in *activityInput) (*activityOutput, error) {
 			store := o.Activity
 			if in.SignIns {
@@ -118,7 +120,19 @@ func registerActivity(a huma.API, o Options) {
 			if limit < 1 || limit > activitylog.PageMax {
 				limit = 50
 			}
-			page, err := store.List(activitylog.Query{Before: before, Failed: in.Failed, Limit: limit})
+			query := activitylog.Query{Before: before, Failed: in.Failed, Limit: limit}
+			if in.Customer != "" {
+				// The name is only ever looked up among the customers' names.
+				reach, found := o.Operator.CustomerReach(in.Customer)
+				if !found {
+					return nil, huma.Error404NotFound(activityNoCustomer)
+				}
+				about := activityAbout{logins: reach.Logins, websites: reach.Websites}
+				if query.Match = about.change; in.SignIns {
+					query.Match = about.signIn
+				}
+			}
+			page, err := store.List(query)
 			if err != nil {
 				return nil, huma.Error503ServiceUnavailable(activityUnreadable)
 			}
@@ -137,6 +151,49 @@ func registerActivity(a huma.API, o Options) {
 			}
 			return &activityOutput{Body: out}, nil
 		})
+}
+
+// activityAbout picks the entries that are about one customer: who signs in
+// for it, each with when that login was made, and its websites, sorted.
+type activityAbout struct {
+	logins   map[string]time.Time
+	websites []string
+}
+
+// login reports whether username was one of the customer's logins when e was
+// recorded. An entry from before the login was made is about an earlier one
+// that had the same name.
+func (c activityAbout) login(username string, e activitylog.Entry) bool {
+	made, found := c.logins[username]
+	return found && !e.At.Before(made)
+}
+
+// signIn reports whether one of the customer's logins acted.
+func (c activityAbout) signIn(e activitylog.Entry) bool {
+	username, acted := strings.CutPrefix(e.Actor, "customer:")
+	return acted && c.login(username, e)
+}
+
+// change reports whether one of the customer's logins made the change, or it
+// was made to one of them or to one of its websites, by whomever. The ids are
+// the ones the Activity page names a login and a website by (targets in
+// web/src/lib/activity-words.ts): an admin's username is not a customer's.
+func (c activityAbout) change(e activitylog.Entry) bool {
+	if c.signIn(e) {
+		return true
+	}
+	if _, viewed, found := strings.Cut(e.Actor, " as customer:"); found && c.login(viewed, e) {
+		return true
+	}
+	if !strings.HasPrefix(e.Route, "/api/v1/session/admins/") && c.login(e.IDs["username"], e) {
+		return true
+	}
+	website := e.IDs["account_id"]
+	if website == "" && strings.HasPrefix(e.Route, "/api/v1/accounts/") {
+		website = e.IDs["id"]
+	}
+	_, has := slices.BinarySearch(c.websites, website)
+	return has
 }
 
 // ---- Recording, for the request gate --------------------------------------

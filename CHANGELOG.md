@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Customers can check their own WordPress website for updates** and install
+  them from its Overview, after a backup. Plans have a new entry, **WordPress
+  updates**, which is on for every plan, also existing ones. Before going back to
+  an older release, tick it on each plan.
 - **An old web server shows on the Security page.** "How safe is this server" now
   also looks at the version of OpenLiteSpeed. One with known security holes needs
   work, and the check names the command that updates it. Sifruno leaves a web

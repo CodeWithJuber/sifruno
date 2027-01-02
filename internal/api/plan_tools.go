@@ -104,6 +104,10 @@ var planTools = map[string]string{
 	"PUT /api/v1/websites/sites/{account_id}/sftp-keys":       plans.ToolFiles,
 
 	"POST /api/v1/websites/sites/{account_id}/wordpress-login": plans.ToolWordPress,
+	// The backup before an update is the host's own safeguard, so it is made
+	// also where the plan is without Backups (restoring and downloading).
+	"GET /api/v1/websites/sites/{account_id}/wordpress-updates":  plans.ToolWordPressUpdates,
+	"POST /api/v1/websites/sites/{account_id}/wordpress-updates": plans.ToolWordPressUpdates,
 
 	"GET /api/v1/websites/sites/{account_id}/git":             plans.ToolGit,
 	"POST /api/v1/websites/sites/{account_id}/git/connect":    plans.ToolGit,

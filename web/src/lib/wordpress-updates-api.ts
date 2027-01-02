@@ -4,6 +4,11 @@
 // parts of its WordPress have a newer version (internal/api/
 // website_wordpress_updates.go). It changes nothing. This module reads the
 // answer strictly and says what went wrong when there is none.
+import { t, tn } from "@/lib/i18n";
+import type { JobResult, RunningJob, SiteBackups } from "./site-backups-api";
+
+// A sentence kept as data; it is translated where it is drawn (lib/i18n.ts).
+const msg = <Text extends string>(text: Text): Text => text;
 
 export interface WordPressUpdate { name: string; version: string; update_version: string }
 export interface WordPressUpdates {
@@ -18,6 +23,14 @@ export interface WordPressUpdates {
 export const wordPressUpdatesRoute = "GET /api/v1/websites/sites/{account_id}/wordpress-updates";
 // Updating: a job that backs the website up first (startWordPressUpdate in site-backups-api.ts).
 export const wordPressUpdateRoute = "POST /api/v1/websites/sites/{account_id}/wordpress-updates";
+
+// Whether the website's panel has the section for this viewer: on a WordPress
+// website that runs, for a login with the route, and for a customer's as far
+// as the website's plan has it (wordpress_updates in lib/plans-api.ts).
+export function canCheckWordPress(site: { kind: string; state: string }, viewer: { can: (route: string) => boolean }, toolsOff: readonly string[]): boolean {
+  return site.kind === "wordpress" && site.state === "active" && viewer.can(wordPressUpdatesRoute) && !toolsOff.includes("wordpress_updates");
+}
+
 // The server waits up to 4 minutes for WP-CLI; this leaves room for a slow
 // network.
 export const checkTimeoutMs = 4.5 * 60 * 1000;
@@ -51,13 +64,16 @@ export function parseWordPressUpdates(v: unknown): WordPressUpdates | undefined 
 
 // ---- What the screen says ------------------------------------------------------
 
-export const checkingLabel = "Checking with wordpress.org. This can take a minute.";
+export const checkingLabel = msg("Checking with wordpress.org. This can take a minute.");
 
-// How many parts have an update, in words: "Up to date", "1 update available", "4 updates available".
+// How many parts have an update. A newer core is one update however many
+// versions wordpress.org offers.
+export const updatesDue = (u: Pick<WordPressUpdates, "core" | "plugins" | "themes">): number => (u.core.length > 0 ? 1 : 0) + u.plugins.length + u.themes.length;
+
+// The same in words: "Up to date", "1 update available", "4 updates available".
 export function updatesSummary(u: Pick<WordPressUpdates, "core" | "plugins" | "themes">): string {
-  // A newer core is one update however many versions wordpress.org offers.
-  const count = (u.core.length > 0 ? 1 : 0) + u.plugins.length + u.themes.length;
-  return count === 0 ? "Up to date" : count === 1 ? "1 update available" : `${count} updates available`;
+  const count = updatesDue(u);
+  return count === 0 ? t("Up to date") : tn(count, "1 update available", "{n} updates available");
 }
 
 // Compares two version numbers part by part as numbers ("6.10" after "6.9");
@@ -84,16 +100,61 @@ export const updateParts = (u: Pick<WordPressUpdates, "core" | "plugins" | "them
 // The parts in words, for the confirm dialog: "WordPress 6.8.1, 2 plugins and 1 theme".
 export function updateList(u: Pick<WordPressUpdates, "core" | "plugins" | "themes">): string {
   const core = newestCore(u);
-  const n = (count: number, one: string) => count === 0 ? "" : `${count} ${one}${count === 1 ? "" : "s"}`;
-  const parts = [core ? `WordPress ${core.update_version}` : "", n(u.plugins.length, "plugin"), n(u.themes.length, "theme")].filter(Boolean);
-  return parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  const plugins = u.plugins.length, themes = u.themes.length;
+  const parts = [core ? `WordPress ${core.update_version}` : "", plugins ? tn(plugins, "1 plugin", "{n} plugins") : "", themes ? tn(themes, "1 theme", "{n} themes") : ""].filter(Boolean);
+  return parts.length < 2 ? parts.join("") : t("{list} and {last}", { list: parts.slice(0, -1).join(", "), last: parts[parts.length - 1] });
 }
 
-export const updatingLabel = "Backing up the website, then updating WordPress. This can take several minutes.";
+// How the website comes back after an update that broke it: on the Backups
+// page, or through the host where this login cannot restore there (a plan
+// without Backups). host is the screen's words for the host.
+export function afterUpdateWords(canRestore: boolean, host: string): { dialog: string; failed: string; lost: string; follow: string } {
+  return canRestore ? {
+    dialog: t("If the home page stops answering afterwards, the panel says so, and the backup taken just before can be restored on the Backups page."),
+    failed: t("The backup taken just before the update is listed first on the Backups page. Restore it there to put the website back as it was."),
+    lost: t("Open the website to check it, then check for updates again. The backup taken just before the update is on the Backups page."),
+    follow: t("The update keeps running on the server. Open the Backups page to see when it ends."),
+  } : {
+    dialog: t("If the home page stops answering afterwards, the panel says so, and {host} can restore the backup taken just before.", { host }),
+    failed: t("The website's plan does not include restoring backups. Ask {host} to restore the one taken just before the update.", { host }),
+    lost: t("Open the website to check it, then check for updates again. If it does not work, ask {host} to restore the backup taken just before the update.", { host }),
+    follow: t("The update keeps running on the server. Wait a few minutes, reload the page, then check for updates again to see what is left."),
+  };
+}
+
+// Whether an update that failed may have changed the website, so that the
+// backup before it is the way back. Without that backup, or when the server
+// says so, nothing was updated.
+export const mayHaveChanged = (result: Pick<JobResult, "status" | "snapshot" | "unchanged">): boolean =>
+  result.status === "failed" && Boolean(result.snapshot) && !result.unchanged;
+
+// A finished update is announced for this long after it ended, as on the
+// Updates page (recentMs in updates-api.ts); later it is one quiet line.
+export const recentMs = 60 * 60 * 1000;
+// And after this nothing is said of it: the backup before it is kept for a
+// week, and nobody should go back further for it.
+const quietMs = 7 * 24 * 60 * 60 * 1000;
+
+// What the section shows from the website's backups, before this view of the
+// page has started or followed an update of its own: the one that runs, the
+// last one's result, or a line about it. A restore of the website since then
+// went back from it, so nothing is said of it any more.
+export type UpdateView = { kind: "none" } | { kind: "running"; job: RunningJob } | { kind: "result" | "quiet"; result: JobResult };
+export function updateView(backups: Pick<SiteBackups, "running" | "last_update" | "last_restore"> | undefined, now: Date = new Date()): UpdateView {
+  if (backups?.running?.kind === "update") return { kind: "running", job: backups.running };
+  const result = backups?.last_update;
+  if (!result) return { kind: "none" };
+  const ended = Date.parse(result.finished_at), restore = backups.last_restore;
+  if (restore?.status === "succeeded" && restore.what !== "item" && Date.parse(restore.started_at) >= ended) return { kind: "none" };
+  const ago = now.getTime() - ended;
+  return ago >= quietMs ? { kind: "none" } : { kind: ago < recentMs ? "result" : "quiet", result };
+}
+
+export const updatingLabel = msg("Backing up the website, then updating WordPress. This can take several minutes.");
 
 // ---- Errors -------------------------------------------------------------------
 
-export const whatFailed = "The website was not checked for WordPress updates.";
+export const whatFailed = msg("The website was not checked for WordPress updates.");
 const versions = "Reload the page. If it happens again, the panel and the server may be different versions.";
 
 // The same shape as the websites area's other errors (problemFrom in
@@ -115,17 +176,21 @@ function serverText(v: unknown, limit = 600): string {
   return text(v) ? v.replace(/\p{Cc}+/gu, " ").trim().slice(0, limit) : "";
 }
 
-// The server's 409 and 422 sentences already end with what to do, so their
-// step stands alone; the steps here stand in when the server sent none.
-function explain(status: number, detail: string): { why: string; next: string } {
+// A refusal's own sentence (4xx) already ends with what to do, and so does one
+// that hands the step to whoever runs the server, so no second step follows;
+// the steps here stand in when the server sent none. customerNext is the step
+// a customer's own login can do; undefined means next suits both.
+function explain(status: number, detail: string): { why: string; next: string; customerNext?: string } {
+  if (/\bwhoever runs this server\b/i.test(detail)) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then check again." };
-    case 403: return { why: detail || "The panel refused the request because the session did not match.", next: "Reload the page, sign in if asked, and try again." };
+    case 403: return detail ? { why: detail, next: "" } : { why: "The panel refused the request because the session did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 404: return { why: detail || "That website was not found.", next: "Go back to Websites and choose it again. If it is not listed, it was removed." };
     case 409: return detail ? { why: detail, next: "" } : { why: "The website cannot be checked now.", next: "Reload the page to see the website as it is now." };
     case 422: return detail ? { why: detail, next: "" } : { why: "WordPress could not finish the update check.", next: "Try again in a few minutes. The technical details show what WordPress said." };
-    case 503: return { why: detail || "A part of the server that this needs is not available right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
-    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
+    case 429: return detail ? { why: detail, next: "" } : { why: "Too many checks in a short time.", next: "Wait a minute, then check again." };
+    case 503: return { why: detail || "A part of the server that this needs is not available right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno services on this server.", customerNext: "Try again in a minute." };
+    default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log.", customerNext: "Try again." };
   }
 }
 
@@ -148,9 +213,9 @@ export async function checkWordPressUpdates(accountId: string, options: { signal
     try {
       response = await fetch(url, { method: "GET", credentials: "same-origin", cache: "no-store", signal: controller.signal, headers: { Accept: "application/json" } });
     } catch {
-      if (timedOut) throw new WordPressUpdatesApiError(0, `The server did not answer within ${minutes} minutes.`, "Try again later. If it keeps happening, check the server's load and its connection to wordpress.org.", `${where}: no answer within ${minutes} min`);
+      if (timedOut) throw new WordPressUpdatesApiError(0, `The server did not answer within ${minutes} minutes.`, "Try again later. If it keeps happening, check the server's load and its connection to wordpress.org.", `${where}: no answer within ${minutes} min`, "Try again later.");
       const cancelled = Boolean(options.signal?.aborted);
-      throw new WordPressUpdatesApiError(0, cancelled ? "The check was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
+      throw new WordPressUpdatesApiError(0, cancelled ? "The check was cancelled." : "The panel could not reach its server.", "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`, "Check that this computer is online, then try again.");
     }
     const value: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
@@ -159,11 +224,11 @@ export async function checkWordPressUpdates(accountId: string, options: { signal
       const detail = serverText(problem.detail, 900);
       // Huma lists the error's technical parts after the sentence.
       const said = Array.isArray(problem.errors) ? problem.errors.map((e) => object(e) ? serverText(e.message, 600) : "").filter(Boolean).join("; ") : "";
-      const { why, next } = explain(response.status, detail);
-      throw new WordPressUpdatesApiError(response.status, why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}`);
+      const { why, next, customerNext } = explain(response.status, detail);
+      throw new WordPressUpdatesApiError(response.status, why, next, `${where} returned HTTP ${response.status}${title ? ` (${title})` : ""}${said ? `; ${said}` : ""}`, customerNext);
     }
     const updates = parseWordPressUpdates(value);
-    if (!updates) throw new WordPressUpdatesApiError(0, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the wordpress-updates contract`);
+    if (!updates) throw new WordPressUpdatesApiError(0, "The server's answer was not in the form the panel expects.", versions, `${where}: response did not match the wordpress-updates contract`, "Reload the page and try again.");
     return updates;
   } finally {
     clearTimeout(timer);

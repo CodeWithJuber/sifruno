@@ -60,6 +60,7 @@ export const planTools: readonly { id: string; label: string; detail?: string }[
   { id: "cron", label: "Cron jobs" },
   { id: "logs", label: "Logs" },
   { id: "wordpress", label: "WordPress admin sign-in", detail: "One press, without the WordPress password. The password works either way." },
+  { id: "wordpress_updates", label: "WordPress updates", detail: "Checking for them and installing them, after a backup. WordPress's own admin pages can update either way." },
 ];
 
 // "Not included: Deploy from Git, Cron jobs." and "" when nothing is left

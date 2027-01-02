@@ -186,10 +186,7 @@ func TestWebsiteGitAutomaticProblem(t *testing.T) {
 }
 
 func TestRecordAutomaticDeploy(t *testing.T) {
-	store, err := activitylog.Open(filepath.Join(realTempDir(t), "activity"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	store := openActivity(t, filepath.Join(realTempDir(t), "activity"))
 	record := RecordAutomaticDeploy(store)
 	record(strings.Repeat("a", 32), "example.com", true)
 	record(strings.Repeat("a", 32), "example.com", false)

@@ -71,7 +71,7 @@ func TestWordPressUpdateBacksUpFirst(t *testing.T) {
 	home, asked := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	started, err := m.UpdateWordPress(a, parts, "admin")
+	started, err := m.UpdateWordPress(a, parts, "admin", 0)
 	if err != nil || started.Kind != "update" {
 		t.Fatalf("start: %+v %v", started, err)
 	}
@@ -117,13 +117,18 @@ func TestWordPressUpdateStopsWithoutABackup(t *testing.T) {
 	home, _ := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	m.Wait()
 	u := m.Site(a.ID).LastUpdate
-	if len(b.updated) != 0 || u == nil || u.Status != "failed" || u.Snapshot != "" || !strings.HasPrefix(u.Message, "Nothing was updated") || u.Step != "space" {
+	if len(b.updated) != 0 || u == nil || u.Status != "failed" || u.Snapshot != "" || !u.Unchanged || !strings.HasPrefix(u.Message, "Nothing was updated") || u.Step != "space" {
 		t.Fatalf("a failed backup must stop the update: %v %+v", b.calls, u)
+	}
+	// Its customer reads why too: no step that only an admin can take, which
+	// is under Technical details, as for a backup that failed by itself.
+	if got := WebsiteResult(u); got.Message != "Nothing was updated, because the backup before the update failed. There is not enough free disk space on this server, so nothing was backed up." || got.Detail != adminFreeSpace+"\nno space left" || got.Step != "space" || u.Detail != "no space left" {
+		t.Errorf("as the website's page shows it: %+v", got)
 	}
 }
 
@@ -134,22 +139,27 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		status   string
 		step     string
 		contains string
+		// unchanged: nothing was updated, so the backup is not to be restored.
+		unchanged bool
 	}{
-		"a step stopped":       {&hostaccounts.WordPressUpdateError{Step: "plugins", Detail: "Error: Only updated 0 of 1 plugins."}, []int{200}, "failed", "plugins", "while updating the plugins"},
-		"no WordPress":         {hostaccounts.ErrNotWordPress, []int{200}, "failed", "", "found no WordPress"},
-		"no answer":            {errors.New("socket closed"), []int{200}, "failed", "", "cannot tell how far"},
-		"the home page broke":  {nil, []int{200, 500}, "failed", "home page", "no longer answers (HTTP 500)"},
-		"the home page is off": {nil, []int{200, 0}, "failed", "home page", "no longer answers (no answer)"},
-		"maintenance, then up": {nil, []int{200, 503, 200}, "succeeded", "", "answers as it did before"},
-		"down before already":  {nil, []int{500, 200}, "succeeded", "home page", "did not answer before the update either (HTTP 500)"},
-		"off before already":   {nil, []int{0}, "succeeded", "home page", "did not answer before the update either (no answer)"},
-		"a redirect to https":  {nil, []int{301}, "succeeded", "", "answers as it did before"},
+		"a step stopped":       {&hostaccounts.WordPressUpdateError{Step: "plugins", Detail: "Error: Only updated 0 of 1 plugins."}, []int{200}, "failed", "plugins", "while updating the plugins", false},
+		"no WordPress":         {hostaccounts.ErrNotWordPress, []int{200}, "failed", "", "found no WordPress", true},
+		"busy":                 {hostaccounts.ErrConflict, []int{200}, "failed", "", "was busy or changed", true},
+		"invalid":              {hostaccounts.ErrInvalid, []int{200}, "failed", "", "refused the update as invalid", true},
+		"no PHP for WP-CLI":    {hostaccounts.ErrUnavailable, []int{200}, "failed", "", "Whoever runs this server can", true},
+		"no answer":            {errors.New("socket closed"), []int{200}, "failed", "", "cannot tell how far", false},
+		"the home page broke":  {nil, []int{200, 500}, "failed", "home page", "no longer answers (HTTP 500)", false},
+		"the home page is off": {nil, []int{200, 0}, "failed", "home page", "no longer answers (no answer)", false},
+		"maintenance, then up": {nil, []int{200, 503, 200}, "succeeded", "", "answers as it did before", false},
+		"down before already":  {nil, []int{500, 200}, "succeeded", "home page", "did not answer before the update either (HTTP 500)", false},
+		"off before already":   {nil, []int{0}, "succeeded", "home page", "did not answer before the update either (no answer)", false},
+		"a redirect to https":  {nil, []int{301}, "succeeded", "", "answers as it did before", false},
 	} {
 		b := &wpBroker{fakeBroker: &fakeBroker{configured: true}, updateErr: tc.err}
 		home, asked := homes(tc.homes...)
 		m := updateManager(t, b, home)
 		a := site("a", "alpha", true)
-		if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+		if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
 			t.Fatal(err)
 		}
 		m.Wait()
@@ -158,17 +168,104 @@ func TestWordPressUpdateFailures(t *testing.T) {
 		if first := tc.homes[0]; tc.err == nil && (first == 0 || first >= 400) && *asked != 1 {
 			t.Errorf("%s: home asked %d times", name, *asked)
 		}
-		if u == nil || u.Status != tc.status || u.Step != tc.step || !strings.Contains(u.Message, tc.contains) || u.Snapshot == "" {
+		if u == nil || u.Status != tc.status || u.Step != tc.step || u.Unchanged != tc.unchanged || !strings.Contains(u.Message, tc.contains) || u.Snapshot == "" {
 			t.Errorf("%s: %+v", name, u)
+		}
+		// A customer reads it as well: nothing here is a step it cannot take.
+		if strings.Contains(u.Message, "Panel helper") || strings.Contains(u.Message, "Run the installer") {
+			t.Errorf("%s: words for an admin only: %s", name, u.Message)
 		}
 		// The error's own words stay under Technical details.
 		if strings.Contains(u.Message, "connection refused") || (slices.Contains(tc.homes, 0) && !strings.Contains(u.Detail, "connection refused")) {
 			t.Errorf("%s: the error is in the wrong place: %+v", name, u)
 		}
-		if tc.status == "failed" && tc.step != "" && !strings.Contains(u.Message, "Restore the backup") && !strings.Contains(u.Message, "restore the backup") {
-			t.Errorf("%s does not offer the backup: %s", name, u.Message)
+		// The way back is named when something may have changed, and only then.
+		if offers := strings.Contains(strings.ToLower(u.Message), "restore the backup"); tc.status == "failed" && offers == tc.unchanged {
+			t.Errorf("%s: offers the backup %t: %s", name, offers, u.Message)
 		}
 	}
+}
+
+// The client says "unavailable" also when the account service went away while
+// the update ran. That is no refusal, so the page names the way back.
+func TestWordPressUpdateCutOffMayHaveChangedTheSite(t *testing.T) {
+	b := &wpBroker{fakeBroker: &fakeBroker{configured: true}, updateErr: hostaccounts.ErrUnavailable}
+	home, _ := homes(200)
+	m := updateManager(t, b, home)
+	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { now = now.Add(refusedWithin); return now }
+	a := site("a", "alpha", true)
+	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait()
+	if u := m.Site(a.ID).LastUpdate; u == nil || u.Status != "failed" || u.Unchanged || !strings.Contains(u.Message, "cannot tell how far") {
+		t.Fatalf("%+v", u)
+	}
+}
+
+// A customer's updates that made their backup are counted for 24 hours, also
+// over a restart; one that did not, and an admin's, are not.
+func TestWordPressUpdatesADay(t *testing.T) {
+	b := &wpBroker{fakeBroker: &fakeBroker{configured: true}}
+	home, _ := homes(200)
+	m := updateManager(t, b, home)
+	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	m.now = clock
+	a := site("a", "alpha", true)
+	start := func(aDay int) error {
+		_, err := m.UpdateWordPress(a, parts, "customer:alice", aDay)
+		m.Wait()
+		return err
+	}
+	b.backupErr = &hostaccounts.BackupError{Step: "connect"}
+	for range 3 {
+		if err := start(2); err != nil {
+			t.Fatalf("after a failed backup: %v", err)
+		}
+	}
+	b.backupErr = nil
+	// It counts whatever came of the update itself.
+	b.updateErr = hostaccounts.ErrConflict
+	if err := start(2); err != nil {
+		t.Fatal(err)
+	}
+	b.updateErr = nil
+	now = now.Add(time.Hour)
+	for _, aDay := range []int{0, 0, 2} {
+		if err := start(aDay); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(left time.Duration) {
+		t.Helper()
+		calls := len(b.calls)
+		var often *TooManyUpdatesError
+		if err := start(2); !errors.As(err, &often) || often.Left != left || len(b.calls) != calls {
+			t.Errorf("want to wait %s: %v %+v, calls %v", left, err, often, b.calls[calls:])
+		}
+		if m.Site(a.ID).Running != nil {
+			t.Error("a refusal left the site busy")
+		}
+	}
+	refused(23 * time.Hour)
+	again, err := Open(m.path, b, fakeRegistry{"alpha": {"alpha_wp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.SetHomeCheck(home, time.Millisecond)
+	again.now = clock
+	m = again
+	refused(23 * time.Hour)
+	if err := start(0); err != nil {
+		t.Errorf("an admin's: %v", err)
+	}
+	now = now.Add(23 * time.Hour)
+	if err := start(2); err != nil {
+		t.Errorf("a day after the first: %v", err)
+	}
+	refused(time.Hour)
 }
 
 // While an update runs, the site is busy: no backup, restore or drill, and
@@ -178,7 +275,7 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 	home, _ := homes(200)
 	m := updateManager(t, b, home)
 	a := site("a", "alpha", true)
-	if _, err := m.UpdateWordPress(a, parts, "admin"); err != nil {
+	if _, err := m.UpdateWordPress(a, parts, "admin", 0); err != nil {
 		t.Fatal(err)
 	}
 	// Wait until the update itself has started, after its backup.
@@ -194,7 +291,7 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 	if _, err := m.BackUpNow(a, "admin"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("backup beside an update: %v", err)
 	}
-	if _, err := m.UpdateWordPress(a, parts, "admin"); !errors.Is(err, ErrBusy) {
+	if _, err := m.UpdateWordPress(a, parts, "admin", 0); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a second update: %v", err)
 	}
 	close(b.hold)
@@ -206,7 +303,7 @@ func TestWordPressUpdateHoldsTheSite(t *testing.T) {
 
 func TestWordPressUpdateNeedsANewerBroker(t *testing.T) {
 	m, _ := testManager(t, &fakeBroker{configured: true})
-	if _, err := m.UpdateWordPress(site("a", "alpha", true), parts, "admin"); !errors.Is(err, ErrNoWordPressUpdate) {
+	if _, err := m.UpdateWordPress(site("a", "alpha", true), parts, "admin", 0); !errors.Is(err, ErrNoWordPressUpdate) {
 		t.Fatalf("an old broker: %v", err)
 	}
 }

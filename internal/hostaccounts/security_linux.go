@@ -31,7 +31,8 @@ import (
 //     line, so any number of blocked addresses reads),
 //     `set JAIL unbanip ADDRESS...` (up to maxUnbanBatch) and `reload`, for
 //     Sifruno's jails;
-//   - `firewall-cmd --list-all-zones` while it runs;
+//   - `firewall-cmd --get-default-zone` and `--list-all-zones` while it
+//     runs;
 //   - `firewall-offline-cmd --get-default-zone` and `--list-all-zones`, and `--zone=ZONE
 //     --add-service` and `--add-port` for each zone in use, before it
 //     starts;
@@ -76,10 +77,14 @@ type linuxSecurity struct {
 	program func(string) bool
 	// proc is where the running sshd is looked for: /proc, or a test's.
 	proc string
+	// How long fail2ban may take to its first answer after a start, and from
+	// then until it has Sifruno's jails; pause is between two questions.
+	answerWait, jailWait, pause time.Duration
 }
 
 func newLinuxSecurity() *linuxSecurity {
-	return &linuxSecurity{zone: time.Local, run: securityRun, lines: securityLines, program: rootProgram, proc: "/proc"}
+	return &linuxSecurity{zone: time.Local, run: securityRun, lines: securityLines, program: rootProgram, proc: "/proc",
+		answerWait: 45 * time.Second, jailWait: 5 * time.Second, pause: 300 * time.Millisecond}
 }
 
 // securityRun runs one command and answers what it printed, at most
@@ -129,6 +134,22 @@ func securityLines(cmd *exec.Cmd, each func(string)) int {
 	return -1
 }
 
+// runningZones reads every zone as the running firewalld has it. firewalld
+// 1.3 (AlmaLinux 9.9) writes "public (active)" for its default zone, without
+// "default", so the zone is asked for by name.
+func (l *linuxSecurity) runningZones(ctx context.Context) ([]firewallZone, error) {
+	name, status := l.run(updateCommand(ctx, firewallCmd, "--get-default-zone"))
+	defaultZone := strings.TrimSpace(string(name))
+	if status != 0 || defaultZone == "" {
+		return nil, ErrUnavailable
+	}
+	out, status := l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
+	if status != 0 {
+		return nil, ErrUnavailable
+	}
+	return firewallZones(out, defaultZone)
+}
+
 func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	var host securityHost
 	if ctx == nil || !l.program(systemctl) {
@@ -148,11 +169,7 @@ func (l *linuxSecurity) Read(ctx context.Context) (securityHost, error) {
 	host.fail2banRunning = host.fail2banInstalled && states[1].state == "running"
 	host.dns, host.email = states[2].present, states[3].present
 	if host.firewallRunning {
-		out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-		if status != 0 {
-			return host, ErrUnavailable
-		}
-		zones, err := firewallZones(out, "")
+		zones, err := l.runningZones(ctx)
 		if err != nil {
 			return host, err
 		}
@@ -594,30 +611,70 @@ func (l *linuxSecurity) Apply(ctx context.Context, files *signinFiles) error {
 	if err != nil {
 		return &SecurityFailedError{Step: "write", Detail: "The file " + signinJailFile + " could not be written."}
 	}
-	if files != nil {
+	return l.readSignins(ctx, files != nil, changedFilter || changedJails)
+}
+
+// fail2banActive is what systemd says of fail2ban, and whether it is active.
+func (l *linuxSecurity) fail2banActive(ctx context.Context) ([]byte, bool) {
+	out, status := l.run(updateCommand(ctx, systemctl, "show", "--property=ActiveState", "--value", "--", "fail2ban.service"))
+	return out, status == 0 && strings.TrimSpace(string(out)) == "active"
+}
+
+// readSignins makes fail2ban work by the files as they are now: on, it runs
+// and has Sifruno's jails; off, one that runs reads that they are gone.
+//
+// systemd calls fail2ban active from the moment it is started (its unit is
+// Type=simple), seconds before it takes a command, and one sent in between
+// fails. So each way waits for its first answer. A fail2ban that starts
+// reads the files by itself and is not asked to read them again.
+func (l *linuxSecurity) readSignins(ctx context.Context, on, changed bool) error {
+	if !on && !changed {
+		return nil
+	}
+	_, ran := l.fail2banActive(ctx)
+	if on {
 		if out, status := l.run(updateCommand(ctx, systemctl, "enable", "--now", "fail2ban.service")); status != 0 {
 			return securityFailed("start", out, "systemctl could not start fail2ban.")
 		}
-	} else if !changedJails && !changedFilter {
-		return nil
 	}
-	out, status := l.run(updateCommand(ctx, systemctl, "show", "--property=ActiveState", "--value", "--", "fail2ban.service"))
-	if status != 0 || strings.TrimSpace(string(out)) != "active" {
-		if files == nil {
+	if out, active := l.fail2banActive(ctx); !active {
+		if !on {
 			return nil // not running: it reads the files when it starts
 		}
 		return securityFailed("start", out, "fail2ban did not start.")
 	}
-	if !changedJails && !changedFilter && files != nil {
-		// Already as asked; a fail2ban that runs without Sifruno's jails
-		// (started before the files were there) still reads them again.
-		if out, status = l.run(updateCommand(ctx, fail2banClient, "status")); status == 0 {
+	// Else it has read the files, or will, as it starts; one that ran before
+	// the files were there has not, and reads them again below.
+	again := !on || ran && changed
+	var answered time.Time
+	for start := time.Now(); ; {
+		out, status := l.run(updateCommand(ctx, fail2banClient, "status"))
+		if status == 0 {
+			if again {
+				break
+			}
 			if names, err := f2bJailList(out); err == nil && slices.Contains(names, signinJails[0].jail) {
 				return nil
 			}
+			if answered.IsZero() {
+				answered = time.Now()
+			}
+			if time.Since(answered) >= l.jailWait {
+				break
+			}
+		} else if time.Since(start) >= l.answerWait {
+			if on {
+				return securityFailed("start", out, "fail2ban was started but did not answer.")
+			}
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return securityFailed("start", out, "fail2ban was started but did not answer in time.")
+		case <-time.After(l.pause):
 		}
 	}
-	if out, status = l.run(updateCommand(ctx, fail2banClient, "reload")); status != 0 {
+	if out, status := l.run(updateCommand(ctx, fail2banClient, "reload")); status != 0 {
 		return securityFailed("reload", out, "fail2ban could not read its settings again.")
 	}
 	return nil
@@ -700,15 +757,14 @@ func (l *linuxSecurity) StartFirewall(ctx context.Context, open firewallOpening)
 	}
 	// Each zone in use now, as firewalld runs it: NetworkManager may have
 	// put an interface in a zone the saved settings do not name.
-	out, status = l.run(updateCommand(ctx, firewallCmd, "--list-all-zones"))
-	running, err := firewallZones(out, "")
+	running, err := l.runningZones(ctx)
 	var shut []string
 	for _, z := range running {
 		if z.inUse() && !sshAdmitted(open.ssh, z.services, z.ports) {
 			shut = append(shut, z.name)
 		}
 	}
-	if status != 0 || err != nil || len(shut) > 0 {
+	if err != nil || len(shut) > 0 {
 		// Left running, it could lock SSH out: it stops, and the server is
 		// as it was, unless it will not stop.
 		what := "firewall-cmd could not list the zones after the start"

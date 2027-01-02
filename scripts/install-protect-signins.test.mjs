@@ -63,6 +63,13 @@ test("--protect-signins is refused with --no-firewall, and is off by default", (
   assert.match(both.stderr, /--protect-signins and --no-firewall were both given\.\n  Why: .*firewalld.*\n  What to do: Leave out one of them/);
 });
 
+test("the broker is told that the panel is public, by name, by IP address and without a certificate", () => {
+  const unit = (args) => sh('parse_args "$@"; broker_unit 990 nobody | grep ^ExecStart=', args).stdout;
+  for (const host of ["panel.acme.io", "203.0.113.10"]) assert.match(unit(["--panel-host", host]), / --web-user nobody --panel-public\n$/, host);
+  assert.match(unit(["--panel-host", "panel.acme.io", "--acme-email", "me@acme.io"]), / --panel-host panel\.acme\.io --panel-public\n$/);
+  assert.doesNotMatch(unit(["--email", "--mail-host", "mail.acme.io"]), /panel-public/, "the mail server's name alone does not make the panel public");
+});
+
 test("the broker gets --protect-signins only when it was given, and an update never passes it", () => {
   const unit = (args) => sh('parse_args "$@"; broker_unit 990 nobody | grep ^ExecStart=', args).stdout;
   assert.match(unit(["--protect-signins"]), / --protect-signins\n$/);

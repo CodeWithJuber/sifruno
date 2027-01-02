@@ -34,6 +34,11 @@ type liveBroker struct {
 	open     bool
 	// tells, when set, is the state whatever the website is.
 	tells *hostaccounts.WordPressLiveState
+	// tried: the copy that is live was to go back, so only a person who saw it open
+	// has that done now.
+	tried bool
+	// listed is what the storage has of the website.
+	listed []hostaccounts.Snapshot
 	// stop, when set, is closed as the filling starts, which then hangs.
 	stop    chan struct{}
 	release chan struct{}
@@ -70,6 +75,13 @@ func (b *liveBroker) UndoWordPressLive(_ context.Context, id string, in hostacco
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.undoIn = append(b.undoIn, in)
+	if b.website == "the copy" && !b.kept {
+		first := !b.tried
+		b.tried = true
+		if in.Seen != hostaccounts.UndoSawOpen && !(first && in.Seen == hostaccounts.UndoSawFail) {
+			return hostaccounts.WordPressLiveUndoResult{}, &hostaccounts.BackupError{Step: "open", Detail: "The website has been open since it was closed."}
+		}
+	}
 	if len(b.undoErrs) > 0 {
 		err := b.undoErrs[0]
 		b.undoErrs = b.undoErrs[1:]
@@ -95,6 +107,10 @@ func (b *liveBroker) RestoreAccount(ctx context.Context, id string, in hostaccou
 	return b.fakeBroker.RestoreAccount(ctx, id, in, actor)
 }
 
+func (b *liveBroker) ListBackups(context.Context, string) ([]hostaccounts.Snapshot, error) {
+	return b.listed, nil
+}
+
 func (b *liveBroker) WordPressLiveState(_ context.Context, id string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -114,6 +130,9 @@ func (b *liveBroker) WordPressLiveState(_ context.Context, id string, in hostacc
 	case "the copy":
 		if b.kept = b.kept || in.Keep; b.kept {
 			return hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true, Result: result}, nil
+		}
+		if b.tried {
+			return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, SeenOpen: true, Replaced: true, Files: true, Database: !b.putIn.FilesOnly, Result: result}, nil
 		}
 		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveDone, Replaced: true, Result: result}, nil
 	}

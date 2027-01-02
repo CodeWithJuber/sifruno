@@ -388,7 +388,7 @@ type liveCause struct{ why, next, detail string }
 // Steps at which the account broker does not put a website back, whoever asks
 // how often.
 const (
-	stepOpen   = "open"   // it has been open since it was closed, and no person asked
+	stepOpen   = "open"   // it is or was open, and whoever asked did not see it so
 	stepGone   = "gone"   // the backup with its files is not in the storage any more
 	stepKept   = "kept"   // what was kept on the server when it was closed is not there
 	stepConfig = "config" // its wp-config.php is no text, so it cannot be closed
@@ -405,12 +405,28 @@ func refusedStep(err error) string {
 
 // How a job comes to put a website back.
 const (
-	backStopped = iota // the filling, or what came after it, went wrong
-	backUnseen         // the panel was restarted, and nobody saw how the filling ended: a copy that is live stays
-	backGoesOn         // the panel was restarted while it put the website back
-	backAsked          // somebody asked for it again
-	backOnce           // the panel tries again by itself, one time
+	backStopped     = iota // the filling, or what came after it, went wrong
+	backUnseen             // the panel was restarted, and nobody saw how the filling ended: a copy that is live stays
+	backGoesOn             // the panel was restarted while it put the website back
+	backAskedClosed        // somebody who saw it closed asked for it again
+	backAskedOpen          // somebody who saw it open did
+	backOnce               // the panel tries again by itself, one time
 )
+
+// backSeen is what the first try of a job tells the account broker of who decided
+// on it. Every later one, and every one after a restart, says nothing: then an
+// open website is left alone, because what came to it since that try would be lost.
+func backSeen(how int) string {
+	switch how {
+	case backStopped:
+		return hostaccounts.UndoSawFail
+	case backAskedClosed:
+		return hostaccounts.UndoSawClosed
+	case backAskedOpen:
+		return hostaccounts.UndoSawOpen
+	}
+	return hostaccounts.UndoUnseen
+}
 
 // backFromLive puts the live website back as it was before it was filled, and
 // records how that went. It tries for a while: the website is closed until it
@@ -469,6 +485,16 @@ func (m *Manager) backFromLive(ctx context.Context, id, domain string, result Li
 	if errors.Is(err, errOldHelper) && result.PutBack {
 		result.Message += " The Panel helper on the server is older than the panel and cannot put it back by itself."
 		result.Next = "Run the installer again on the server first. " + result.Next
+	}
+	if step == stepOpen && state.State == hostaccounts.LiveFilling && !state.Closed {
+		switch {
+		case how == backAskedOpen:
+			result.Message += " Putting it back did not work this time. The reason is under Technical details."
+		case state.Result != nil:
+			result.Message += " It could not be put back at once, so it was left open: people may use it by now."
+		default:
+			result.Message += " It was opened meanwhile, so it was left as it is."
+		}
 	}
 	if step == stepConfig && result.PutBack {
 		result.Message += " Its public_html/wp-config.php is no plain text file, so it could not be closed first, and nothing was changed."
@@ -565,6 +591,8 @@ func (r *LiveResult) tell(domain string, cause liveCause, gone string, state hos
 	case state.State == hostaccounts.LiveFilling:
 		left(LivePut)
 		switch {
+		case state.Result != nil:
+			r.Message = cause.why + " " + domain + " is open, with what " + r.CopyDomain + " has."
 		case state.Files && state.Database:
 			r.Message = cause.why + " " + domain + " is open, but has files of " + r.CopyDomain + " that do not belong to it, or not all of its own, and its database is still the one " + r.CopyDomain + " had, or a part of it."
 		case state.Files:
@@ -689,10 +717,10 @@ func liveDetail(err error) string {
 func shortSnapshot(id string) string { return id[:min(len(id), 8)] }
 
 // undoLive asks for the website to be put back until it is, or until nothing
-// speaks for another try; with backOnce one time. Unless somebody asked for it, a
-// website that has been open since it was closed is left alone. Restored is false when nothing
-// had been changed. It answers errLiveStays, with the state, for a copy that
-// stays live; with backUnseen that is every copy that is live.
+// speaks for another try; with backOnce one time. Only the first try can close an
+// open website (backSeen). Restored is false when nothing had been changed. It
+// answers errLiveStays, with the state, for a copy that stays live; with backUnseen
+// that is every copy that is live.
 func (m *Manager) undoLive(ctx context.Context, id, snapshot string, how int) (undone hostaccounts.WordPressLiveUndoResult, state hostaccounts.WordPressLiveState, err error) {
 	broker, ok := m.broker.(hostaccounts.WordPressLiveService)
 	if !ok {
@@ -709,11 +737,8 @@ func (m *Manager) undoLive(ctx context.Context, id, snapshot string, how int) (u
 	}
 	wait, busyWait := m.liveWait(liveUndoFor), m.liveWait(liveBusyFor)
 	same, last := 0, ""
-	seen := hostaccounts.UndoUnseen
-	if how == backAsked {
-		seen = hostaccounts.UndoSawOpen
-	}
-	for {
+	before := error(nil) // of the try before
+	for seen := backSeen(how); ; seen = hostaccounts.UndoUnseen {
 		known := error(nil)
 		if how == backUnseen {
 			var is bool
@@ -732,8 +757,13 @@ func (m *Manager) undoLive(ctx context.Context, id, snapshot string, how int) (u
 			}
 		}
 		if errors.Is(err, hostaccounts.ErrNotFound) || errors.Is(err, hostaccounts.ErrInvalid) || errors.Is(err, errOldHelper) || refusedStep(err) != "" {
+			if before != nil && refusedStep(err) == stepOpen {
+				// Why it is not back is what stopped that one.
+				err = &hostaccounts.BackupError{Step: stepOpen, Detail: strings.ReplaceAll(liveDetail(before), "\n", ", ")}
+			}
 			return undone, state, err
 		}
+		before = err
 		next := wait
 		if errors.Is(err, hostaccounts.ErrConflict) {
 			// It is busy, maybe with an earlier try that goes on without us, or

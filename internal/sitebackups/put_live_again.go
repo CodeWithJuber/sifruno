@@ -3,6 +3,7 @@ package sitebackups
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"sifruno/internal/hostaccounts"
@@ -13,7 +14,8 @@ import (
 // really is: a restore, a person in the file manager or an earlier try that went
 // on without the panel can have changed it. So the panel looks again every
 // minute, says what it finds, and puts a closed one back as soon as that works.
-// One that has been open since it was closed only goes back when a person asks.
+// One that is open, or has been since it was closed, only goes back when a person
+// asks, and a press for a closed one is none for the same website once it is open.
 
 // liveAgainAfter are the gaps between the tries the panel makes by itself; the
 // last one repeats until liveAgainFor has passed. Each can read the whole backup.
@@ -145,7 +147,11 @@ func (m *Manager) PutBackAgain(ctx context.Context, id, seen, actor string) (Liv
 	if last := m.Live(id).Last; last != nil && last.left() && last.Website != seen {
 		return LiveJob{}, ErrLiveChanged
 	}
-	return m.again(id, actor, backAsked)
+	how := backAskedClosed
+	if seen == LivePut {
+		how = backAskedOpen
+	}
+	return m.again(id, actor, how)
 }
 
 // KeepAsItIs leaves an open website that was not put back as it is now, for good.
@@ -209,6 +215,19 @@ func (m *Manager) again(id, actor string, how int) (LiveJob, error) {
 		m.backFromLive(context.Background(), id, job.Domain, job.result(), liveCause{job.Why, job.Next, job.Detail}, how)
 	}()
 	return job.LiveJob, nil
+}
+
+// backupSeen: the storage lists the backup that a website goes back to, which the
+// Panel helper did not find before. So it can be put back again.
+func (m *Manager) backupSeen(ctx context.Context, id string, list []hostaccounts.Snapshot) {
+	job, left := m.leftLive()[id]
+	if !left || job.Gone != stepGone || !slices.ContainsFunc(list, func(s hostaccounts.Snapshot) bool { return s.ID == job.Snapshot }) {
+		return
+	}
+	m.correctLive(id, job, func(s *siteState) { s.Live.Gone = "" })
+	if job, left = m.leftLive()[id]; left {
+		m.lookAt(ctx, id, job)
+	}
 }
 
 // liveAfterRestore is what a restore that has just ended changes in what is told

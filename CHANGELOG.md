@@ -11,7 +11,6 @@
   backup or restore fails, and when a restore finishes. Messages are signed as the
   Standard Webhooks specification says, and are tried again for about 11 hours.
   See [Tell other programs what happened](docs/installation.md#tell-other-programs-what-happened).
-
 - **Old PHP versions are marked.** New website, a website's Settings, **Change PHP
   version** for several websites and the New website form for another server mark
   the versions that get no more security fixes, such as 8.1 and 8.2. New website

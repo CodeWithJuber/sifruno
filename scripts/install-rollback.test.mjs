@@ -89,9 +89,25 @@ esac`);
   const keep = (dry = "no", ok = true) => run(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
 DRY_RUN=${dry}
 keep_previous_release`], ok);
+  // An update from v1.0.0 to v2.0.0 that ends with the given commands after the
+  // new programs are in place.
+  const update = (end, { start = "yes", before = "" } = {}) => {
+    write("/new-release.sh", `cp "${root}/bin/sifruno" "${root}${bin}/sifruno"
+for file in ${[ui, options, ...units].map(path => `"${root}${path}"`).join(" ")}; do printf v2.0.0 > "$file"; done`);
+    const result = cleanBash(["-c", `SIFRUNO_INSTALL_FUNCTIONS_ONLY=1 source ./install.sh
+systemctl() { "${root}/systemctl" "$@"; }
+DRY_RUN=no START=${start}
+${before}
+keep_previous_release
+go_back_when_it_fails
+source ./new-release.sh
+${end}`], { bash: "/bin/bash", cwd: root, encoding: "utf8", timeout: 20000 });
+    assert.ifError(result.error);
+    return { status: result.status, text: result.stdout + result.stderr };
+  };
   const rollback = (args = [], ok = true) => run(["bin/sifruno-rollback", ...args], ok);
   const names = () => existsSync(store) ? readdirSync(store).sort() : [];
-  return { root, store, install, write, tool, keep, rollback, names };
+  return { root, store, install, write, tool, keep, update, rollback, names };
 }
 
 linux("fresh install and dry run leave no snapshot or service changes", t => {
@@ -522,4 +538,64 @@ linux("an older rollback command is not put back, so undoing a state restore wor
   write(command, read(root + "/bin/sifruno-rollback"), 0o755);
   rollback([kept]);
   assert.equal(read(root + command), "#!/bin/bash\n# knows --rebind-state\n");
+});
+
+linux("an update that fails goes back to the release from before it, by itself", t => {
+  const { root, install, update, names } = fixture(t);
+  install("v1.0.0");
+  const out = update('die "The broker did not start." "Its log is below." "Read it."');
+  assert.equal(out.status, 20, out.text);
+  assert.match(out.text, /Going back to Sifruno v1\.0\.0[^]*Both services are active/);
+  assert.match(out.text, /The broker did not start\.[^]*this server is back on Sifruno v1\.0\.0/);
+  for (const file of [ui, options, ...units, panel, broker]) assert.equal(read(root + file), "v1.0.0", file);
+  assert.match(read(`${root}${bin}/sifruno`), /v1\.0\.0/);
+  // systemd would refuse the start after the failed ones of the new release.
+  assert.match(read(root + "/calls"), /daemon-reload\nreset-failed sifruno-broker\.service sifruno\.service\nstart sifruno-broker\.service\n/);
+  // The release that failed is kept too, to look at.
+  assert.equal(names().length, 2);
+});
+
+linux("any error after the new programs are in place goes back, not only a refusal the installer words", t => {
+  const { root, install, update } = fixture(t);
+  install("v1.0.0");
+  const out = update("false");
+  assert.equal(out.status, 20, out.text);
+  assert.equal(read(root + ui), "v1.0.0");
+});
+
+linux("an update that works, and one without a start, leave the new release", t => {
+  for (const [end, options, status] of [["update_works; false", {}, 1], ["false", { start: "no" }, 1]]) {
+    const { root, install, update } = fixture(t);
+    install("v1.0.0");
+    const out = update(end, options);
+    assert.equal(out.status, status, out.text);
+    assert.equal(read(root + ui), "v2.0.0");
+    assert.doesNotMatch(out.text, /Going back/);
+  }
+});
+
+linux("a release that did not run before the update is not put back", t => {
+  const { root, install, update } = fixture(t);
+  install("v1.0.0");
+  const out = update("false", { before: `: > "${root}/off-sifruno-broker.service"` });
+  assert.equal(out.status, 1, out.text);
+  assert.equal(read(root + ui), "v2.0.0");
+});
+
+linux("an update that somebody stops is left to be run again, and says how to go back", t => {
+  const { root, install, update, names } = fixture(t);
+  install("v1.0.0");
+  const out = update("kill -TERM $$; sleep 1");
+  assert.equal(out.status, 143, out.text);
+  assert.ok(out.text.includes(`sifruno-rollback ${names()[0]}`), out.text);
+  assert.equal(read(root + ui), "v2.0.0");
+});
+
+linux("when going back fails too, the run keeps its own exit status and says both", t => {
+  const { root, install, update } = fixture(t);
+  install("v1.0.0");
+  const out = update("exit 3", { before: `printf '1 damaged\\n' > "${root}/state-answer"` });
+  assert.equal(out.status, 3, out.text);
+  assert.match(out.text, /damaged[^]*The update failed, and so did going back to Sifruno v1\.0\.0/);
+  assert.equal(read(root + ui), "v2.0.0");
 });

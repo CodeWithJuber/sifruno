@@ -14,6 +14,9 @@ readonly RB_PATTERN='^[0-9]{8}-[0-9]{6}-[0-9]{9}$'
 # from before malware scanning does not know it, and will not start while
 # something that is no account's home is in /home.
 readonly RB_QUARANTINE=/home/.sifruno-quarantine
+# yes when install.sh goes back by itself after an update that failed
+# (--after-failed-update): the update that still runs is then the caller's own.
+rb_undo=no
 
 rb_fail() {
   printf 'sifruno-rollback: %s\n  Why: %s\n  What to do: %s\n' "$@" >&2
@@ -68,6 +71,7 @@ rb_space() {
 
 rb_idle() {
   local status
+  if [[ $rb_undo == yes ]]; then return 0; fi
   status="$(/usr/bin/systemctl show --property=ActiveState --value -- sifruno-update.service)" || status=unknown
   # A transient unit disappears when it exits. Its status file may still
   # say running after an interruption, just as the broker reports.
@@ -280,6 +284,9 @@ rb_start() {
   local attempt
   phase=reload
   /usr/bin/systemctl daemon-reload
+  # A release that did not start leaves systemd refusing more starts for
+  # minutes, also of the one put back.
+  /usr/bin/systemctl reset-failed "$RB_BROKER" "$RB_PANEL" 2>/dev/null || true
   phase=start
   /usr/bin/systemctl start "$RB_BROKER"
   phase=running
@@ -340,7 +347,13 @@ rb_main() {
     rb_private "$RB_STORE" || rb_fail "Unsafe store." "Not a private directory." "Check $RB_STORE ownership and permissions."
   fi
   if (( $# == 0 )); then rb_list; return; fi
-  if [[ $1 == --dry-run ]]; then dry=yes; shift; fi
+  if [[ $1 == --after-failed-update ]]; then
+    rb_undo=yes
+    shift
+  elif [[ $1 == --dry-run ]]; then
+    dry=yes
+    shift
+  fi
   if [[ ${1:-} == --restore-state ]]; then state=yes; shift; paths+=("${RB_STATE[@]}"); fi
   if [[ $# != 1 || ! ${1:-} =~ $RB_PATTERN ]] || ! rb_private "$RB_STORE/$1" || [[ ! -f $RB_STORE/$1/manifest ]]; then
     rb_fail "Unknown release." "Expected a kept release name." "Run sifruno-rollback without arguments to list names."

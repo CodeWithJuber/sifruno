@@ -297,7 +297,7 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 		}
 		own = append(own, made.ID)
 	}
-	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 0 {
+	if got, err := e.Prune(ctx, target, nil); err != nil || got.Removed != 0 {
 		t.Fatalf("prune: %+v %v", got, errorDetail(err))
 	}
 	raw, server, err := e.serverCopies(ctx, target)

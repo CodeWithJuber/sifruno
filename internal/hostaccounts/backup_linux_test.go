@@ -72,6 +72,7 @@ type fakeTools struct {
 	ran       []ranCommand
 	sql       []string
 	snapshots string
+	forgets   string
 	failSQL   string // a statement prefix that fails
 	missingDB bool   // the database a restore names is gone
 	failCopy  bool
@@ -180,7 +181,14 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 		if err := os.MkdirAll(target, 0700); err != nil {
 			return nil, 1, nil
 		}
+		part := ""
+		if at := slices.Index(args, "--include"); at >= 0 {
+			part = strings.TrimPrefix(args[at+1], "/")
+		}
 		for name, content := range f.restored {
+			if part != "" && name != part && !strings.HasPrefix(name, part+"/") {
+				continue
+			}
 			p := filepath.Join(target, name)
 			os.MkdirAll(filepath.Dir(p), 0700)
 			os.WriteFile(p, []byte(content), 0600)
@@ -203,7 +211,11 @@ func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
 	case "unlock":
 		return nil, 0, nil
 	case "forget":
-		io.WriteString(c.stdout, `[{"remove":[{}]}]`)
+		list := f.forgets
+		if list == "" {
+			list = `[{"remove":[{}]}]`
+		}
+		io.WriteString(c.stdout, list)
 		return nil, 0, nil
 	}
 	return nil, 1, nil
@@ -254,7 +266,7 @@ func testEngine(t *testing.T) (*resticEngine, *fakeTools, *[]chownCall) {
 		space: func(string) (uint64, uint64, uint64, error) { return 500 << 30, 1 << 40, 4096, nil },
 		panel: base + "/panel", options: base + "/install-options"}
 	e.prepare = func() error {
-		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump"} {
+		for _, d := range []string{e.dir, e.dir + "/cache", e.dir + "/tmp", e.dir + "/dump", e.dir + "/" + wayBackFolder} {
 			if err := os.MkdirAll(d, 0700); err != nil {
 				return err
 			}
@@ -901,7 +913,7 @@ func TestDrillComparesTheRestoredTree(t *testing.T) {
 
 func TestPruneKeepsSevenDailyAndFourWeekly(t *testing.T) {
 	e, tools, _ := testEngine(t)
-	got, err := e.Prune(context.Background(), engineTarget(t))
+	got, err := e.Prune(context.Background(), engineTarget(t), nil)
 	if err != nil || got.Removed != 1 {
 		t.Fatalf("prune: %+v %v", got, err)
 	}

@@ -195,6 +195,13 @@ func WebsiteResult(r *BackupResult) *BackupResult {
 	return &out
 }
 
+// A website that putting its test copy live left closed is not backed up: put
+// back, such a backup would close it again.
+const (
+	websiteIsClosed = "This website is closed to visitors, because putting its test copy live stopped before it was finished, and it can have parts of both now"
+	putItBackFirst  = "Put the website back first, on its own page."
+)
+
 // mayBeFull is the usual reason a copy into a website stops part way. The
 // program's own words are under Technical details.
 const mayBeFull = "The website may be out of disk space."
@@ -330,6 +337,10 @@ func jobFailure(err error, kind string) (reason, details string) {
 			return "The database's tables were restored, but not all of its views, triggers, routines and events.", lines("fix the cause, then restore the database again, or make them by hand", said)
 		case "config":
 			return "The files and databases were restored, but the website cannot sign in to its database yet, because the password in its settings is not the one set here.", said
+		case "wait":
+			return "Other backups or restores ran on this server all the time and this one never had its turn" + end + " Try again when they have ended.", said
+		case "closed":
+			return websiteIsClosed + end + " " + putItBackFirst, said
 		}
 		return "A " + noun + " step failed" + end, lines(adminStepFailed, said)
 	case errors.As(err, &registry):
@@ -429,6 +440,10 @@ func stepMessage(step, detail, kind string) string {
 		return "The drill restored the latest backup, but it did not match the backup's own file list, so the backup may be damaged. Make a new backup now and run the drill again."
 	case "check":
 		return "restic found a problem in the stored backup data. Make a new backup and run the drill again; if it fails again, check the storage server's disk."
+	case "wait":
+		return "Other backups or restores ran on this server all the time and this one never had its turn, so " + done + ". Try again when they have ended."
+	case "closed":
+		return websiteIsClosed + ", so " + done + ". " + putItBackFirst
 	case "prune":
 		return "restic could not remove old backups. New backups still run. Open Technical details for restic's message."
 	}

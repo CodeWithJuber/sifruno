@@ -372,6 +372,14 @@ func tokenRefusedMalwareFile(p string) bool {
 	return ok && len(parts) == 2 && (parts[1] == "malware-quarantine" || parts[1] == "malware-keep" || parts[1] == "malware-put-back")
 }
 
+// tokenRefusedPutLive is true on the route that puts a test copy live: it
+// overwrites the website, as a restore does, and on the one that puts it back.
+func tokenRefusedPutLive(p string) bool {
+	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
+	_, route, _ := strings.Cut(rest, "/")
+	return ok && (route == "put-live" || route == "put-live-undo")
+}
+
 func tokenArea(p string) bool {
 	if path.Clean(p) != p {
 		return false
@@ -384,7 +392,7 @@ func tokenArea(p string) bool {
 			return false
 		}
 	}
-	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedMalwareFile(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || tokenRefusedWordPressLogin(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
+	if tokenRefusedSiteBackup(p) || tokenRefusedOldSiteBackup(p) || tokenRefusedSiteFile(p) || tokenRefusedMalwareFile(p) || tokenRefusedPutLive(p) || tokenRefusedSiteGit(p) || tokenRefusedTerminal(p) || tokenRefusedSiteContainer(p) || tokenRefusedNote(p) || tokenRefusedSiteDatabase(p) || tokenRefusedWordPressLogin(p) || isAbandonCreatePath(p) || isFinishDeletePath(p) || isPlanPath(p) {
 		return false
 	}
 	for _, area := range tokenAreas {

@@ -137,6 +137,8 @@ type fakeNative struct {
 	logsRemoved   []string
 	// limitsDelay makes every ApplyLimits take this long, as a slow reload.
 	limitsDelay time.Duration
+	// restarts counts RestartPHP calls per username.
+	restarts map[string]int
 	// siteTools models crontabs, logs, quotas and traffic counters
 	// (sitetools_test.go).
 	siteTools *fakeSiteTools
@@ -153,6 +155,17 @@ func (f *fakeNative) EndProcesses(_ context.Context, r record) error {
 	f.ended[r.Account.Username]++
 	if f.failure == "busy" {
 		return errAccountBusy
+	}
+	return nil
+}
+
+func (f *fakeNative) RestartPHP(_ context.Context, r record) error {
+	if f.restarts == nil {
+		f.restarts = map[string]int{}
+	}
+	f.restarts[r.Account.Username]++
+	if f.failure == "php" {
+		return ErrUnavailable
 	}
 	return nil
 }

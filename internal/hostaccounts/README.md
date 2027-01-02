@@ -2134,6 +2134,217 @@ request and ends when the caller goes away; the panel then removes the account.
   an app in a container, a folder whose password is the old server's, too little
   space on the disk or in the copy's disk limit.
 
+## Putting a test copy live
+
+`PutWordPressLive` (`POST /v1/accounts/{id}/wordpress-live`, input
+`expected_revision`, `source`, `source_revision`, `files_only`, `backup`,
+`reason`) fills the live website `{id}` from its test copy `source`. It is the
+copy above the other way round: the same steps, run by the same two users, over
+a website that has content. `CheckWordPressLive` (`.../wordpress-live/check`, the
+same input without `backup` and `reason`) looks whether it can and changes
+nothing. `UndoWordPressLive` (`.../wordpress-live/undo`, `expected_revision`,
+`backup`, `reason`, `seen`) puts the website back. `WordPressLiveState`
+(`.../wordpress-live/progress`, `backup`, `keep`) says how far it came with that
+backup: nothing changed, `filling`, `live`, `kept` or `undone`; whether visitors
+get 503, which it reads from the website's `wp-config.php`; whether its files and
+its database are the copy's, or partly (`files`, `database`, and `replaced` for
+either); whether a step runs at this moment (`busy`); and when it was first seen
+open since it was closed (`seen_open`). A website that is open with a
+`wp-config.php` and of which nothing is the copy's is `undone` from that question
+on. With `keep` the website stays as it is, a copy that is live or an open one that
+stopped halfway: what would put it back is deleted, and nothing undoes it from then
+on. One that stopped halfway and is closed at that moment is not kept, also not by
+the 30 days below: it would stay closed.
+
+Two rules hold for all of this:
+
+- Nothing that no person asked for touches a website that has been open since it
+  was closed. Whoever sees it open first, this question, an undo, an ordinary
+  restore or the `.htaccess` watcher, writes `SeenOpen` in the record, and only an
+  undo that a person asked for takes it away. An undo says in `seen` how the
+  website was when it was decided on, and the broker holds that against the website
+  as it is when it acts, and again just before it replaces something
+  (`mayUndo`). Without `seen`, the panel's later tries and those after a restart,
+  only a closed website goes back that was not open since. With `closed` a person
+  saw it closed, and it goes back if it still is. With `open` a person saw it open.
+  With `fail` the copy has just gone live and its home page does not answer: that
+  is for the first undo of it, and only if the website is closed for that within ten
+  minutes of its going live, the unpacking of its backup included. Anything else
+  is refused (step `open`).
+- The first undo of a live copy, done or refused, makes its record that of an open
+  website that stopped halfway, before anything else. So one that fails is not
+  tried again without a person, whatever the panel asks and also after a restart of
+  the broker, and what puts it back stays for 30 days. `result` stays in the answer
+  while the website has the whole copy.
+- Nothing closes an open website, and nothing of it is deleted, before what brings
+  it back is there: its kept `wp-config.php`, the dump, and its files, unpacked
+  from the backup.
+
+Closed is a website whose `wp-config.php` is there and is the one that answers 503
+(`websiteDoor`). One without the file counts as open: its owner may have deleted it
+to install something else. So when that file goes while it is closed, the panel
+leaves the website alone too, says so, and a person puts it back. One that is no
+plain text, or a link, is not ours either, so backups and restores take the website
+as open; an undo that would have to close it is refused and names the file (step
+`config`).
+
+- The broker does not know which website is the copy of which; the panel does,
+  and asks only for a pair it made itself and a login that has both. What the
+  broker holds itself: two accounts, both active and live, both at the revision
+  the caller saw, neither busy, each with a WordPress in its own public_html and
+  on its own database.
+- `backup` is a snapshot ID. Nothing is changed unless it is one of the live
+  account's own, less than 24 hours old (`wordPressLiveBackupAge`), and holds
+  the database its WordPress uses.
+- A record (`live:` and the account's ID in the backup bucket) with the backup
+  is written before the website is closed, and again before the first table and
+  before the first file is replaced. Undo works from that record alone: another
+  `backup` than the one in it changes nothing and answers `restored: false`.
+- The backup lock is taken before the website is closed ("The backup lock"
+  below), so a closed website waits for nobody's backup. Waiting for it has an
+  hour (`wordPressLiveWait`, then `wait`), with the website open and neither
+  account busy. A run of the file manager in either has five seconds to end;
+  then the answer is a conflict.
+- The way back (`backup/live/<id>/` in the broker's state, root's, 0600) is the
+  website's own `wp-config.php`, its `.htaccess`, `.user.ini` and
+  `wordfence-waf.php` (`wordPressLiveOwn`) as they are once it is closed, and a
+  dump of its database that is made after that. So what changed in them since the
+  backup is not lost.
+- Between the closing and the dump the last pages have five seconds to end
+  (`wordPressLiveSettle`), and then the PHP of the website's user is ended
+  (`RestartPHP`), which the web server starts again with the next visitor. How
+  long PHP goes on with a `wp-config.php` it has read is a server-wide setting
+  (`opcache.revalidate_freq`, two seconds unless an admin changed it, and
+  `opcache.validate_timestamps`); a website's `.user.ini` cannot change it, because
+  LSPHP does not read that file here. So every order taken before the closing is in
+  the dump, and none can come after. PHP is ended again whenever the website
+  opens. The same pass ends the user's open terminals, SFTP sessions and cron jobs.
+- The way back goes when the copy is kept, when the website is back, and when an
+  ordinary restore puts back the website or a part of a copy that is live. A prune
+  leaves the backup that a website still goes back to. Every
+  backup operation also sweeps (`sweepWordPressLive`): for a deleted account; for
+  a live copy that nobody kept in eight hours, which is kept then; and for a
+  website that stopped halfway and was first seen open 30 days ago
+  (`wordPressLiveOld`). One that is closed keeps its way back.
+- In this order: the folders the copy closes with `.htaccess` are closed beside
+  the website's own; its own `wp-config.php` gets a few lines that answer 503
+  (`sitesource.CloseWPConfig`) and the page cache is emptied; the dump for the way
+  back; the database; old files go; the copy's files come; the files that name the website's place
+  (`wordPressLiveOwn`) are written with its address and home; the addresses in
+  the database; and only when WordPress answers as the live one again its own
+  `wp-config.php` comes back, byte for byte.
+- So the live website keeps its database's name, user and password, its keys and
+  salts, and whether its timed jobs run. Its domain, aliases, certificates,
+  protected folders, blocked addresses, PHP version, mail and DNS are in its
+  record, which does not change. `home`, `siteurl` and `blog_public` get the
+  values they had (`wordPressLiveStateArgs`).
+- Database: the same two temporary MariaDB users as for a copy. The one that may
+  write only the live database first drops the tables and views it has
+  (`dropContentsSQL`), then loads the dump, both in one client that runs as the
+  website's user.
+- Files: two runs of `find` as the website's user delete what public_html holds.
+  They never touch public_html itself, whose inode is recorded, and they stay on
+  its filesystem. These stay (`wordPressLiveStay`): every `wp-config*`, the files
+  every request goes through to `wp-config.php` until the copy's replace them
+  (`wordPressLiveDoor`), `.well-known`, the Wordfence firewall's own data, and
+  the cache drop-ins. The copy's mail plugin, its caches and its settings stay
+  behind in the tar.
+- The merged folder rules count as checked at that moment, so an earlier check of
+  the website does not win over them. The `.htaccess` watcher leaves the website
+  alone until it is whole again (`liveFilling`), also after a restart. Before each
+  look it gives back those that answer visitors by now, whoever opened them
+  (`followLiveFilling`).
+- `files_only` leaves the database and the uploads folder alone. WordPress itself,
+  plugins, themes and every other file of public_html are replaced. Refused when
+  the copy's WordPress is older than the live database (`older`), and when the
+  uploads folder of either, a folder on the way to it or something in it is a link
+  that leads out of it (`place`, with the link as `detail`): what is behind it
+  would be deleted or replaced with the rest.
+- It ends when the caller goes away. What ends it before the first table or file
+  is replaced opens the website again at once. After that it answers 503, never
+  half of each.
+- Undo puts back only what was replaced, and the website's own `wp-config.php`
+  last. Nothing replaced: it only opens the website, without the lock and without
+  the backup storage. Else it looks for the kept `wp-config.php` and the dump,
+  unpacks the files from `backup` (`websiteBack`: restic unpacks public_html alone),
+  closes the website if it is open, puts the files back, then the database, and
+  empties the object cache through WP-CLI as well as the page cache. Just before it
+  deletes or replaces something, files and database each, it reads
+  `wp-config.php` again, because the wait and the unpacking can take hours: a
+  website that somebody opened meanwhile is left as it is (step `open`), whoever
+  asked. What is not there any more is told, with nothing changed: the backup (step
+  `gone`), or what was kept on the server (step `kept`). It goes on when the caller
+  goes away, and after a failure it can be asked for again and goes on where it
+  stopped.
+- Undo on a full disk limit: what the copy brought is deleted before the first file
+  comes back, and after all of them are unpacked in the staging folder. A website that is open with the copy's content has to be closed first;
+  when the limit refuses even that small file, the copy's files go before it
+  (`closeCopied`), and for that moment visitors get an error of the web server. One
+  that cannot be closed stays open, and its record says so.
+- An ordinary restore (`RestoreAccount`) of a website that answers 503 also deletes
+  what the copy brought first, when it restores the files (`clearClosed`). After it
+  the broker reads `wp-config.php`: a website that is open again and has its files
+  and its database back is `undone`, with `by_restore` `both`; one with only its files
+  back, also because its database failed, is open, its database counts as the copy's
+  still, and undo can put that back; the undo then answers `by_restore` `files`, or
+  `database` for the other way round, because that part is as old as the backup; one
+  that is closed still, because that backup was made of it while it was closed, keeps
+  its record and its way back.
+- No backup is made of a website that answers 503 after this (step `closed`): put
+  back, it would close the website again.
+- Undo answers from when on something is lost. `files_from` is when the backup was
+  begun, when a file was added or changed between it and the closing, or when the
+  copy went live. `database_from` is when the copy went live. Neither is there
+  when nothing of it is lost.
+- Refused before anything changes (422 `wordpress_live_failed`, the reasons of a
+  copy and those of `wordPressLiveReasons`; `live` says that the reason is about
+  the live website): also a live address that is not one of its website's names,
+  another table prefix, a folder its own user may not write in, and too little
+  room. Room is looked for on each disk: the copy's files in the homes, its
+  database in MariaDB's folder beside the live one's, the live dump in the
+  broker's state, and the whole live public_html in the staging folder, where
+  going back unpacks it. The live website's disk limit has to hold the copy's files
+  beside all that its user has in the home and that stays, such as mail, other
+  folders and the uploads of `files_only` (`wordPressLiveFitsPlan`); `need` and
+  `free` are the copy's files and the room left for them. A limit that cannot be
+  read refuses as well.
+- Not held by any of this: a terminal or SFTP session that is opened after the
+  closing, a cron job that starts after it, and a second WordPress in the same
+  database. What they write while the website is filled can be lost or end in the
+  copy's tables. A page that runs longer than those five seconds is cut off.
+
+### The backup lock
+
+`backupMu` lets one backup operation run at a time, and some take hours. Whoever
+takes it with another lock does so in one of these orders:
+
+| Who | Before it | While it is held |
+| --- | --- | --- |
+| Storage set up and opened (`setBackupTarget`, `openBackupTarget`) | nothing; they do not wait and answer a conflict | `backupKeyMu` |
+| Backup, drill, prune, server backup, export, the start's clean-up | nothing | `mu`, shortly |
+| Restore, one file back, a copy's database, a migration's steps | the account's busy flag (`installing`) | `mu`, shortly |
+| Restart of the database | nothing; it does not wait | `mu`, shortly |
+| `PutWordPressLive` | nothing | the busy flags of both, `mu`, shortly |
+| `UndoWordPressLive` | the account's busy flag | `mu`, shortly |
+
+Nothing waits for `backupMu` while it holds `mu`. A busy flag is never waited
+for: whoever finds it taken answers a conflict and gives the lock back, so the
+two orders of flag and lock cannot hold each other up.
+
+Backups, drills, prunes, server backups and restores wait a minute for it
+(`backupLockWait`) and then answer `backup_failed` with the step `wait`: nothing was
+begun, and the caller asks again. `PutWordPressLive` waits an hour, `UndoWordPressLive`
+as long as the work it does may take.
+
+After `PutWordPressLive` has changed something the lock stays taken for that
+website (`store_backup_lock.go`) until the panel keeps the copy, or the website is
+back; an undo that had nothing to put back gives it back at once. So undo, or a
+restore of that website, begins at once. It waits ten minutes for the next step (`liveLockKept`); then a copy that is live is kept, and a website
+that is closed has to wait in turn like any other. A broker that restarts takes
+it again for a website that was being filled. Until then every other backup and
+restore on the server waits, and a restart of the database is refused: up to three
+hours for the filling, and the time going back takes.
+
 ## WordPress sign-in
 
 `WordPressLogin` (`POST /v1/accounts/{id}/wordpress-login`, input
@@ -2566,7 +2777,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies. Refused (`locked`) on an append-only target. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies, and the one that a website still goes back to after a test copy. Refused (`locked`) on an append-only target. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long

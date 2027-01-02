@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.9.10] - 2027-01-02
+
+Customers can do more by themselves, and ask you for the rest from inside the
+panel. If 0.9.8 is on a server whose panel opens from other computers, its Update
+button cannot work: follow
+[Going on from 0.9.8](docs/installation.md#going-on-from-098) first.
+
 ### Added
 
 - **Customers can check their own WordPress website for updates** and install

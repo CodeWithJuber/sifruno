@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -23,7 +25,7 @@ import (
 // often a customer may.
 
 // wpCustomerBroker checks, backs up and updates. A check waits for gate when
-// it is set.
+// it is set, and takes what takes does.
 type wpCustomerBroker struct {
 	*wpUpdateBroker
 	runner *wizard.Runner
@@ -31,13 +33,19 @@ type wpCustomerBroker struct {
 	gate   chan struct{}
 	began  chan struct{}
 	checks []string
+	takes  func() error
 }
 
 func (b *wpCustomerBroker) WordPressUpdates(ctx context.Context, id string, _ hostaccounts.WordPressUpdatesInput, actor string) (hostaccounts.WordPressUpdates, error) {
 	b.cmu.Lock()
 	b.checks = append(b.checks, id+" "+actor)
-	gate, began := b.gate, b.began
+	gate, began, takes := b.gate, b.began, b.takes
 	b.cmu.Unlock()
+	if takes != nil {
+		if err := takes(); err != nil {
+			return hostaccounts.WordPressUpdates{}, err
+		}
+	}
 	if gate != nil {
 		began <- struct{}{}
 		select {
@@ -138,6 +146,8 @@ func (a *wpAccess) update(ask wpCaller, site Website) *httptest.ResponseRecorder
 }
 
 func TestWhoMayUpdateWordPress(t *testing.T) {
+	defer func(n int) { wordPressUpdatesADay = n }(wordPressUpdatesADay)
+	wordPressUpdatesADay = 4 // one for each customer's session below
 	a := newWPAccess(t)
 	alice := a.customer(t, "alice", a.site.AccountID)
 	mallory := a.customer(t, "mallory", a.elsewhere.AccountID)
@@ -307,6 +317,7 @@ func TestACustomerReadsWhyWordPressWasNotUpdated(t *testing.T) {
 	for name, words := range map[string]string{
 		"no check yet": wordPressUpdatesNotSetUp, "no WordPress": wordPressUpdatesNotWP, "not live": wordPressUpdatesNotLive, "busy": wordPressUpdatesBusy,
 		"failed": wordPressUpdatesFailed, "no answer": wordPressUpdatesNoAnswer, "still on": wordPressUpdatesStillOn, "too soon": wordPressUpdatesTooSoon,
+		"rest": fmt.Sprintf(wordPressUpdatesRest, "12 minutes"), "not listed": wordPressUpdateNotListed, "too often": fmt.Sprintf(wordPressUpdateTooOften, 3, "5 hours"),
 		"in turn": wordPressUpdatesInTurn, "no update yet": wordPressUpdateNotSetUp, "no backup": wordPressUpdateNoBackup, "slot": wordPressUpdateBusySlot,
 		"nothing": wordPressUpdateNothing, "bad name": wordPressUpdateBadName, "too many": wordPressUpdateTooMany, "other kind": wordPressUpdateNotWP,
 	} {
@@ -401,6 +412,158 @@ func TestACustomersUpdateChecksAreLimited(t *testing.T) {
 	a.m.Wait()
 	if len(a.b.updates) != 1 {
 		t.Errorf("%d updates ran", len(a.b.updates))
+	}
+}
+
+// Each update keeps a full backup for a week, so a website's customers, the
+// people on their logins and its reseller together start a few a day. One
+// whose backup failed is not counted; an admin's are not limited.
+func TestAWebsitesUpdatesAreFewADay(t *testing.T) {
+	a := newWPAccess(t)
+	alice := a.customer(t, "alice", a.site.AccountID, a.elsewhere.AccountID)
+	ali := a.person(t, "alice", "alice.ali")
+	bob := a.customer(t, "bob", a.site.AccountID)
+	viewing, viewingCSRF := websiteSignIn(t, a.siteFixture)
+	if w := websiteRequest(a.handler, "POST", "/api/v1/session/view-as", map[string]string{"username": "alice"}, viewing, viewingCSRF); w.Code != 200 {
+		t.Fatalf("view as: %d %s", w.Code, w.Body)
+	}
+	a.b.backupErr = &hostaccounts.BackupError{Step: "connect", Detail: "no answer"}
+	for range wordPressUpdatesADay + 1 {
+		if w := a.update(alice, a.site); w.Code != 202 {
+			t.Fatalf("its backup failed: %d %s", w.Code, w.Body)
+		}
+	}
+	a.b.backupErr = nil
+	for i, as := range []wpCaller{alice, ali, bob} {
+		if w := a.update(as, a.site); w.Code != 202 {
+			t.Fatalf("update %d: %d %s", i+1, w.Code, w.Body)
+		}
+	}
+	backups := len(a.b.backups)
+	for name, as := range map[string]wpCaller{"its customer": alice, "a person": ali, "its other customer": bob} {
+		w := a.update(as, a.site)
+		if want := fmt.Sprintf(wordPressUpdateTooOften, 3, "24 hours"); w.Code != 429 || problemDetail(t, w) != want || w.Header().Get("Retry-After") == "" {
+			t.Errorf("%s: %d %q %s", name, w.Code, w.Header().Get("Retry-After"), w.Body)
+		}
+	}
+	if len(a.b.backups) != backups {
+		t.Error("a refused update made a backup")
+	}
+	for name, as := range map[string]wpCaller{"an admin": a.as(a.admin, a.csrf), "an admin viewing as its customer": a.as(viewing, viewingCSRF)} {
+		if w := a.update(as, a.site); w.Code != 202 {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if w := a.update(alice, a.elsewhere); w.Code != 202 {
+		t.Errorf("her other website: %d %s", w.Code, w.Body)
+	}
+}
+
+// After a check, its website's customers may update what it listed and
+// nothing else; without one the server has nothing to compare with.
+func TestACustomerUpdatesWhatTheCheckListed(t *testing.T) {
+	a := newWPAccess(t)
+	alice, admin := a.customer(t, "alice", a.site.AccountID, a.elsewhere.AccountID), a.as(a.admin, a.csrf)
+	start := func(as wpCaller, site Website, body map[string]any) *httptest.ResponseRecorder {
+		body["expected_revision"] = site.Revision
+		w := as("POST", sitePath(site, "wordpress-updates"), body)
+		a.m.Wait()
+		return w
+	}
+	if w := a.check(alice, a.site); w.Code != 200 {
+		t.Fatalf("the check: %d %s", w.Code, w.Body)
+	}
+	for name, body := range map[string]map[string]any{
+		"another plugin": {"plugins": []string{"akismet", "no-such-plugin"}}, "a theme": {"themes": []string{"akismet"}}, "WordPress itself": {"core": true, "plugins": []string{"akismet"}},
+	} {
+		if w := start(alice, a.site, body); w.Code != 422 || problemDetail(t, w) != wordPressUpdateNotListed {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if len(a.b.backups) != 0 {
+		t.Fatal("a refused update made a backup")
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"what it listed":        start(alice, a.site, map[string]any{"plugins": []string{"akismet"}}),
+		"an admin":              start(admin, a.site, map[string]any{"themes": []string{"twentytwentyfive"}}),
+		"a website not checked": start(alice, a.elsewhere, map[string]any{"core": true}),
+	} {
+		if w.Code != 202 {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
+// While a job has the website's backup slot, a check would hold the website
+// when the update comes to its own part.
+func TestNoUpdateCheckWhileAJobRuns(t *testing.T) {
+	a := newWPAccess(t)
+	alice, admin := a.customer(t, "alice", a.site.AccountID, a.elsewhere.AccountID), a.as(a.admin, a.csrf)
+	a.b.backupBroker.gate = make(chan struct{})
+	if w := alice("POST", sitePath(a.site, "wordpress-updates"), map[string]any{"expected_revision": a.site.Revision, "plugins": []string{"akismet"}}); w.Code != 202 {
+		t.Fatalf("the update: %d %s", w.Code, w.Body)
+	}
+	for name, as := range map[string]wpCaller{"its customer": alice, "an admin": admin} {
+		if w := a.check(as, a.site); w.Code != 409 || problemDetail(t, w) != wordPressUpdatesBusy {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	// A refused check is none: her next one does not wait for it.
+	if w := alice("GET", sitePath(a.elsewhere, "wordpress-updates"), nil); w.Code != 200 || len(a.b.checks) != 1 {
+		t.Errorf("her other website: %d %s, checks %q", w.Code, w.Body, a.b.checks)
+	}
+	close(a.b.backupBroker.gate)
+	a.m.Wait()
+	if w := a.check(alice, a.site); w.Code != 200 {
+		t.Errorf("after it: %d %s", w.Code, w.Body)
+	}
+}
+
+// A check holds the website, so its customers cannot run long ones back to
+// back to keep it from being suspended or changed.
+func TestAWebsiteRestsAfterALongCheck(t *testing.T) {
+	a := newWPAccess(t)
+	alice := a.customer(t, "alice", a.site.AccountID, a.elsewhere.AccountID)
+	bob := a.customer(t, "bob", a.site.AccountID)
+	ask := func(as wpCaller, site Website) *httptest.ResponseRecorder {
+		return as("GET", sitePath(site, "wordpress-updates"), nil)
+	}
+	// Three minutes, then WP-CLI is stopped at the limit.
+	a.b.takes = func() error { a.clock.add(3 * time.Minute); return errors.New("stopped") }
+	if w := ask(alice, a.site); w.Code != 503 {
+		t.Fatalf("a check that was stopped: %d %s", w.Code, w.Body)
+	}
+	a.b.takes = nil
+	a.clock.add(time.Minute)
+	checks := len(a.b.checks)
+	for name, as := range map[string]wpCaller{"its customer": alice, "its other customer": bob} {
+		if w := ask(as, a.site); w.Code != 429 || problemDetail(t, w) != fmt.Sprintf(wordPressUpdatesRest, "11 minutes") || w.Header().Get("Retry-After") != "660" {
+			t.Errorf("%s: %d %q %s", name, w.Code, w.Header().Get("Retry-After"), w.Body)
+		}
+	}
+	if len(a.b.checks) != checks {
+		t.Error("a refused check ran")
+	}
+	if w := ask(alice, a.elsewhere); w.Code != 200 {
+		t.Errorf("her other website: %d %s", w.Code, w.Body)
+	}
+	if w := ask(a.as(a.admin, a.csrf), a.site); w.Code != 200 {
+		t.Errorf("an admin: %d %s", w.Code, w.Body)
+	}
+	a.clock.add(11 * time.Minute)
+	if w := ask(alice, a.site); w.Code != 200 {
+		t.Errorf("when it has rested: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestWaitWords(t *testing.T) {
+	for wait, want := range map[time.Duration]string{
+		time.Second: "1 minute", time.Minute: "1 minute", 61 * time.Second: "2 minutes", 59 * time.Minute: "59 minutes",
+		59*time.Minute + time.Second: "1 hour", 61 * time.Minute: "2 hours", 24*time.Hour - time.Second: "24 hours",
+	} {
+		if got := waitWords(wait); got != want {
+			t.Errorf("%s: %q, want %q", wait, got, want)
+		}
 	}
 }
 

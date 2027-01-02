@@ -20,6 +20,23 @@ import (
 // a broker older than the panel.
 var ErrNoWordPressUpdate = errors.New("the Panel helper cannot update WordPress")
 
+// TooManyUpdatesError means the website's customers have made as many backups
+// before WordPress updates as they may in a day; the next may start after Left.
+type TooManyUpdatesError struct{ Left time.Duration }
+
+func (e *TooManyUpdatesError) Error() string {
+	return "the website's customers updated its WordPress too often in a day"
+}
+
+// updatesDay is the time UpdateWordPress's aDay counts in.
+const updatesDay = 24 * time.Hour
+
+// refusedWithin is the longest an update may take for ErrUnavailable to mean
+// that the account service ran nothing. It answers so at once when PHP or
+// WP-CLI is missing, but the client also says so when the service went away
+// while an update ran.
+const refusedWithin = time.Second
+
 // WordPressParts names what a WordPress update changes: core, and plugins
 // and themes by their folder names (hostaccounts.UpdateWordPressInput).
 type WordPressParts struct {
@@ -149,7 +166,12 @@ func homeDetail(status int, err error) string {
 // a backup first, then the update, then the home page asked again. The site
 // is busy throughout, so no backup, restore, drill or nightly backup runs
 // beside it. Nothing is updated unless the backup succeeded.
-func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, actor string) (BackupJob, error) {
+//
+// aDay, for a customer's start, is how many of them may make their backup in
+// 24 hours, each of which fills the storage for a week; more get a
+// TooManyUpdatesError. Only an update whose backup was made counts, whatever
+// came of it. 0, for an admin's, is no limit, and is not counted.
+func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, actor string, aDay int) (BackupJob, error) {
 	if _, ok := m.broker.(hostaccounts.UpdateWordPressService); !ok {
 		return BackupJob{}, ErrNoWordPressUpdate
 	}
@@ -157,15 +179,48 @@ func (m *Manager) UpdateWordPress(a hostaccounts.Account, parts WordPressParts, 
 	if err != nil {
 		return BackupJob{}, err
 	}
+	// The place is taken, so no update can end and be counted meanwhile.
+	if left := m.updatesLeft(a.ID, aDay); left > 0 {
+		m.end(a.ID, nil)
+		return BackupJob{}, &TooManyUpdatesError{Left: left}
+	}
 	m.jobs.Add(1)
 	go func() {
 		defer m.jobs.Done()
-		m.update(context.Background(), a, parts, actor, started)
+		m.update(context.Background(), a, parts, actor, aDay > 0, started)
 	}()
 	return started, nil
 }
 
-func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts WordPressParts, actor string, started BackupJob) {
+// updatesLeft is how long a website's customers wait for the next of their
+// aDay updates in 24 hours; 0 when it may start now.
+func (m *Manager) updatesLeft(id string, aDay int) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.st.Sites[id]
+	if aDay <= 0 || s == nil {
+		return 0
+	}
+	recent := lastDay(s.CustomerUpdates, m.now())
+	if len(recent) < aDay {
+		return 0
+	}
+	return updatesDay - m.now().Sub(recent[len(recent)-aDay])
+}
+
+// lastDay keeps the times of the 24 hours before now, oldest first. One after
+// now, from a clock that was set back, is not kept: it would count for longer.
+func lastDay(times []time.Time, now time.Time) []time.Time {
+	var out []time.Time
+	for _, at := range times {
+		if ago := now.Sub(at); ago >= 0 && ago < updatesDay {
+			out = append(out, at)
+		}
+	}
+	return out
+}
+
+func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts WordPressParts, actor string, counted bool, started BackupJob) {
 	result := BackupResult{Kind: "update", StartedAt: started.StartedAt, Actor: actor}
 	before, beforeErr := m.home(ctx, a.Domain)
 	backup := m.runBackup(ctx, a, actor, "Backup before a WordPress update", started)
@@ -174,10 +229,13 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 		m.end(a.ID, func(st *state) {
 			s := m.site(st, a.ID)
 			s.LastBackup, s.LastUpdate = &backup, &result
+			if counted && result.Snapshot != "" {
+				s.CustomerUpdates = append(lastDay(s.CustomerUpdates, m.now()), backup.FinishedAt)
+			}
 		})
 	}
 	if backup.Status != "succeeded" {
-		result.Status = "failed"
+		result.Status, result.Unchanged = "failed", true
 		result.Message = beforeUpdateFailed + backup.Message
 		result.Step, result.Detail = backup.Step, backup.Detail
 		record()
@@ -185,10 +243,12 @@ func (m *Manager) update(ctx context.Context, a hostaccounts.Account, parts Word
 	}
 	result.Snapshot = backup.Snapshot
 	updater := m.broker.(hostaccounts.UpdateWordPressService)
+	asked := m.now()
 	got, err := updater.UpdateWordPress(ctx, a.ID, hostaccounts.UpdateWordPressInput{ExpectedRevision: a.Revision, Core: parts.Core, Plugins: parts.Plugins, Themes: parts.Themes}, actor)
 	if err != nil {
 		result.Status = "failed"
-		result.Message, result.Step, result.Detail = explainUpdate(err)
+		result.Unchanged = updatedNothing(err, m.now().Sub(asked))
+		result.Message, result.Step, result.Detail = explainUpdate(err, result.Unchanged)
 		record()
 		return
 	}
@@ -251,11 +311,19 @@ func updatedWords(parts WordPressParts, version string) string {
 // beforeUpdateFailed begins what an update says whose backup failed.
 const beforeUpdateFailed = "Nothing was updated, because the backup before the update failed. "
 
+// updatedNothing says whether an update that failed after took left the website
+// as it was: the account service refused it before WP-CLI wrote anything.
+func updatedNothing(err error, took time.Duration) bool {
+	return errors.Is(err, hostaccounts.ErrNotWordPress) || errors.Is(err, hostaccounts.ErrConflict) || errors.Is(err, hostaccounts.ErrInvalid) ||
+		errors.Is(err, hostaccounts.ErrUnavailable) && took < refusedWithin
+}
+
 // explainUpdate says what a failed update did: which step stopped and that
-// the backup taken before it can put the site back. The website's customer
+// the backup taken before it can put the site back, unless nothing was
+// updated (unchanged, from updatedNothing). The website's customer
 // reads it as well as an admin, so what only the admin can do is said of
 // "whoever runs this server".
-func explainUpdate(err error) (message, step, detail string) {
+func explainUpdate(err error, unchanged bool) (message, step, detail string) {
 	var failed *hostaccounts.WordPressUpdateError
 	switch {
 	case errors.As(err, &failed):
@@ -265,12 +333,12 @@ func explainUpdate(err error) (message, step, detail string) {
 		}
 		return "The update stopped while updating " + part + ". Anything listed before it was updated. If the website does not work, restore the backup taken just before the update.", failed.Step, failed.Detail
 	case errors.Is(err, hostaccounts.ErrNotWordPress):
-		return "WP-CLI found no WordPress in this website, so nothing was updated.", "", "account service: " + err.Error()
+		return "WP-CLI found no WordPress in this website, so nothing was updated. If WordPress is in a folder of its own, update it in WordPress itself.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrConflict):
 		return "The website was busy or changed since the page was loaded, so nothing was updated. Reload the page and try again.", "", "account service: " + err.Error()
 	case errors.Is(err, hostaccounts.ErrInvalid):
 		return "The server refused the update as invalid, so nothing was updated. Reload the page and check for updates again.", "", "account service: " + err.Error()
-	case errors.Is(err, hostaccounts.ErrUnavailable):
+	case errors.Is(err, hostaccounts.ErrUnavailable) && unchanged:
 		return "The server could not run WP-CLI with this website's PHP, so nothing was updated. Whoever runs this server can put that right by running the installer again.", "", "account service: " + err.Error()
 	default:
 		return "The server did not answer, so the panel cannot tell how far the update got. Open the website to check it, and restore the backup taken just before the update if it does not work.", "", technical(err.Error())

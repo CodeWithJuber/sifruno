@@ -122,6 +122,7 @@ try {
   check("the release is not known before the panel has looked, and looking is not done here", of("updates").state === "unknown", of("updates").code);
   check("no storage is set up, so backups need work", of("backups").code === "no_storage", of("backups").code);
   check("PHP 8.3 is judged by its end date", of("php_versions").state === (Date.now() < Date.UTC(2028, 0, 1) ? "good" : "bad"), of("php_versions").code);
+  check("the web server's version is read, and a current one is good", of("web_server").state === "good" && /^\d+\.\d+\.\d+$/.test(of("web_server").version), `${of("web_server").code} ${of("web_server").version}`);
   check("the website never scanned is not called clean", of("malware_found").state !== "good", of("malware_found").code);
   const counted = now.checks.filter((c) => !c.aside && c.state !== "unknown");
   check("the score counts only what is known", now.counted === counted.length && now.good === counted.filter((c) => c.state === "good").length);

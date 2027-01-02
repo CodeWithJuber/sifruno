@@ -18,7 +18,7 @@ export const adviceRoutes = {
   bringBack: "POST /api/v1/security/advice/bring-back",
 } as const;
 
-export const checkIds = ["admins", "firewall", "signin_blocking", "malware_found", "php_versions", "updates", "web_firewall", "website_certificates", "panel_certificate", "backups", "malware_scanner", "api_tokens", "alerts"] as const;
+export const checkIds = ["admins", "firewall", "signin_blocking", "malware_found", "php_versions", "web_server", "updates", "web_firewall", "website_certificates", "panel_certificate", "backups", "malware_scanner", "api_tokens", "alerts"] as const;
 export type CheckId = (typeof checkIds)[number];
 export type CheckState = "good" | "bad" | "unknown";
 export interface CheckWebsite { account_id: string; domain: string }
@@ -61,6 +61,10 @@ const about: Record<CheckId, About> = {
   php_versions: {
     title: msg("PHP versions of the websites"), page: msg("Websites"), place: { to: "/websites" }, tab: "settings", part: "php-version",
     why: msg("Security holes found in an old PHP version are never closed."),
+  },
+  web_server: {
+    title: msg("Web server version"), page: msg("Server health"), place: { to: "/server" },
+    why: msg("Every website runs on it, and its programs start as root. Old versions have holes that are known to everybody."),
   },
   updates: {
     title: msg("Sifruno updates"), page: msg("Updates"), place: { to: "/updates" },
@@ -138,6 +142,10 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
     ended: { state: "bad", say: (c) => tn(c.count, "1 website runs a PHP version that gets no more security fixes ({versions}).", "{n} websites run a PHP version that gets no more security fixes ({versions}).", { versions: c.version ?? "" }) },
     not_known: { state: "unknown", say: (c) => tn(c.count, "1 website runs a PHP version this panel knows no end date for.", "{n} websites run a PHP version this panel knows no end date for.") },
     needs_check: needsCheck,
+  },
+  web_server: {
+    fixed: { state: "good", say: (c) => t("OpenLiteSpeed {version} has the security fixes this panel knows of.", { version: c.version ?? "" }) },
+    old: { state: "bad", say: (c) => t("OpenLiteSpeed {version} has known security holes. As root on this server, run dnf upgrade openlitespeed. The websites may pause for a moment.", { version: c.version ?? "" }) },
   },
   updates: {
     newest: { state: "good", say: () => t("No newer release of Sifruno is known.") },

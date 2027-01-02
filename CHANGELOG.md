@@ -15,6 +15,10 @@
 - **Activity for one customer.** **All activity** on that page opens **Activity**
   with that customer's changes and sign-ins alone. In the API,
   `GET /api/v1/activity` takes `customer=USERNAME`.
+- **An old web server shows on the Security page.** "How safe is this server" now
+  also looks at the version of OpenLiteSpeed. One with known security holes needs
+  work, and the check names the command that updates it. Sifruno leaves a web
+  server that was installed before it, or long ago, at its version.
 
 ### Changed
 

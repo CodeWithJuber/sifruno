@@ -841,12 +841,19 @@ func (s *store) passBackupLock(id string, unlock func()) {
 }
 
 // keepBackupLockAtStart is passBackupLock for the one website that was stopped
-// halfway with the broker, if there is one.
+// halfway with the broker, if there is one. A website that was deleted since
+// left its record, and has no next step.
 func (s *store) keepBackupLockAtStart() {
 	all, err := s.wordPressLiveRecords()
+	s.mu.Lock()
+	items, e := s.records()
+	s.mu.Unlock()
+	if err == nil {
+		err = e
+	}
 	last := ""
 	for id, was := range all {
-		if was.unsettled() && (last == "" || was.At.After(all[last].At)) {
+		if _, there := accountRecord(items, id); there && was.unsettled() && (last == "" || was.At.After(all[last].At)) {
 			last = id
 		}
 	}

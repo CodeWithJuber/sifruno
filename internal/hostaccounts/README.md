@@ -2629,7 +2629,8 @@ bound on entries and time (what is left is reported, or finished by a later
 run). Items older than 30 days, by the time in their name, are removed by
 `list`, `delete`, `trash` and `trash_list` when the broker sets `sweep`,
 which it does only for an active account with nothing being installed or
-restored. There is no timer.
+restored. There is no timer. Backups hold the trash; the cPanel-format export
+leaves it out.
 
 ### Deploy from Git
 

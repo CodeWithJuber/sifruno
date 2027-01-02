@@ -733,7 +733,7 @@ On a website's **Files** page, deleting a file or folder offers **Move to trash*
 - The trash is the folder `.sifruno-trash` in the website's home, outside `public_html`, so the web server does not serve it. Only the website's own user can open it. It counts against the website's disk quota. The list of the home folder leaves it out; SFTP shows it.
 - **Items are removed after 30 days, the next time the file manager works on the website**: a folder is listed, something is deleted or moved to the trash, or the trash is opened. Nothing runs on its own, so a website whose file manager nobody uses keeps them, and a suspended website keeps them until it is active again. One very large trash can take several visits to clear.
 - The trash holds at most 1,000 items. If something cannot be moved there (the quota or the disk is full, the website's permissions do not allow it, or it is on another disk), it stays where it is and the page offers **Delete for good**.
-- The website's backups and its cPanel backup file include the trash, and a malware scan reads it. Deleting a file for good does not remove it from earlier backups.
+- The website's backups include the trash, and a malware scan reads it. The cPanel backup file that you download leaves it out. Deleting a file for good does not remove it from earlier backups.
 - A program that calls the panel's API keeps what it had: `POST .../files/delete` deletes for good. With `"trash": true` it moves to the trash.
 - After an update, restart the Panel helper (`systemctl restart sifruno-broker`) if the update did not. An older helper has no trash: the page says so, and nothing is deleted unless you choose **Delete for good**.
 

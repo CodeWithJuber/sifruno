@@ -17,6 +17,7 @@ func allowedSessionMutation(r *http.Request) bool {
 		"/api/v1/session/setup/totp", "/api/v1/session/setup/admin", "/api/v1/session/tokens",
 		"/api/v1/session/customers", "/api/v1/session/my-customers", "/api/v1/session/customer-setup/begin", "/api/v1/session/customer-setup/finish",
 		"/api/v1/session/sign-in-link/finish",
+		"/api/v1/session/password-reset/request", "/api/v1/session/password-reset/open", "/api/v1/session/password-reset/finish",
 		"/api/v1/session/view-as", "/api/v1/session/view-as/end",
 		"/api/v1/session/password", "/api/v1/session/authenticator/begin", "/api/v1/session/authenticator/finish",
 		"/api/v1/session/passkeys/begin", "/api/v1/session/passkeys/finish",

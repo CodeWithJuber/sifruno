@@ -91,6 +91,24 @@ A signed-in admin or customer changes its own password, or moves its codes to a 
 - They need the person's own session with Origin and CSRF, signed in with a username: not an API token, not the access key (403 `admin_sign_in_required`; it has no password), and not an admin viewing as a customer (403 `viewing_as_customer`; the login is the customer's). A customer's whose login was turned off has no session left.
 - A customer that lost its phone still asks an admin for a new setup link: re-enrolling needs a code from the app in use.
 
+## A customer who forgot its password
+
+Off until an admin turns it on (`internal/resetmail` keeps the switch and writes the emails). A customer gets a link by email and chooses a new password with it. Code in `password_reset.go`; the routes need no session, only the panel's own Origin.
+
+| Route | What it does | Refused with |
+| --- | --- | --- |
+| `GET /api/v1/session/password-reset` | `{available}`: turned on, with an email account and a panel address | |
+| `POST …/request` | `{username}`; answers `{accepted: true}` for every username | 409 `password_reset_off`; 429 |
+| `POST …/open` | `{token}`; the username and when the link ends. Changes nothing | 404 `reset_link_invalid`; 429 |
+| `POST …/finish` | `{token, password, totp_code}`; saves the password and signs in | 404 `reset_link_invalid`; 422 `invalid_password`, `invalid_code`; 429; 409 `password_changed` when the password is saved and only the sign-in failed |
+
+- The link replaces the forgotten password and nothing else. Whoever reads the mailbox still needs a current code from the login's own authenticator app, so the email is never a second way in, and the app and passkeys stay.
+- Only a customer's own login that is set up, turned on and has an address. Not an admin (`panelctl admin reset`), not a person (its customer makes a new setup link; a person has no address), not a reseller's customer (the reseller writes to its customers).
+- The request is answered before the username is looked up, and the work runs apart from it (at most 8 at once), so neither the answer nor its time says whether a login exists.
+- The secret is 256 bits in the address's `#`, kept as a SHA-256 hash in memory only: a restart ends every link. It works for an hour and once, and ends when the login's password is no longer the one it was made for, when the login is removed, and after 5 wrong codes. While the login or the links are turned off it does not work. Its address is the panel's own (`SetPublicAddress`), never the request's Host.
+- Limits: requests and links that do not work share one bucket (20, then one every 3 seconds) and one for each address over the network; a link that works is not refused for them. One login is sent 3 links, then one every hour, which is as long as a link works: whoever uses up a stranger's links always leaves it one that works. All logins together get 30, then one a minute. Each finish takes a try from the username's sign-in bucket.
+- The finish saves the password hash and the code's step in one write, ends the login's other sessions, signs this browser in, and the login's address is told.
+
 ## More than one admin
 
 An admin sees who the admins are and adds, resets and removes the others (the panel's Security › Admins page). All admins are equal: there are no roles, and each can do everything on the server that the panel can. At most 16. Code in `admin_manage.go`; the routes are under `/api/v1/session/admins`.

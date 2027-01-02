@@ -24,6 +24,9 @@ import (
 //     a sitefiles.CompressResult for compress, a sitefiles.CopyResult for
 //     copy, a FileEntry for the rest). Only compress's and copy's bodies
 //     may be over MaxRequestBytes: their names.
+//   - trash: as mkdir (a FileEntry of what it moved). trash_list,
+//     trash_restore, trash_purge, trash_empty: the same body; each answers a
+//     sitefiles.TrashAnswer.
 //   - git_status, git_connect, git_deploy, git_disconnect, git_pulls,
 //     git_pack: the same; each answers a sitefiles.GitStatus.
 //   - read, download: the same JSON body; the answer is
@@ -36,7 +39,7 @@ import (
 // A refusal from the helper answers 422 {"error": "file_failed",
 // "reason": "<code>"}, and for a Git operation what git said as "detail";
 // everything else answers as the other routes do.
-var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress|copy|git_status|git_connect|git_deploy|git_disconnect|git_pulls|git_pack)$`)
+var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress|copy|git_status|git_connect|git_deploy|git_disconnect|git_pulls|git_pack|trash|trash_list|trash_restore|trash_purge|trash_empty)$`)
 
 // fileInputKeys are each operation's input keys, all required.
 var fileInputKeys = map[string][]string{
@@ -52,6 +55,12 @@ var fileInputKeys = map[string][]string{
 	sitefiles.OpExtract:  {"path", "to", "overwrite"},
 	sitefiles.OpCompress: {"path", "names", "to"},
 	sitefiles.OpCopy:     {"path", "names", "to"},
+
+	sitefiles.OpTrash:        {"path"},
+	sitefiles.OpTrashList:    {},
+	sitefiles.OpTrashRestore: {"item"},
+	sitefiles.OpTrashPurge:   {"item"},
+	sitefiles.OpTrashEmpty:   {},
 
 	sitefiles.OpGitStatus:     {},
 	sitefiles.OpGitConnect:    {"url", "branch", "folder", "into"},
@@ -78,6 +87,8 @@ type fileInput struct {
 	Overwrite       bool     `json:"overwrite"`
 	ExpectedVersion string   `json:"expected_version"`
 	Names           []string `json:"names"`
+	// The trash item a restore or a purge is of.
+	Item string `json:"item"`
 	// A Git connection's settings. Branch is also a pack's.
 	URL    string `json:"url"`
 	Branch string `json:"branch"`
@@ -93,7 +104,7 @@ func (in fileInput) request(op string) sitefiles.Request {
 	if op == sitefiles.OpGitConnect {
 		return sitefiles.Request{Op: op, Git: &sitefiles.GitSource{URL: in.URL, Branch: in.Branch, Folder: in.Folder, Into: in.Into}}
 	}
-	return sitefiles.Request{Op: op, Branch: in.Branch, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names, Replace: in.Replace, Unless: in.Unless}
+	return sitefiles.Request{Op: op, Branch: in.Branch, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names, Replace: in.Replace, Unless: in.Unless, Item: in.Item}
 }
 
 func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {
@@ -177,6 +188,10 @@ func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {
 	}
 	if op == sitefiles.OpCopy {
 		json.NewEncoder(w).Encode(a.Copy)
+		return
+	}
+	if sitefiles.IsTrash(op) {
+		json.NewEncoder(w).Encode(a.Trash)
 		return
 	}
 	if sitefiles.IsGit(op) {

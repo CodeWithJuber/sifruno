@@ -36,7 +36,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|cron-run|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|backup-lock-check|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|cron-run|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|backup-lock-check|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-trash|files-trash-list|files-trash-restore|files-trash-purge|files-trash-empty|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -58,7 +58,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		timeout = 6 * time.Minute
 	case "backup", "restore", "restore-old", "server-copy", "drill", "prune":
 		timeout = 125 * time.Minute
-	case "files-list", "files-read", "files-write", "files-mkdir", "files-rename", "files-delete", "files-mode":
+	case "files-list", "files-read", "files-write", "files-mkdir", "files-rename", "files-delete", "files-mode", "files-trash", "files-trash-list", "files-trash-restore", "files-trash-purge", "files-trash-empty":
 		timeout = 3 * time.Minute
 	case "files-upload", "files-download", "files-extract", "files-compress", "files-copy":
 		timeout = 16 * time.Minute
@@ -146,6 +146,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fileTo := command.String("file-to", "", "New path in the home (files-rename), the folder to unpack or copy into (files-extract, files-copy) or the new .zip (files-compress)")
 	var fileNames multiFlag
 	command.Var(&fileNames, "file-name", "Name in the folder at --file-path (files-compress, files-copy); repeat for several")
+	item := command.String("item", "", "ID of an item of the trash, from files-trash-list (files-trash-restore, files-trash-purge)")
 	fileMode := command.String("file-mode", "", "Permission bits such as 0644 (files-mode)")
 	contentFile := command.String("content-file", "", "File whose text is written (files-write)")
 	fileVersion := command.String("file-version", "", "Version the write expects, from files-read (files-write)")
@@ -462,13 +463,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "broker refused: backup %s step failed: %s\n", failed.Step, failed.Detail)
 			return 1
 		}
-	case "files-list", "files-read", "files-write", "files-upload", "files-download", "files-mkdir", "files-rename", "files-delete", "files-mode", "files-extract", "files-compress", "files-copy":
+	case "files-list", "files-read", "files-write", "files-upload", "files-download", "files-mkdir", "files-rename", "files-delete", "files-mode", "files-extract", "files-compress", "files-copy", "files-trash", "files-trash-list", "files-trash-restore", "files-trash-purge", "files-trash-empty":
 		files, ok := service.(hostaccounts.FilesService)
 		if !ok {
 			fmt.Fprintln(stderr, "this client has no file surface")
 			return 1
 		}
-		result, err = runFiles(ctx, files, global.Arg(0), *id, *actor, fileArgs{path: *filePath, to: *fileTo, mode: *fileMode, content: *contentFile, version: *fileVersion, from: *from, size: *size, overwrite: *overwrite, out: *to, names: fileNames})
+		result, err = runFiles(ctx, files, global.Arg(0), *id, *actor, fileArgs{path: *filePath, to: *fileTo, mode: *fileMode, content: *contentFile, version: *fileVersion, from: *from, size: *size, overwrite: *overwrite, out: *to, names: fileNames, item: *item})
 		var failed *hostaccounts.FileError
 		if errors.As(err, &failed) {
 			fmt.Fprintf(stderr, "broker refused: file operation failed: %s\n", failed.Code)
@@ -503,6 +504,7 @@ type fileArgs struct {
 	size                                        int64
 	overwrite                                   bool
 	names                                       []string
+	item                                        string
 }
 
 // runFiles runs one file operation; the account's helper does the work as
@@ -555,6 +557,24 @@ func runFiles(ctx context.Context, files hostaccounts.FilesService, op, id, acto
 		return files.RenameFile(ctx, id, a.path, a.to, actor)
 	case "files-delete":
 		return files.DeleteFile(ctx, id, a.path, actor)
+	case "files-trash", "files-trash-list", "files-trash-restore", "files-trash-purge", "files-trash-empty":
+		trash, ok := files.(hostaccounts.TrashService)
+		if !ok {
+			return nil, errors.New("this client has no trash")
+		}
+		switch op {
+		case "files-trash":
+			return trash.TrashFile(ctx, id, a.path, actor)
+		case "files-trash-list":
+			return trash.ListTrash(ctx, id, actor)
+		case "files-trash-restore":
+			return trash.RestoreTrash(ctx, id, a.item, actor)
+		case "files-trash-purge":
+			left, err := trash.PurgeTrash(ctx, id, a.item, actor)
+			return map[string]int{"left": left}, err
+		}
+		left, err := trash.EmptyTrash(ctx, id, actor)
+		return map[string]int{"left": left}, err
 	case "files-mode":
 		return files.SetFileMode(ctx, id, a.path, a.mode, actor)
 	case "files-extract":

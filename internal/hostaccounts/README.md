@@ -2523,8 +2523,10 @@ send text or a path.
 
 `POST /v1/accounts/{id}/files/{op}` works on files in an account's home:
 `list`, `read`, `write`, `upload`, `download`, `mkdir`, `rename`, `delete`,
-`mode`, `extract`, `compress` and `copy`, and the six of Deploy from Git
-(below). Root never opens a path inside the home for it.
+`mode`, `extract`, `compress` and `copy`, `trash`, `trash_list`,
+`trash_restore`, `trash_purge` and `trash_empty` (the trash, below), and the
+six of Deploy from Git (below). Root never opens a path inside the home for
+it.
 
 - Every operation runs `/usr/local/lib/sifruno/bin/sifruno-files`
   (`cmd/sifruno-files`, `internal/sitefiles`), which ships in the release
@@ -2608,6 +2610,27 @@ Proof on the dev VM: `proof.sh files`
 ([run](../../docs/proofs/files-vm/transcript.txt)); the reads, writes, uploads
 and folders also ran on a rented server
 (`docs/proofs/real-server-2026-11-25/files.txt`).
+
+### The trash
+
+`trash` moves one file or folder into `.sifruno-trash/<time>-<random>/data`
+in the home (0700, the account's user), after writing where it was to
+`info.json` beside it. It is one rename that never replaces a name, so a
+move that fails (`quota`, `no_space`, `unsupported`, `permission`,
+`trash_full`, `trash_blocked`) leaves the file where it was. `trash_restore`
+renames it back, making missing parent folders, and never over a name.
+`trash_purge` and `trash_empty` delete for good. `delete` is unchanged.
+
+The folder is the tenant's to write, so all of it is untrusted: the record is
+read with a size bound, as a regular file, and its path checked like any
+other; whatever is not an item is counted and left for `trash_empty`. At most
+1,000 items go in, a list reads at most 20,000 names, and each removal has a
+bound on entries and time (what is left is reported, or finished by a later
+run). Items older than 30 days, by the time in their name, are removed by
+`list`, `delete`, `trash` and `trash_list` when the broker sets `sweep`,
+which it does only for an active account with nothing being installed or
+restored. There is no timer. Backups hold the trash; the cPanel-format export
+leaves it out.
 
 ### Deploy from Git
 

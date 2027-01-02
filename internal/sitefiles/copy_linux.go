@@ -394,7 +394,7 @@ func discardTree(dir int, name string) {
 		return
 	}
 	openTree(dir, name, 0)
-	removeTree(dir, name, 0)
+	removeTree(dir, name, 0, nil)
 }
 
 // openTree gives the folder at name in dir, and every folder in it, the

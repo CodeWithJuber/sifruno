@@ -599,19 +599,24 @@ func webFile(e hostaccounts.FileEntry) WebsiteFile {
 // fileRoutes are the file POSTs that take a JSON body, by their last path
 // element, with their fields; upload takes the file's bytes instead.
 var fileRoutes = map[string][]wizardField{
-	"save":    {{name: "path"}, {name: "content"}, {name: "expected_version"}},
-	"folder":  {{name: "path"}},
-	"rename":  {{name: "path"}, {name: "to"}},
-	"delete":  {{name: "path"}},
-	"mode":    {{name: "path"}, {name: "mode"}},
-	"extract": {{name: "path"}, {name: "to"}, {name: "overwrite", flag: true}},
+	"save":   {{name: "path"}, {name: "content"}, {name: "expected_version"}},
+	"folder": {{name: "path"}},
+	"rename": {{name: "path"}, {name: "to"}},
+	"delete": {{name: "path"}, {name: "trash", flag: true, optional: true}},
+	// The trash's changes (website_trash.go).
+	"put-back":    {{name: "id"}},
+	"purge":       {{name: "id"}},
+	"empty-trash": {},
+	"mode":        {{name: "path"}, {name: "mode"}},
+	"extract":     {{name: "path"}, {name: "to"}, {name: "overwrite", flag: true}},
 	// names is a list, which prepareNamesJSON checks.
 	"compress": {{name: "path"}, {name: "names"}, {name: "to"}},
 	"copy":     {{name: "path"}, {name: "names"}, {name: "to"}},
 }
 
 // fileRoute names a file POST: "save", "folder", "rename", "delete",
-// "mode", "extract", "compress", "copy" or "upload", or "" for any other
+// "mode", "extract", "compress", "copy", "put-back", "purge", "empty-trash"
+// or "upload", or "" for any other
 // request.
 func fileRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
@@ -748,7 +753,7 @@ func fileRouteWait(r *http.Request) time.Duration {
 // every change. Listing, reading and downloading stay open to tokens, as
 // backup lists do; a script that writes a site's files could plant code
 // the site then runs, which a billing system never needs.
-var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract", "compress", "copy"}
+var tokenRefusedSiteFiles = []string{"save", "upload", "folder", "rename", "delete", "mode", "extract", "compress", "copy", "put-back", "purge", "empty-trash"}
 
 func tokenRefusedSiteFile(p string) bool {
 	rest, ok := strings.CutPrefix(p, "/api/v1/websites/sites/")
@@ -785,6 +790,11 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 			out.Locked = lockedNote(list.Path)
 		}
 		for _, e := range list.Entries {
+			// The trash has its own view, which is the place to put things
+			// back; anything else at its name is shown, so it can be removed.
+			if list.Path == "" && e.Name == sitefiles.TrashFolder && e.Type == "folder" {
+				continue
+			}
 			f := webFile(e)
 			if list.Path == "" {
 				f.Locked = lockedNote(e.Name)
@@ -883,7 +893,10 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 			return f.RenameFile(ctx, id, in.Body.Path, in.Body.To, actor)
 		})(ctx, in.AccountID, in.Body.Path, in.Body.To)
 	})
-	huma.Register(a, change("delete-website-file", "delete", 4096), func(ctx context.Context, in *websiteFilePathInput) (*websiteFileOutput, error) {
+	huma.Register(a, change("delete-website-file", "delete", 4096), func(ctx context.Context, in *websiteFileDeleteInput) (*websiteFileOutput, error) {
+		if in.Body.Trash {
+			return moveToTrash(ctx, o, in.AccountID, in.Body.Path)
+		}
 		return simple("delete", func(ctx context.Context, f hostaccounts.FilesService, id, actor string) (hostaccounts.FileEntry, error) {
 			return f.DeleteFile(ctx, id, in.Body.Path, actor)
 		})(ctx, in.AccountID, in.Body.Path)
@@ -968,6 +981,8 @@ func registerWebsiteFiles(mux *routeMux, a huma.API, o Options) {
 			To: b.To, Files: x.Files, Folders: x.Folders, Bytes: x.Bytes, Links: x.Links, Special: x.Special, Unusable: x.Unusable,
 		}}, nil
 	})
+
+	registerWebsiteTrash(a, o, change)
 
 	mux.HandleFunc("GET "+filesBase+"/download", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

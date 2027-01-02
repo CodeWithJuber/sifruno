@@ -84,12 +84,16 @@ function SiteProtectionRoute() {
 const SiteFiles = lazy(() => import("@/SiteFiles").then((m) => ({ default: m.SiteFiles })));
 const siteFilesRoute = createRoute({
   getParentRoute: () => websiteRoute, path: "files", component: SiteFilesRoute,
-  validateSearch: (search: Record<string, unknown>): { path?: string } => typeof search.path === "string" && search.path ? { path: search.path } : {},
+  // ?view=trash shows the website's trash, over the folder it was opened from.
+  validateSearch: (search: Record<string, unknown>): { path?: string; view?: "trash" } => ({
+    ...(typeof search.path === "string" && search.path ? { path: search.path } : {}),
+    ...(search.view === "trash" ? { view: "trash" as const } : {}),
+  }),
 });
 function SiteFilesRoute() {
   const { accountId } = siteFilesRoute.useParams();
-  const { path } = siteFilesRoute.useSearch();
-  return <SiteFiles key={accountId} accountId={accountId} path={path ?? ""} />;
+  const { path, view } = siteFilesRoute.useSearch();
+  return <SiteFiles key={accountId} accountId={accountId} path={path ?? ""} trash={view === "trash"} />;
 }
 
 // The Email page. An open connection to the old server is in the address

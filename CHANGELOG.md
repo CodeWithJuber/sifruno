@@ -10,6 +10,13 @@
   run started this way ends after 15 minutes. In the API:
   `POST /api/v1/websites/sites/{account_id}/cron/run`. See
   [Run a cron job now](docs/installation.md#run-a-cron-job-now).
+- **The file manager has a trash.** Deleting a file or folder moves it to the
+  website's trash, from where **Put back** returns it to its place, never over a
+  file that is there now. **Delete for good** is the second choice. The trash
+  counts against the website's disk quota, and what is in it for more than 30 days
+  is removed when the file manager is next used on that website. Programs that
+  call the API still delete for good unless they send `"trash": true`. See
+  [Deleted files and the trash](docs/installation.md#deleted-files-and-the-trash).
 
 ### Changed
 

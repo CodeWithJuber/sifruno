@@ -64,7 +64,20 @@ func Serve(home *os.File, in io.Reader, out io.Writer) error {
 	}
 	names, _ := SplitPath(req.Path)
 	s := &server{home: int(home.Fd()), in: br, out: out}
+	if req.Sweep {
+		s.sweep()
+	}
 	switch req.Op {
+	case OpTrash:
+		return s.moveToTrash(names)
+	case OpTrashList:
+		return s.listTrash()
+	case OpTrashRestore:
+		return s.restoreTrash(req.Item)
+	case OpTrashPurge:
+		return s.purgeTrash(req.Item)
+	case OpTrashEmpty:
+		return s.emptyTrash()
 	case OpList:
 		return s.list(names)
 	case OpRead:
@@ -593,7 +606,7 @@ func (s *server) remove(names []string) error {
 	}
 	e := entry(name, &st)
 	if st.Mode&unix.S_IFMT == unix.S_IFDIR {
-		code = removeTree(dir, name, 0)
+		code = removeTree(dir, name, 0, nil)
 	} else if err := unix.Unlinkat(dir, name, 0); err != nil {
 		code = errorCode(err)
 	}
@@ -603,14 +616,15 @@ func (s *server) remove(names []string) error {
 	return s.done(e)
 }
 
-func removeTree(parent int, name string, depth int) string {
+// b bounds the names removed and the time (errSpent); nil bounds neither.
+func removeTree(parent int, name string, depth int, b *budget) string {
 	if depth >= maxDeleteDepth {
 		return ErrTooDeep
 	}
 	// A process of the user may add names while the folder empties; a few
 	// passes catch those, then the delete gives up.
 	for range 3 {
-		if code := emptyFolder(parent, name, depth); code != "" {
+		if code := emptyFolder(parent, name, depth, b); code != "" {
 			return code
 		}
 		err := unix.Unlinkat(parent, name, unix.AT_REMOVEDIR)
@@ -624,7 +638,7 @@ func removeTree(parent int, name string, depth int) string {
 	return ErrFailed
 }
 
-func emptyFolder(parent int, name string, depth int) string {
+func emptyFolder(parent int, name string, depth int, b *budget) string {
 	fd, err := unix.Openat(parent, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return classify(parent, name, err)
@@ -634,6 +648,9 @@ func emptyFolder(parent int, name string, depth int) string {
 	for {
 		batch, err := f.Readdirnames(256)
 		for _, child := range batch {
+			if !b.take() {
+				return errSpent
+			}
 			var st unix.Stat_t
 			if e := unix.Fstatat(fd, child, &st, unix.AT_SYMLINK_NOFOLLOW); e != nil {
 				if errors.Is(e, unix.ENOENT) {
@@ -642,7 +659,7 @@ func emptyFolder(parent int, name string, depth int) string {
 				return errorCode(e)
 			}
 			if st.Mode&unix.S_IFMT == unix.S_IFDIR {
-				if code := removeTree(fd, child, depth+1); code != "" {
+				if code := removeTree(fd, child, depth+1, b); code != "" {
 					return code
 				}
 				continue

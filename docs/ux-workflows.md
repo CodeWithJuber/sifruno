@@ -105,6 +105,7 @@ Account       at the foot
 | See whether a website's cron jobs work | The website's **Cron jobs**: when each last ran, whether it worked, and the last lines of one that failed. The Overview names a job whose last run failed |
 | Try a cron job without waiting for its time | The website's **Cron jobs**: **Run now** on the job. The page says that it runs, and then how it went |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
+| Get back a file deleted by mistake | The website's Files, **Trash**: **Put back**, for 30 days. It replaces nothing: rename or move what is there now first |
 | Get into a website's WordPress | **WordPress admin**, beside the website's name or in its row's menu: wp-admin opens in a new tab, signed in. With several administrators the panel asks which one |
 | Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |
 | Close a customer | Customers > the row's menu > Close customer: keep or delete each website, a last backup, one typed confirmation, the login last |
@@ -177,6 +178,8 @@ Account     at the foot
 ```
 
 Beside the website's name, **Visit website** and, for WordPress, **WordPress admin**: one press opens wp-admin in a new tab, signed in. Where the plan leaves that out, it opens WordPress's own sign-in page.
+
+A Customer who deleted a file by mistake opens **Files**, **Trash**, and **Put back**. What was deleted stays there for 30 days and counts against the website's disk space; **Delete for good** and **Empty trash** free it.
 
 To update WordPress, its plugins and its themes, the Customer opens **Overview**, **WordPress updates**: **Check for updates**, then **Update all**. A backup is made first. The page can be reloaded while the update runs: it follows it again, and shows the result for an hour after it ended. If the home page stops answering afterwards, the page says so and names the way back: that backup on **Backups**, or the host where the plan leaves Backups out. A plan can leave the updates out too.
 

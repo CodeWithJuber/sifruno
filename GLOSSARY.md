@@ -298,6 +298,10 @@ _Avoid_: WAF, ModSecurity (outside Technical details)
 A place outside a **Website** where a file goes that the malware scan found, when someone moves it there. It can be put back.
 _Avoid_: trash, vault
 
+**Trash**:
+Where the file manager puts what is deleted, inside the **Website**'s own home, until it is put back or deleted for good. It is not the **Quarantine**.
+_Avoid_: recycle bin, bin
+
 **AI help**:
 What explains a **Website**'s error log and suggests a PHP limit or version, with the service and key the **Admin** chose. Off until an **Admin** turns it on. On a **Website** where an **Admin** allows it, it also raises one PHP limit by itself.
 _Avoid_: assistant (that is an **AI assistant**), copilot, chatbot

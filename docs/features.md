@@ -57,7 +57,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | **CPU and memory over time**, beside the website's limits, with a mark when a limit held it back. | Website, Overview | Everyone | On |
 | **Cron jobs.** Commands that run at set times, as the website's own user. | Website, Cron jobs | Everyone | On |
 | **How a cron job's last run went.** When it ran, whether it worked, its exit code, and the last lines of one that failed. The website's Overview names a job that failed. [Guide](installation.md#how-a-websites-cron-jobs-went) | Website, Cron jobs and Overview | Everyone | On |
-| **Run a cron job now.** One saved job, once, with its result on the page; at most 15 minutes. † [Guide](installation.md#run-a-cron-job-now) | Website, Cron jobs | Admin; customer where the plan has cron jobs | On |
+| **Run a cron job now.** One saved job, once, with its result on the page; at most 15 minutes. [Guide](installation.md#run-a-cron-job-now) | Website, Cron jobs | Admin; customer where the plan has cron jobs | On |
 | **Logs.** The last lines of the access log and the error log. | Website, Logs | Everyone | On |
 | **Terminal.** A command line in the browser, as the website's own user and never as root. [Guide](installation.md#terminal-on-a-website) | Website, Terminal | Admin | Settings, **Terminals on websites** |
 | **Note.** A few words about a website for the other admins. No customer or reseller sees it. | Website, Settings; Websites, the row's menu | Admin | On |
@@ -85,7 +85,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
-| **File manager.** Upload, edit, copy, move, rename, find, delete, compress and extract, one or many at once. There is no trash. | Website, Files | Everyone | On |
+| **File manager.** Upload, edit, copy, move, rename, find, delete, compress and extract, one or many at once. Delete moves to a trash, with **Put back**, unless you choose **Delete for good**. [Guide](installation.md#deleted-files-and-the-trash) | Website, Files | Everyone | On |
 | **SFTP access.** Copy files with a program such as FileZilla or Cyberduck. The page has the steps for each. It takes SSH keys only, no password. | Website, Files, **SFTP access** | Everyone | Add a key on that page |
 
 ## Databases

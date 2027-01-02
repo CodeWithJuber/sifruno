@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/unix"
 	"sifruno/internal/cpmove"
 	"sifruno/internal/cpsource"
+	"sifruno/internal/sitefiles"
 )
 
 // exporter is the Linux exportEngine. Its root effects, each on handles:
@@ -325,9 +326,10 @@ func (x *exporter) Archive(ctx context.Context, job exportJob, users []cpsource.
 		Home: home.FS(),
 		Owned: func(name string, info fs.FileInfo) bool {
 			// Not the image of an app in a container nor the cron jobs'
-			// last runs, as in a backup.
+			// last runs, as in a backup; nor the trash, which is what the
+			// website's people deleted and would not expect to hand over.
 			owner, ok := x.uidOf(info)
-			return ok && owner == uid && name != containerFolder && name != cronRunsFolder
+			return ok && owner == uid && name != containerFolder && name != cronRunsFolder && name != sitefiles.TrashFolder
 		},
 		Databases: dbs, Users: users, Cron: exportCron(job.Cron),
 		CertificatePEM: chain, KeyPEM: key, Now: job.Now,

@@ -1,0 +1,18 @@
+# 2027-01-02 dev VM run: 12 passed, 0 failed, on the same server with the code of release 0.9.11.
+# The file manager's trash and Run now for cron jobs through the panel's own pages, in Chromium at 1280 px, as an admin.
+# Not run here: the same as a customer, and on a phone's width.
+  Sifruno v0.9.11
+PASS  the website is found
+PASS  both are gone from the website
+PASS  the trash shows both
+PASS  the folder is back with its file
+PASS  over a file that is there it is refused, and the file is as it was
+  the page says: keep-me.txt: It was not put back. Something with that name is there now, so it was not put back and nothing was replaced. Rename, move or delete what is there, then put it back. Technical details
+PASS  the trash is emptied
+PASS  the page says that it runs
+PASS  then that it worked, nothing else pressed, and it ran as the website's user
+PASS  the one that fails shows its exit code
+PASS  and its last line
+PASS  Activity has the trash and the run
+PASS  no page had an error of its own
+0 failed

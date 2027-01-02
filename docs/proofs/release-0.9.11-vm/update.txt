@@ -1,0 +1,47 @@
+# 2027-01-02 dev VM run: 23 passed, 0 failed. AlmaLinux 9.9 with --panel-host, DNS, email and a container.
+# The published 0.9.10 updated to the code of release 0.9.11 (b73b51c4), back to 0.9.10, and forward again. The build was named v0.9.11 by hand.
+# 2027-01-02T08:11:36Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+  first the published 0.9.10 is put back: exit 0
+PASS  before: the published 0.9.10 works
+PASS  it is 0.9.10
+  option panel_host
+  option public_ip
+  option firewall
+  option dns
+  option dns_ns1
+  option dns_ns2
+  option containers
+  option email
+  option mail_host
+  4 homes
+## 1. 0.9.10 to 0.9.11
+PASS  the installer ends well
+PASS  0.9.11 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+PASS  the helper has --panel-public
+PASS  the options are kept
+  both restarted
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 2. Back to 0.9.10
+NAME  SIZE  OLD VERSION  TIME (UTC)
+20270102-080402-752767689  104M version=Sifruno v0.9.10  utc=2027-01-02T08:04:05Z
+20270102-081138-938042028  104M version=Sifruno v0.9.11  utc=2027-01-02T08:11:41Z
+20270102-081228-745534780  104M version=Sifruno v0.9.10  utc=2027-01-02T08:12:31Z
+Usage: sifruno-rollback [--dry-run] [--restore-state] NAME
+Keeps this release, restores programs, UI, units and install options, then starts both services.
+PASS  a copy of 0.9.10 is kept
+PASS  going back ends well
+PASS  0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 3. Forward again
+PASS  the installer ends well
+PASS  0.9.11 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were

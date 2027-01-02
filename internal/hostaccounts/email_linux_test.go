@@ -1,6 +1,7 @@
 package hostaccounts
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto"
@@ -273,6 +274,14 @@ func zoneText(domain string, keys int) string {
 }
 
 func (f *fakeStalwart) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The client closes the connection after each request. An answer given
+	// before its body is read can then reach it as a broken pipe.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(400)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.redirect != "" {

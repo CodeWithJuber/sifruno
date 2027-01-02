@@ -1,0 +1,489 @@
+{
+  "added": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [
+        {
+          "id": "wh_1111111111111111",
+          "name": "Billing",
+          "host": "crm.example.com",
+          "events": [
+            "website.created",
+            "customer.created"
+          ],
+          "on": true,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        }
+      ],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [],
+      "queue_saved": true,
+      "revision": 1,
+      "secret": "whsec_EXAMPLE"
+    }
+  },
+  "empty": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [],
+      "queue_saved": true,
+      "revision": 0,
+      "secret": ""
+    }
+  },
+  "failing": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [
+        {
+          "id": "wh_1111111111111111",
+          "name": "Billing",
+          "host": "crm.example.com",
+          "events": [
+            "website.created",
+            "customer.created"
+          ],
+          "on": true,
+          "secret_at": "2027-01-01T10:02:01Z",
+          "old_secret_until": "2027-01-02T10:02:01Z",
+          "waiting": 2,
+          "failing_since": "2027-01-01T10:02:00Z",
+          "dropped": 0,
+          "dropped_at": null
+        },
+        {
+          "id": "wh_2222222222222222",
+          "name": "Chat",
+          "host": "chat.example.net",
+          "events": [
+            "backup.failed"
+          ],
+          "on": false,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        }
+      ],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [
+        {
+          "id": "msg_00000000000000000000000000000001",
+          "webhook_id": "wh_1111111111111111",
+          "event": "customer.created",
+          "subject": "bakery",
+          "at": "2027-01-01T10:02:01Z",
+          "tried_at": null,
+          "tries": 0,
+          "delivered": false,
+          "status": 0,
+          "reason": "",
+          "next_try": "2027-01-01T10:02:01Z"
+        },
+        {
+          "id": "msg_00000000000000000000000000000002",
+          "webhook_id": "wh_1111111111111111",
+          "event": "website.created",
+          "subject": "shop.example.com",
+          "at": "2027-01-01T10:02:00Z",
+          "tried_at": "2027-01-01T10:02:00Z",
+          "tries": 1,
+          "delivered": false,
+          "status": 500,
+          "reason": "Not delivered: the receiver answered HTTP 500.",
+          "next_try": "2027-01-01T10:03:00Z"
+        },
+        {
+          "id": "msg_00000000000000000000000000000003",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": false,
+          "status": 500,
+          "reason": "Not delivered: the receiver answered HTTP 500.",
+          "next_try": null
+        },
+        {
+          "id": "msg_00000000000000000000000000000004",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": true,
+          "status": 204,
+          "reason": "Delivered: the receiver answered HTTP 204.",
+          "next_try": null
+        }
+      ],
+      "queue_saved": true,
+      "revision": 3,
+      "secret": ""
+    }
+  },
+  "refused, gone": {
+    "status": 404,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "This address is no longer in the list, so nothing was changed. Someone may have removed it. Reload the page to see what is saved now."
+    }
+  },
+  "refused, stale": {
+    "status": 409,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "Someone changed these settings after this page loaded them, so nothing was changed. Reload to see what is saved now, then make your change again."
+    }
+  },
+  "refused, the address": {
+    "status": 422,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Unprocessable Entity",
+      "status": 422,
+      "detail": "The address was not saved: the address must be a whole https:// address, such as https://hooks.example.com/services/…, without a user name or password, spaces or line breaks, and at most 2048 characters. Copy the address again from the program that gave it, then save again.",
+      "errors": [
+        {
+          "message": "webhooks: the address failed the shape check",
+          "location": "body.address"
+        }
+      ]
+    }
+  },
+  "replaced": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [
+        {
+          "id": "wh_1111111111111111",
+          "name": "Billing",
+          "host": "crm.example.com",
+          "events": [
+            "website.created",
+            "customer.created"
+          ],
+          "on": true,
+          "secret_at": "2027-01-01T10:02:01Z",
+          "old_secret_until": "2027-01-02T10:02:01Z",
+          "waiting": 2,
+          "failing_since": "2027-01-01T10:02:00Z",
+          "dropped": 0,
+          "dropped_at": null
+        },
+        {
+          "id": "wh_2222222222222222",
+          "name": "Chat",
+          "host": "chat.example.net",
+          "events": [
+            "backup.failed"
+          ],
+          "on": false,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        }
+      ],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [
+        {
+          "id": "msg_00000000000000000000000000000001",
+          "webhook_id": "wh_1111111111111111",
+          "event": "customer.created",
+          "subject": "bakery",
+          "at": "2027-01-01T10:02:01Z",
+          "tried_at": null,
+          "tries": 0,
+          "delivered": false,
+          "status": 0,
+          "reason": "",
+          "next_try": "2027-01-01T10:02:01Z"
+        },
+        {
+          "id": "msg_00000000000000000000000000000002",
+          "webhook_id": "wh_1111111111111111",
+          "event": "website.created",
+          "subject": "shop.example.com",
+          "at": "2027-01-01T10:02:00Z",
+          "tried_at": "2027-01-01T10:02:00Z",
+          "tries": 1,
+          "delivered": false,
+          "status": 500,
+          "reason": "Not delivered: the receiver answered HTTP 500.",
+          "next_try": "2027-01-01T10:03:00Z"
+        },
+        {
+          "id": "msg_00000000000000000000000000000003",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": false,
+          "status": 500,
+          "reason": "Not delivered: the receiver answered HTTP 500.",
+          "next_try": null
+        },
+        {
+          "id": "msg_00000000000000000000000000000004",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": true,
+          "status": 204,
+          "reason": "Delivered: the receiver answered HTTP 204.",
+          "next_try": null
+        }
+      ],
+      "queue_saved": true,
+      "revision": 3,
+      "secret": "whsec_EXAMPLE"
+    }
+  },
+  "test that failed": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [
+        {
+          "id": "wh_1111111111111111",
+          "name": "Billing",
+          "host": "crm.example.com",
+          "events": [
+            "website.created",
+            "customer.created"
+          ],
+          "on": true,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        },
+        {
+          "id": "wh_2222222222222222",
+          "name": "Chat",
+          "host": "chat.example.net",
+          "events": [
+            "backup.failed"
+          ],
+          "on": false,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        }
+      ],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [
+        {
+          "id": "msg_00000000000000000000000000000003",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": false,
+          "status": 500,
+          "reason": "Not delivered: the receiver answered HTTP 500.",
+          "next_try": null
+        },
+        {
+          "id": "msg_00000000000000000000000000000004",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": true,
+          "status": 204,
+          "reason": "Delivered: the receiver answered HTTP 204.",
+          "next_try": null
+        }
+      ],
+      "queue_saved": true,
+      "revision": 2,
+      "secret": ""
+    }
+  },
+  "tested": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/Webhooks.json",
+      "webhooks": [
+        {
+          "id": "wh_1111111111111111",
+          "name": "Billing",
+          "host": "crm.example.com",
+          "events": [
+            "website.created",
+            "customer.created"
+          ],
+          "on": true,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        },
+        {
+          "id": "wh_2222222222222222",
+          "name": "Chat",
+          "host": "chat.example.net",
+          "events": [
+            "backup.failed"
+          ],
+          "on": false,
+          "secret_at": "2027-01-01T10:00:00Z",
+          "old_secret_until": null,
+          "waiting": 0,
+          "failing_since": null,
+          "dropped": 0,
+          "dropped_at": null
+        }
+      ],
+      "most": 5,
+      "most_waiting": 500,
+      "events": [
+        "website.created",
+        "website.suspended",
+        "website.resumed",
+        "website.deleted",
+        "website.plan_changed",
+        "customer.created",
+        "customer.turned_off",
+        "customer.turned_on",
+        "customer.removed",
+        "backup.failed",
+        "restore.finished",
+        "restore.failed"
+      ],
+      "deliveries": [
+        {
+          "id": "msg_00000000000000000000000000000004",
+          "webhook_id": "wh_1111111111111111",
+          "event": "webhook.test",
+          "subject": "",
+          "at": "2027-01-01T10:01:00Z",
+          "tried_at": "2027-01-01T10:01:00Z",
+          "tries": 1,
+          "delivered": true,
+          "status": 204,
+          "reason": "Delivered: the receiver answered HTTP 204.",
+          "next_try": null
+        }
+      ],
+      "queue_saved": true,
+      "revision": 2,
+      "secret": ""
+    }
+  }
+}

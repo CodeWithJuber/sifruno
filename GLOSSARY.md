@@ -270,6 +270,10 @@ _Avoid_: login history, access log
 A problem on the **Server** that the **Panel** tells the **Admin** about by email or webhook, such as a full disk or a failed **Backup**, and tells again when it is over.
 _Avoid_: notification, warning, monitoring event
 
+**Tell other programs**:
+What the **Panel** does for a program of the **Admin**'s own, such as billing or chat: it sends it a signed message when something happened to a **Website** or a **Customer**. An **Alert** is for a person and about a problem; this is for a program.
+_Avoid_: event webhook, outgoing webhook, integration, subscription
+
 **Notice to customers**:
 A message an **Admin** writes that every **Customer** reads in its **Panel**, until a time the Admin chose.
 _Avoid_: announcement, banner, broadcast

@@ -501,7 +501,7 @@ func registerSiteBackups(a huma.API, o Options) {
 		if err != nil {
 			return nil, err
 		}
-		started, err := o.Backups.BackUpNow(account, siteActor(ctx))
+		started, err := o.Backups.BackUpNow(ctx, account, siteActor(ctx))
 		if err != nil {
 			return nil, backupStartError(err)
 		}

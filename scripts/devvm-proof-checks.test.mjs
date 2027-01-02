@@ -181,6 +181,40 @@ test("the automatic AI help proof removes only a folder that a proof made, by it
   assert.match(branch, /^ {6}"\$stage\/guest" finish "\$guest" \|\| touch "\$stage\/failed"$/m);
 });
 
+test("the webhooks proof checks signatures, and looks and cleans up as the one it is made after", () => {
+  const script = read("webhooks.guest.sh"), other = read("aihelp-auto.guest.sh");
+  for (const form of [/^absent\(\) .*$/m, /^panel_folder\(\) .*$/m]) assert.equal(script.match(form)?.[0], other.match(form)?.[0]);
+  const branch = readFileSync(fileURLToPath(new URL("devvm/proof.sh", import.meta.url)), "utf8").match(/^ {2}webhooks\)\n[\s\S]*?^ {4};;$/m)?.[0] ?? "";
+  assert.match(branch, /^ {4}guest="\/var\/lib\/sifpanel\/customers-\$stamp"$/m);
+  assert.match(branch, /^ {4}trap .*webhooks\.guest\.sh finish \$work \$guest".* EXIT$/m);
+  assert.match(branch, /^ {6}"\$stage\/guest" finish "\$guest" \|\| touch "\$stage\/failed"$/m);
+  // The receiver's own check, on the specification's vector: which of the
+  // secrets it knows signed a message.
+  const receiver = script.match(/<<'PY'\n([\s\S]*?)\n\n\nclass Handler/)?.[1];
+  assert.ok(receiver, "the receiver's signature check");
+  const vector = readFileSync(fileURLToPath(new URL("../internal/webhooks/webhooks_test.go", import.meta.url)), "utf8");
+  const [secret, id, signature] = [/"(whsec_[^"]+)"/, /"(msg_p5[^"]+)"/, /"(v1,g0hM9[^"]+)"/].map((form) => vector.match(form)[1]);
+  const dir = mkdtempSync(join(tmpdir(), "sifruno-proof-"));
+  const signers = (secrets, signature, body = '{"test": 2432232314}') => {
+    writeFileSync(join(dir, "secrets"), secrets.map((one) => `${one}\n`).join(""));
+    const headers = { "webhook-id": id, "webhook-timestamp": "1614265330", "webhook-signature": signature };
+    const run = spawnSync("python3", ["-c", `${receiver}\nprint(json.dumps(signed_with(json.loads(sys.argv[1]), sys.argv[2].encode())))`, JSON.stringify(headers), body], { cwd: dir, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+  const another = `whsec_${Buffer.alloc(24).toString("base64")}`;
+  try {
+    assert.deepEqual(signers([secret], signature), [[0], 1]);
+    assert.deepEqual(signers([another, secret], `v1,AAAA ${signature}`), [[1], 2]);
+    assert.deepEqual(signers([another], signature), [[], 1]);
+    assert.deepEqual(signers([secret], signature, "{}"), [[], 1]);
+    assert.deepEqual(signers([secret], ""), [[], 1]);
+    assert.deepEqual(signers([], signature), [[], 1]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the mail-auto proof counts no letters as none only when the mailbox was read", () => {
   const script = read("mail-auto.guest.sh");
   const [got, within, none] = ["got", "within", "none"].map((name) => script.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, "m"))?.[0]);

@@ -47,15 +47,18 @@ type AlertsBody struct {
 type alertsInput struct{ Body AlertsBody }
 type alertsOutput struct{ Body Alerts }
 
-// The alerts, alerts by email, emails to customers and outgoing email share
-// one gate (api.go).
+// The alerts, alerts by email, emails to customers, outgoing email and the
+// event webhooks (webhooks.go) share one gate (api.go).
 func isAlertsPath(p string) bool {
-	return p == alertsPath || p == alertsTestPath || p == alertLimitsPath || p == alertEmailPath || p == spaceMailPath || p == cronMailPath || p == resetMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath
+	return p == alertsPath || p == alertsTestPath || p == alertLimitsPath || p == alertEmailPath || p == spaceMailPath || p == cronMailPath || p == resetMailPath || p == outgoingEmailPath || p == outgoingEmailTestPath || p == setupLinkEmailPath || isWebhooksPath(p)
 }
 
 // alertsPostFields are the keys each of their POSTs takes; the webhook test
 // takes none.
 func alertsPostFields(p string) []wizardField {
+	if isWebhooksPath(p) {
+		return webhookPostFields(p)
+	}
 	switch p {
 	case alertsPath:
 		return alertsFields

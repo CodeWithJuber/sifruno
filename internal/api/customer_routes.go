@@ -484,6 +484,16 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/alerts/limits":  adminOnly,
 	"POST /api/v1/alerts/limits": adminOnly,
 
+	// Event webhooks (webhooks.go): the addresses and secrets of an admin's
+	// other programs, and what they were told of every customer. Admin only,
+	// reading included.
+	"GET /api/v1/webhooks":                      adminOnly,
+	"POST /api/v1/webhooks":                     adminOnly,
+	"POST /api/v1/webhooks/{webhook_id}":        adminOnly,
+	"POST /api/v1/webhooks/{webhook_id}/remove": adminOnly,
+	"POST /api/v1/webhooks/{webhook_id}/secret": adminOnly,
+	"POST /api/v1/webhooks/{webhook_id}/test":   adminOnly,
+
 	// Outgoing email and alerts by email (outgoing_email.go): the account
 	// holds a password. Admin only, reading included.
 	"GET /api/v1/outgoing-email":             adminOnly,

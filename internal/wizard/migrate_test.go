@@ -338,6 +338,25 @@ func TestMigrationCopiesInOrderAndOpensTheGate(t *testing.T) {
 	}
 }
 
+// MadeWith is told of a website that is there, once, when its job has the
+// account; of one whose job failed it is told nothing.
+func TestMadeWithIsToldOfWebsitesThatAreThere(t *testing.T) {
+	f := newMigrationFixture(t)
+	var told []Job
+	f.runner.MadeWith(func(_ context.Context, j Job) { told = append(told, j) })
+	job := f.migrate(t)
+	if len(told) != 1 || told[0].ID != job.ID || told[0].Kind != KindMigration || told[0].Result == nil || told[0].Result.AccountID != job.Result.AccountID || told[0].State != StateSucceeded {
+		t.Fatalf("told %+v", told)
+	}
+	told = nil
+	failing := newMigrationFixture(t)
+	failing.runner.MadeWith(func(_ context.Context, j Job) { told = append(told, j) })
+	failing.broker.filesErr = errors.New("no")
+	if job := failing.migrate(t); job.State != StateFailed || len(told) != 0 {
+		t.Fatalf("a failed move: %s, told %+v", job.State, told)
+	}
+}
+
 // The DNS records name www.<domain> only when the old site answered for it.
 func TestReadyNamesWWWOnlyWhenTheOldSiteHadIt(t *testing.T) {
 	for _, c := range []struct {

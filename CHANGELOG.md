@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Tell other programs.** Under Settings, an admin can add up to 5 addresses of
+  their own programs, such as billing, chat or automation. The panel sends each a
+  signed message when a website is created, suspended, resumed, deleted or gets
+  another plan, when a customer is added, turned off or on, or removed, when a
+  backup or restore fails, and when a restore finishes. Messages are signed as the
+  Standard Webhooks specification says, and are tried again for about 11 hours.
+  See [Tell other programs what happened](docs/installation.md#tell-other-programs-what-happened).
+
 ### Fixed
 
 - **A busy server says that it is busy.** While a long job held the websites, a

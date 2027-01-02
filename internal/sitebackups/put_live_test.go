@@ -343,7 +343,7 @@ func TestPutLiveAfterARestart(t *testing.T) {
 	if s, c := m.Site(live.ID).Running, m.Site(from.Account.ID).Running; s == nil || s.Kind != "live" || c == nil || c.Kind != "live" {
 		t.Fatalf("both are busy: %+v %+v", s, c)
 	}
-	if _, err := m.BackUpNow(from.Account, "admin"); !errors.Is(err, ErrBusy) {
+	if _, err := m.BackUpNow(t.Context(), from.Account, "admin"); !errors.Is(err, ErrBusy) {
 		t.Fatalf("a job on the copy meanwhile: %v", err)
 	}
 	// What a panel finds that stopped here.

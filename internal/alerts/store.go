@@ -8,21 +8,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"sifruno/internal/securestate"
+	"sifruno/internal/webpost"
 )
 
 // MaxWebhook is the longest webhook address, in bytes.
-const MaxWebhook = 2048
+const MaxWebhook = webpost.MaxAddress
 
 // Allow both current and reported findings for 2,000 websites, each
 // with simultaneous disk, certificate and backup problems.
@@ -59,16 +56,7 @@ type Record struct {
 
 // WebhookHost is the saved address's host name, which the panel may show;
 // "" when none is saved.
-func (r Record) WebhookHost() string {
-	if r.Webhook == "" {
-		return ""
-	}
-	u, err := url.Parse(r.Webhook)
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
-}
+func (r Record) WebhookHost() string { return webpost.Host(r.Webhook) }
 
 type file struct {
 	Version int `json:"version"`
@@ -84,22 +72,12 @@ var (
 	ErrUnreadable = errors.New("alerts: the saved record could not be read")
 	// ErrWebhook: the address is not one the panel sends to. Its text never
 	// holds the address.
-	ErrWebhook = errors.New("the address must be a whole https:// address, such as https://hooks.example.com/services/…, without a user name or password, spaces or line breaks, and at most 2048 characters")
+	ErrWebhook = webpost.ErrAddress
 )
 
-// ValidWebhook checks the address's shape as the host contact's support
-// page is checked: an absolute https:// address with a host and no user
-// name or password; no control characters, spaces or backslashes.
-func ValidWebhook(s string) error {
-	if !utf8.ValidString(s) || len(s) > MaxWebhook || !strings.HasPrefix(s, "https://") || strings.ContainsAny(s, "\\") || strings.ContainsFunc(s, unicode.IsSpace) || strings.ContainsFunc(s, unicode.IsControl) {
-		return ErrWebhook
-	}
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Opaque != "" || u.User != nil || u.Hostname() == "" {
-		return ErrWebhook
-	}
-	return nil
-}
+// ValidWebhook checks the address's shape: an absolute https:// address with
+// a host and no user name or password (webpost.ValidAddress).
+func ValidWebhook(s string) error { return webpost.ValidAddress(s) }
 
 // Store keeps the record in one 0600 file in a private (0700) folder. One
 // Store per folder: its mutex orders reads and writes within the panel.

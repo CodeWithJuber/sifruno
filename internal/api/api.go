@@ -53,6 +53,7 @@ import (
 	"sifruno/internal/updates"
 	"sifruno/internal/usagedays"
 	"sifruno/internal/version"
+	"sifruno/internal/webhooks"
 	"sifruno/internal/whmsource"
 	"sifruno/internal/wizard"
 )
@@ -171,6 +172,9 @@ type Options struct {
 	// Alerts runs the checks and keeps the alert settings and findings
 	// (alerts.go). Nil answers 503 on its routes.
 	Alerts *alerts.Evaluator
+	// Webhooks tells an admin's other programs what happened (webhooks.go,
+	// webhook_events.go). Nil answers 503 on its routes.
+	Webhooks *webhooks.Service
 	// Outmail sends email through the admin's account (outgoing_email.go).
 	// Nil answers 503 on its routes.
 	Outmail *outmail.Mailer
@@ -280,6 +284,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerStatusPage(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerWebhooks(api, o)
 	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
 	registerCronMail(api, o)
@@ -334,6 +339,12 @@ func build(o Options) (http.Handler, *routeMux) {
 			// Also what a panel that stopped had left to hand over.
 			o.Wizard.GiveWith(giveWebsites(o.Operator))
 		}
+	}
+	if o.Webhooks != nil && o.Wizard != nil {
+		o.Wizard.MadeWith(websiteMade(o))
+	}
+	if o.Webhooks != nil && o.Backups != nil {
+		o.Backups.EndedWith(backupEnded(o))
 	}
 	collector := func() *serverinfo.Collector {
 		if o.Server != nil {
@@ -471,7 +482,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	}
 	// recorder writes one entry to the record of changes for each change
 	// whose principal the gate learned (activity.go).
-	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
+	recorder := &activityRecorder{store: o.Activity, events: eventSource{o.Webhooks, o.Operator}, mux: mux, api: api}
 	visits := newStatusVisits()
 	signIns := &activityRecorder{store: o.SignIns, address: true, mux: mux, api: api}
 	assistants := mcp.NewLimits()
@@ -521,7 +532,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			defer done()
 			watched := r
 			r = r.WithContext(operator.WithSignedIn(r.Context(), func(p operator.Principal) { noteActivity(watched, p) }))
-		} else if o.Activity != nil && !signsIn && activityChange(r) {
+		} else if (o.Activity != nil || o.Webhooks != nil) && !signsIn && activityChange(r) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
@@ -569,7 +580,7 @@ func build(o Options) (http.Handler, *routeMux) {
 		// The session routes check their own session; for the record, ask
 		// who a change there acts for, answering nothing (discardWriter).
 		// A token never gets here: the check above refused it.
-		if o.Activity != nil && isSessionPath(r.URL.Path) && activityChange(r) && sessionActs(r.URL.Path) {
+		if (o.Activity != nil || o.Webhooks != nil) && isSessionPath(r.URL.Path) && activityChange(r) && sessionActs(r.URL.Path) {
 			if p, ok := o.Operator.AuthorizePrincipal(&discardWriter{}, r, true); ok {
 				noteActivity(r, p)
 			}

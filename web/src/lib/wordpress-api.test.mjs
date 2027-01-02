@@ -536,6 +536,14 @@ test("the WHM login is sent once, only the chosen secret, and a certificate to c
       assert.equal(error.status, 0);
     });
   }
+  // A proxy that gave up waiting is no fault of this server's; an error of the panel's own is.
+  for (const [status, next] of [[502, /old server's address and port.*firewall/], [504, /firewall/], [500, /service log/]]) {
+    await withFetch(async (url) => url === "/api/v1/session" ? json(session) : new Response("<html></html>", { status }), async () => {
+      const error = await migrations.connectWHM(login, "token").catch((e) => e);
+      assert.match(error.next, next);
+      assert.match(error.why, new RegExp(`HTTP ${status}`));
+    });
+  }
   // An SSH source is not taken as a WHM connection.
   await withFetch(async (url) => url === "/api/v1/session" ? json(session) : json({ source: { ...source, via: "" }, accounts: [], certificate }), async () => {
     await assert.rejects(migrations.connectWHM(login, "token"), { status: 0 });

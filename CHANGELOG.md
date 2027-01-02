@@ -35,6 +35,13 @@
   seconds to list them, and the panel stopped waiting after three: Services then
   showed no start type, and an AI assistant was told that the services are not
   known. The panel now waits up to 20 seconds, beside its other readings.
+- **A restart no longer delays the certificate of a new domain.** A domain added
+  within an hour of a website's last certificate request gets its own when that
+  hour is over. A panel that restarted in between forgot this and came back up to
+  12 hours later; now it keeps to the time its log named.
+- **Move a website says more when a proxy gives up.** When a proxy in front of the
+  panel ended the wait for a slow old server, the page sent you to the log of this
+  server. It now says to check the old server's address, port and firewall.
 
 ## [0.9.12] - 2027-01-02
 

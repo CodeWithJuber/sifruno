@@ -396,6 +396,9 @@ function explainMove(status: number, detail: string): { why: string; next: strin
     case 404: return { why: detail || "That connection to the old server or that move is not known any more.", next: "Start again from Move a website here." };
     case 409: case 422: return { why: detail || "The server refused this step.", next: `Do what the message says, ${again}` };
     case 429: return { why: detail || "Too many requests in a short time.", next: `Wait a minute, ${again}` };
+    // The panel names what went wrong on the old server itself (422). These
+    // two come from a proxy in front of the panel that did not wait for it.
+    case 502: case 504: return { why: detail || `A proxy in front of this panel did not get its answer in time (HTTP ${status}). The old server may be slow to answer, or not reachable.`, next: `Check the old server's address and port, and that its firewall accepts connections from this server, ${again}` };
     case 503: return { why: detail || "The part of this server that moves websites is not available right now.", next: `Check that the Sifruno services are running, ${again}` };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: `Check the Sifruno service log, ${again}` };
   }

@@ -44,7 +44,7 @@ func documentOperator(a huma.API) {
 	viewAs.Description = "The customer an admin is viewing the panel as. While set, the session has only that customer's access, and the broker records its changes as admin:<name> as customer:<customer>."
 	schemas["OperatorSession"] = &huma.Schema{Type: "object", AdditionalProperties: false, Required: []string{"authenticated", "csrf_token", "expires_at"}, Properties: map[string]*huma.Schema{
 		"authenticated": {Type: "boolean", Enum: []any{true}}, "csrf_token": token(), "expires_at": {Type: "string", Format: "date-time"}, "username": sessionUser,
-		"role":           {Type: "string", Enum: []any{"admin", "customer"}, Description: "admin for the access key and admins; customer for a customer's login, which reaches only its own websites."},
+		"role":           {Type: "string", Enum: []any{"admin", "customer"}, Description: "Who signed in, not what the session may do: admin for the access key and admins; customer for a customer's login, which reaches only its own websites. It stays admin while an admin views the panel as a customer, and the session then has only that customer's access: see view_as, and offer what routes allows."},
 		"view_as":        viewAs,
 		"person":         {Type: "boolean", Description: "Present and true for the session of a person a customer added: it reaches that customer's websites, and does not manage its people."},
 		"reseller":       {Type: "boolean", Description: "Present and true for the session of a reseller's own login, and of an admin viewing the panel as it: GET /api/v1/session/my-customers answers it."},

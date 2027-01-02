@@ -1,0 +1,43 @@
+# 2027-01-02 dev VM run: proof.sh domain-certificates, with a panel that restarts within the hour: 22 passed, 0 failed
+# The panel and the Panel helper of branch claude/fix-qa-polish (ad46bedb, on main ac5cc86d).
+# The proof sets the time of the last request back by 61 minutes, so the hour is over when the panel starts again; the hour itself was not waited for.
+# The certificate of a website that gets more domains
+# 2027-01-02T14:59:01Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+
+## 1. A website
+PASS  the broker runs
+PASS  Pebble serves its directory
+PASS  the panel starts
+PASS  a website is made
+PASS  it answers over https, with the certificate the panel asked for
+PASS  the panel starts again
+PASS  the admin signs in
+
+## 2. A third domain while the second one's certificate is made
+PASS  the second domain is added
+PASS  its certificate is being made
+PASS  the third domain is added
+PASS  that changed the website
+PASS  while the certificate was still being made
+PASS  the certificate is installed all the same
+PASS  https on cert901941.proof.test
+PASS  https on second-cert901941.proof.test
+  the certificate names: cert901941.proof.test second-cert901941.proof.test
+PASS  the third domain is not on it yet
+PASS  it answers over http meanwhile
+PASS  the log says when the panel asks for it
+    acme: cert901941.proof.test, second-cert901941.proof.test (account 99dbe6f742b1cda2ddd37b0528252cfe): certificate installed, valid until 2027-04-02
+    acme: cert901941.proof.test, second-cert901941.proof.test, third-cert901941.proof.test (account 99dbe6f742b1cda2ddd37b0528252cfe): no certificate asked for: the last attempt was at 2027-01-02T15:00:10Z; the renewal check asks again from 2027-01-02T16:00:10Z
+
+## 3. The panel restarts within that hour
+  the last request is now 61 minutes ago: the hour is over, the 6 hours of the ordinary check are not
+PASS  the panel starts again
+PASS  at its first check, 2 minutes later, the third domain gets its certificate
+  15:04:07Z: the certificate names: cert901941.proof.test second-cert901941.proof.test third-cert901941.proof.test
+PASS  the other two still work
+PASS  and the panel remembers nothing more to ask for
+    acme: cert901941.proof.test, second-cert901941.proof.test (account 99dbe6f742b1cda2ddd37b0528252cfe): certificate installed, valid until 2027-04-02
+    acme: cert901941.proof.test, second-cert901941.proof.test, third-cert901941.proof.test (account 99dbe6f742b1cda2ddd37b0528252cfe): no certificate asked for: the last attempt was at 2027-01-02T15:00:10Z; the renewal check asks again from 2027-01-02T16:00:10Z
+    acme: cert901941.proof.test, second-cert901941.proof.test, third-cert901941.proof.test (account 99dbe6f742b1cda2ddd37b0528252cfe): certificate installed, valid until 2027-04-02
+
+RESULT: all checks passed

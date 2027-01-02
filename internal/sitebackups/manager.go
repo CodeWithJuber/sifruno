@@ -157,15 +157,41 @@ type state struct {
 	// LockCheckNight is the last night that checked add-only storage,
 	// LockCheckTries how often it did, and LockCheckAgain when it tries
 	// once more, nil when it has its answer or has given up.
-	LockCheckNight string                `json:"lock_check_night,omitempty"`
-	LockCheckTries int                   `json:"lock_check_tries,omitempty"`
-	LockCheckAgain *time.Time            `json:"lock_check_again,omitempty"`
-	LastPruneWeek  string                `json:"last_prune_week"`
-	LastDrillWeek  string                `json:"last_drill_week"`
-	DrillAfter     string                `json:"drill_after"`
-	LastDrill      *RestoreDrill         `json:"last_drill,omitempty"`
-	LastPrune      *BackupPrune          `json:"last_prune,omitempty"`
-	Sites          map[string]*siteState `json:"sites"`
+	LockCheckNight string     `json:"lock_check_night,omitempty"`
+	LockCheckTries int        `json:"lock_check_tries,omitempty"`
+	LockCheckAgain *time.Time `json:"lock_check_again,omitempty"`
+	// LastPruneWeek and LastDrillWeek are the last weeks whose clean-up and
+	// restore drill have ended, whether they succeeded or not. PruneStarts
+	// and DrillStarts count how often a week began one: a run that was cut
+	// off is begun again the next night, weeklyStarts times at most.
+	LastPruneWeek string                `json:"last_prune_week"`
+	LastDrillWeek string                `json:"last_drill_week"`
+	PruneStarts   weekStarts            `json:"prune_starts,omitzero"`
+	DrillStarts   weekStarts            `json:"drill_starts,omitzero"`
+	DrillAfter    string                `json:"drill_after"`
+	LastDrill     *RestoreDrill         `json:"last_drill,omitempty"`
+	LastPrune     *BackupPrune          `json:"last_prune,omitempty"`
+	Sites         map[string]*siteState `json:"sites"`
+}
+
+// weeklyStarts is how often a week begins its clean-up, and its restore
+// drill, when each time the server or the panel stops in the middle. It is not
+// every night, in case the work itself is what the server cannot bear.
+const weeklyStarts = 3
+
+// weekStarts counts the starts of one week's work.
+type weekStarts struct {
+	Week  string `json:"week"`
+	Count int    `json:"count"`
+}
+
+func (w weekStarts) more(week string) bool { return w.Week != week || w.Count < weeklyStarts }
+
+func (w weekStarts) next(week string) weekStarts {
+	if w.Week != week {
+		return weekStarts{week, 1}
+	}
+	return weekStarts{week, w.Count + 1}
 }
 
 // Site is what a site's Backups section shows besides its snapshots.
@@ -715,7 +741,8 @@ func restoredItemMessage(got hostaccounts.RestoreFileResult) string {
 }
 
 // drill runs one site's restore drill and records it as the server's last. The
-// weekly one does not wait for its turn: it answers false when it had none.
+// weekly one does not wait for its turn: it answers false when it had none, or
+// when the panel stopped in the middle of it, and records nothing.
 func (m *Manager) drill(ctx context.Context, a hostaccounts.Account, actor, reason string, weekly bool) bool {
 	d := RestoreDrill{AccountID: a.ID, Domain: a.Domain}
 	var got hostaccounts.DrillResult
@@ -730,7 +757,7 @@ func (m *Manager) drill(ctx context.Context, a hostaccounts.Account, actor, reas
 		err = m.inTurn(ctx, run)
 	}
 	switch {
-	case weekly && putOff(err):
+	case weekly && (putOff(err) || err != nil && errors.Is(ctx.Err(), context.Canceled)):
 		m.end(a.ID, nil)
 		return false
 	case err != nil:
@@ -845,7 +872,8 @@ func (m *Manager) nightlyOrder(sites []hostaccounts.Account, night string) []hos
 // copy of the server's own settings first, then,
 // once per ISO week, the prune and a drill of the next site in turn. On
 // add-only storage the night first has the lock checked, and nothing is
-// pruned. A site
+// pruned. A prune or drill that the server or the panel cut off runs again the
+// next night. A site
 // counts as done for the night when its backup has ended, failed or not,
 // and the night when every site has: a panel restarted mid-run goes on with
 // the sites not yet done. While a long restore, or a test copy on its way live,
@@ -948,19 +976,24 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 	t := m.target(ctx)
 	addOnly := t != nil && t.AppendOnly
 	m.mu.Lock()
-	prune, pruned := m.st.LastPruneWeek != week && !addOnly, m.st.LastPruneWeek
+	prune, starts := m.st.LastPruneWeek != week && !addOnly && m.st.PruneStarts.more(week), m.st.PruneStarts
 	if prune {
-		m.st.LastPruneWeek = week
+		m.st.PruneStarts = starts.next(week)
 		_ = m.save()
 	}
 	m.mu.Unlock()
 	if prune {
 		p := BackupPrune{}
 		got, err := m.broker.PruneBackups(ctx, hostaccounts.PruneInput{Reason: "Weekly prune: keep all of the last 7 days, 7 daily and 4 weekly"}, "scheduler")
+		if err != nil && ctx.Err() != nil {
+			// The panel is stopping: this clean-up did not end here, so the
+			// next night begins it again.
+			return
+		}
 		if putOff(err) {
 			// The next night does it, and the drill with it.
 			m.mu.Lock()
-			m.st.LastPruneWeek = pruned
+			m.st.PruneStarts = starts
 			_ = m.save()
 			m.mu.Unlock()
 			return
@@ -973,12 +1006,18 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 			p.Message = "Old backups were removed. Every one from the last 7 days is kept, and 4 weekly ones."
 		}
 		m.mu.Lock()
-		m.st.LastPrune = &p
+		m.st.LastPrune, m.st.LastPruneWeek = &p, week
 		_ = m.save()
 		m.mu.Unlock()
 	}
+	if ctx.Err() != nil {
+		return // the panel is stopping: the drill waits for the next night
+	}
+	// DrillAfter moves on with the start: after a drill that was cut off the
+	// next night takes the next site, so one site whose restore stops the
+	// server does not keep the others from their turn.
 	m.mu.Lock()
-	drill, drilled, after := m.st.LastDrillWeek != week && len(sites) > 0, m.st.LastDrillWeek, m.st.DrillAfter
+	drill, starts, after := m.st.LastDrillWeek != week && len(sites) > 0 && m.st.DrillStarts.more(week), m.st.DrillStarts, m.st.DrillAfter
 	var next hostaccounts.Account
 	if drill {
 		next = sites[0]
@@ -988,23 +1027,30 @@ func (m *Manager) RunDue(ctx context.Context, now time.Time) {
 				break
 			}
 		}
-		m.st.LastDrillWeek, m.st.DrillAfter = week, next.ID
-		_ = m.save()
 	}
 	m.mu.Unlock()
-	if drill {
-		if _, err := m.begin(next.ID, "drill", "scheduler"); err == nil {
-			site, cancel := context.WithTimeout(ctx, m.siteLimit)
-			ran := m.drill(site, next, "scheduler", "Weekly restore drill", true)
-			cancel()
-			if !ran {
-				m.mu.Lock()
-				m.st.LastDrillWeek, m.st.DrillAfter = drilled, after
-				_ = m.save()
-				m.mu.Unlock()
-			}
-		}
+	if !drill {
+		return
 	}
+	if _, err := m.begin(next.ID, "drill", "scheduler"); err != nil {
+		return // a job a person started is running: the next night does it
+	}
+	m.mu.Lock()
+	m.st.DrillStarts, m.st.DrillAfter = starts.next(week), next.ID
+	_ = m.save()
+	m.mu.Unlock()
+	site, cancel := context.WithTimeout(ctx, m.siteLimit)
+	ran := m.drill(site, next, "scheduler", "Weekly restore drill", true)
+	cancel()
+	m.mu.Lock()
+	switch {
+	case ran:
+		m.st.LastDrillWeek = week
+	case ctx.Err() == nil:
+		m.st.DrillStarts, m.st.DrillAfter = starts, after
+	}
+	_ = m.save()
+	m.mu.Unlock()
 }
 
 // StatePath is where the panel keeps the state file.

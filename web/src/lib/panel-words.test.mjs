@@ -56,7 +56,8 @@ const allowed = [
   { file: "Dashboard.tsx", text: "Turned off", why: "a service's start mode on the Server page (systemd 'disabled'), not a website or a login" },
   { file: "WebsiteLayout.tsx", text: "(login turned off)", why: "names Customers.tsx's menu item 'Turn off sign-in', which this list does not own; both change together" },
   { file: "lib/customers-api.ts", text: "Sign-in turned off", why: "the state of Customers.tsx's 'Turn off sign-in'; both change together" },
-  { file: "lib/customer-websites.ts", text: "Turn off sign-in, in this row's menu", why: "names the menu item in Customers.tsx by its label" },
+  { file: "lib/customer-websites.ts", text: "Turn off sign-in, in this row's menu", why: "names the menu item in Customers.tsx by its label" },  { file: "lib/updates-api.ts", text: "systemctl reset-failed sifruno-broker; systemctl restart sifruno-broker", why: "a command to copy, which has to name the service as systemd knows it" },
+  { file: "lib/updates-api.ts", text: "journalctl -u sifruno-broker -n 20 --no-pager", why: "a command to copy, which has to name the service as systemd knows it" },
 ];
 
 const readable = /^(aria-label|aria-description|title|placeholder|alt|label|summary|description|what|why|next|note|hint|busyLabel|retryLabel)$/;

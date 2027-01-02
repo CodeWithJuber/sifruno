@@ -32,6 +32,10 @@
   were noted as done when they began, so a restart in the middle left them out
   until the week after. The next night now runs them, three times in one week at
   most.
+- **A deleted website no longer holds up the backups of the others.** When
+  putting a test copy live had stopped halfway and the website was then deleted,
+  every start of the Panel helper in the next eight hours kept all backups,
+  restores and changes to the backup storage waiting for ten minutes.
 
 ## [0.9.11] - 2027-01-02
 

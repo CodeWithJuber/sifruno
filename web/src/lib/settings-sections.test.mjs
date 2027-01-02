@@ -26,8 +26,10 @@ test("the page's sections, in its order, each with the id its address names and 
     ["your-business", "Your business", "your-business-heading"],
     ["brand", "Brand customers see", "brand-heading"],
     ["customer-notice", "Notice to customers", "customer-notice-heading"],
+    ["status-page", "Status page", "status-page-heading"],
     ["alerts", "Alerts", "alerts-heading"],
     ["ai-help", "AI help", "ai-help-heading"],
+    ["ai-assistants", "AI assistants", "ai-assistants-heading"],
     ["customers-php", "What customers may change", "customers-php-heading"],
     ["terminals", "Terminals on websites", "terminals-heading"],
     ["panel-address", "Panel address", "panel-address-heading"],
@@ -40,10 +42,11 @@ test("the page's sections, in its order, each with the id its address names and 
   assert.match(read("./php-limits-api.ts"), new RegExp(`readRoute = "${sections.sectionById("customers-php").needs}"`));
   assert.match(read("./terminal-api.ts"), new RegExp(`readRoute = "${sections.sectionById("terminals").needs}"`));
   assert.match(read("./terminal-api.ts"), /terminalsSection = "terminals"/);
+  assert.match(read("./assistants-api.ts"), new RegExp(`readRoute = "${sections.sectionById("ai-assistants").needs}"`));
 });
 
 test("which sections a viewer gets: Alerts only where its route is allowed", () => {
-  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "alerts", "ai-help", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
+  assert.deepEqual(sections.sectionsFor(() => true).map((s) => s.id), ["your-business", "brand", "customer-notice", "status-page", "alerts", "ai-help", "ai-assistants", "customers-php", "terminals", "panel-address", "ai-spending", "other-settings"]);
   assert.deepEqual(sections.sectionsFor((route) => customerRoutes.has(route)).map((s) => s.id), ["your-business", "ai-spending", "other-settings"]);
   assert.ok(!customerRoutes.has(alertsRead), "a customer's session (and an admin viewing as one) may not read alerts");
 });
@@ -76,7 +79,7 @@ const customer = { pages: pages.visiblePages("customer"), placeLabel: (p) => pag
 
 test("Ctrl+K: an admin finds each section by its words, and Enter opens Settings there", () => {
   for (const [query, section] of [["Alerts", "alerts"], ["Webhook", "alerts"], ["Your business", "your-business"], ["Support email", "your-business"], ["AI spending", "ai-spending"],
-    ["alert settings", "alerts"], ["business name", "your-business"], ["phone", "your-business"], ["notifications", "alerts"]]) {
+    ["alert settings", "alerts"], ["business name", "your-business"], ["phone", "your-business"], ["notifications", "alerts"], ["MCP", "ai-assistants"], ["assistant", "ai-assistants"]]) {
     const first = firstFor(admin, query);
     assert.deepEqual(first && { id: first.id, to: first.to, toHash: first.toHash, toSearch: first.toSearch }, { id: `settings-${section}`, to: "/settings", toHash: section, toSearch: undefined }, query);
     assert.equal(first.hint, "Settings");

@@ -24,10 +24,12 @@ import (
 	"sifruno/internal/compat"
 	"sifruno/internal/customernotice"
 	"sifruno/internal/gitauto"
+	"sifruno/internal/gitpreviews"
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/mailmove"
 	"sifruno/internal/malwareweekly"
+	"sifruno/internal/mcp"
 	"sifruno/internal/operator"
 	"sifruno/internal/outmail"
 	"sifruno/internal/owncert"
@@ -42,6 +44,7 @@ import (
 	"sifruno/internal/siteterminal"
 	"sifruno/internal/siteuse"
 	"sifruno/internal/spacemail"
+	"sifruno/internal/statuspage"
 	"sifruno/internal/suspendnote"
 	"sifruno/internal/trail"
 	"sifruno/internal/updates"
@@ -139,6 +142,10 @@ type Options struct {
 	// CustomerNotice keeps the admin's notice to every customer
 	// (customer_notice.go). Nil answers 503 on its routes.
 	CustomerNotice *customernotice.Store
+	// StatusPage is the page that tells anyone whether the services work,
+	// once an admin turned it on (status_page.go). Nil: there is none, and
+	// the routes that set it answer 503.
+	StatusPage *statuspage.Page
 	// SecurityAdvice keeps which checks of the Security page's first card an
 	// admin set aside, and why (security_advice.go). Nil: every check counts,
 	// and setting one aside answers 503.
@@ -162,6 +169,9 @@ type Options struct {
 	// finds something (website_malware.go); off until an admin turns it
 	// on. Nil answers 503 on its route.
 	MalwareWeekly *malwareweekly.Weekly
+	// Assistants keeps whether an AI assistant may connect at /mcp (mcp.go).
+	// Without it none may, and its setting answers 503.
+	Assistants *mcp.Store
 	// AIHelp keeps the service that explains error logs (ai_help.go); off
 	// until an admin turns it on. Nil answers 503 on its routes.
 	// AIHelpClient makes the requests; nil is a client with no more limits
@@ -193,6 +203,9 @@ type Options struct {
 	// GitAuto deploys new commits by itself for the websites that ask for it
 	// (website_git.go). Nil: it cannot be turned on.
 	GitAuto *gitauto.Runner
+	// GitPreviews makes previews of pull requests (website_git_previews.go).
+	// Nil: they cannot be turned on.
+	GitPreviews *gitpreviews.Runner
 	// Terminals holds the terminals admins have open on websites
 	// (website_terminal.go). Nil answers 503 on its routes.
 	Terminals *siteterminal.Hub
@@ -244,11 +257,14 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerHostContact(api, o)
 	registerBrand(api, o)
 	registerCustomerNotice(api, o)
+	registerStatusPage(api, o)
 	registerPlans(api, o)
 	registerAlerts(api, o)
+	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
+	registerMCPSetting(api, o)
 	registerActivity(api, o)
 	registerLook(api, o)
 	registerServers(api, o)
@@ -433,8 +449,11 @@ func build(o Options) (http.Handler, *routeMux) {
 	// recorder writes one entry to the record of changes for each change
 	// whose principal the gate learned (activity.go).
 	recorder := &activityRecorder{store: o.Activity, mux: mux, api: api}
+	visits := newStatusVisits()
 	signIns := &activityRecorder{store: o.SignIns, address: true, mux: mux, api: api}
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	assistants := mcp.NewLimits()
+	var handler http.Handler
+	handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if h, _, err := net.SplitHostPort(host); err == nil {
 			host = h
@@ -448,7 +467,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			return
 		}
 		if origin := r.Header.Get("Origin"); origin != "" && !origins[origin] && !(remote && origin == "https://"+r.Host) {
-			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+			if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 				operator.WriteError(w, 403, "origin_not_allowed", "Origin not allowed")
 				return
 			}
@@ -463,6 +482,12 @@ func build(o Options) (http.Handler, *routeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		// An AI assistant (mcp.go), while an admin has that on. What it asks
+		// comes back here as a request of its own.
+		if assistantsAt(r, o) {
+			serveMCP(w, r, o, assistants, handler)
+			return
+		}
 		// A change is watched from here on: the gate notes its principal
 		// when it learns it (noteActivity), and the deferred call records
 		// one entry with the status answered. Without a principal, nothing.
@@ -477,6 +502,11 @@ func build(o Options) (http.Handler, *routeMux) {
 			var done func()
 			w, r, done = recorder.watch(w, r)
 			defer done()
+		}
+		// The status page is for everyone while it is on, signed in or not
+		// (status_page_public.go).
+		if serveStatusPage(w, r, o, visits) {
+			return
 		}
 		if !customerScope(w, r, mux, o) {
 			return
@@ -495,7 +525,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			}
 		}
 		mutation := r.Method != http.MethodGet && r.Method != http.MethodHead
-		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
+		allowedMutation := allowedSiteMutation(r) || allowedAccountMutation(r) || allowedWizardMutation(r) || allowedDatabaseMutation(r) || allowedBackupMutation(r) || allowedCronMutation(r) || allowedPHPSettingsMutation(r) || allowedPHPLimitsMutation(r) || allowedWordPressUpdateMutation(r) || allowedWordPressLoginMutation(r) || allowedDNSMutation(r) || allowedEmailMutation(r) || allowedSFTPKeysMutation(r) || allowedFileMutation(r) || allowedGitMutation(r) || allowedTerminalMutation(r) || allowedSessionMutation(r) || allowedUpdatesMutation(r) || allowedHostingServicesMutation(r) || allowedMailQueueMutation(r) || allowedSecurityMutation(r) || allowedHostContactMutation(r) || allowedBrandMutation(r) || allowedCustomerNoticeMutation(r) || allowedStatusPageMutation(r) || allowedAlertsMutation(r) || allowedAIHelpMutation(r) || allowedMCPSettingMutation(r) || allowedServersMutation(r) || allowedContainerMutation(r)
 		if mutation && strings.HasPrefix(r.URL.Path, "/api/") && !allowedMutation {
 			w.Header().Set("Allow", "GET, HEAD")
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -505,7 +535,7 @@ func build(o Options) (http.Handler, *routeMux) {
 			operator.WriteError(w, 403, "token_not_allowed", "An API token cannot use this part of the panel API. Sign in to the panel in a browser to do this.")
 			return
 		}
-		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
+		if isSitePath(r.URL.Path) || isAccountPath(r.URL.Path) || isWizardPath(r.URL.Path) || isSessionPath(r.URL.Path) || isUpdatesPath(r.URL.Path) || isHostingServicesPath(r.URL.Path) || isMailQueuePath(r.URL.Path) || isSecurityPath(r.URL.Path) || isHostContactPath(r.URL.Path) || isBrandPath(r.URL.Path) || isCustomerNoticePath(r.URL.Path) || isStatusPagePath(r.URL.Path) || isAlertsPath(r.URL.Path) || isAIHelpPath(r.URL.Path) || isMCPSettingPath(r.URL.Path) || isActivityPath(r.URL.Path) || isPanelAddressPath(r.URL.Path) || isServersPath(r.URL.Path) {
 			if o.Operator == nil {
 				operator.WriteError(w, 503, "operator_unavailable", "Operator authentication unavailable")
 				return
@@ -775,6 +805,23 @@ func build(o Options) (http.Handler, *routeMux) {
 				}
 			}
 		}
+		if isStatusPagePath(r.URL.Path) {
+			// An admin's own session; the customer table refuses a
+			// restricted one on all of them (adminOnly). Each POST also needs
+			// Origin and CSRF and only its own keys, rechecked after the body
+			// is read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSONWithin(w, r, statusPageFields[r.URL.Path], maxStatusPageBody) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
 		if isAlertsPath(r.URL.Path) {
 			// An admin's own session; the customer table refuses a
 			// restricted one on all three (adminOnly). Each POST also needs
@@ -813,6 +860,22 @@ func build(o Options) (http.Handler, *routeMux) {
 			// A model may take 60 seconds.
 			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(75 * time.Second))
 		}
+		if isMCPSettingPath(r.URL.Path) {
+			// As the alerts routes: an admin's own session, and for the POST
+			// Origin, CSRF and only its own keys, rechecked after the body is
+			// read.
+			if r, ok = admit(w, r, mutation); !ok {
+				return
+			}
+			if mutation {
+				if !prepareStrictJSON(w, r, mcpSettingFields) {
+					return
+				}
+				if r, ok = admit(w, r, true); !ok {
+					return
+				}
+			}
+		}
 		if isServersPath(r.URL.Path) {
 			// An admin's own session; each POST also needs Origin and CSRF
 			// and only its own keys, rechecked after the body is read.
@@ -827,8 +890,8 @@ func build(o Options) (http.Handler, *routeMux) {
 					return
 				}
 			}
-			// The other servers have 5 seconds to answer.
-			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(20 * time.Second))
+			// As long as the other servers have to answer.
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serversAnswerWait(r)))
 		}
 		if isActivityPath(r.URL.Path) {
 			// An admin's own session reads it; the customer table refuses a
@@ -869,6 +932,8 @@ func build(o Options) (http.Handler, *routeMux) {
 // jobs run on this server and can reach 127.0.0.1. The WHM transport checks
 // its own credentials on loopback and has its own listener, so over HTTPS it
 // is not found.
+// The status page, while an admin has it on, is answered before this gate
+// (serveStatusPage).
 func apiAdmitted(w http.ResponseWriter, r *http.Request, op *operator.Manager, mux *routeMux, remote bool) bool {
 	path := r.URL.Path
 	for _, prefix := range []string{"/json-api", "/execute", "/cpsess", "/scripts/", "/usr/local/cpanel/"} {

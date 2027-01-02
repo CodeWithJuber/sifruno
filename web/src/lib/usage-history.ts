@@ -94,7 +94,7 @@ export async function getUsageHistory(accountId: string, options: { signal?: Abo
 
 // The server's dates are days of its calendar, so they are written as they
 // are, whatever this browser's time zone.
-const written = (at: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, { timeZone: "UTC", ...options }).format(at);
+const written = (at: number, options: Intl.DateTimeFormatOptions) => (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(globalThis.panelLocale, { timeZone: "UTC", ...options }).format(at));
 
 // One bar's place. disk and traffic undefined: nothing was written down.
 export interface Slot { key: string; label: string; long: string; disk?: number; traffic?: number; note?: string }

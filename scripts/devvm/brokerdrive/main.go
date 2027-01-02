@@ -34,7 +34,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	socket := global.String("socket", "", "Absolute path of the broker's Unix socket")
 	actor := global.String("actor", "devvm proof", "Actor recorded in the broker journal")
 	if global.Parse(args) != nil || *socket == "" || global.NArg() == 0 {
-		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
+		fmt.Fprintln(stderr, "usage: brokerdrive --socket PATH [--actor NAME] capability|list|create|state|plan|ssh-keys|show-keys|web|temporary-https|certificate|domains|show-domains|secure|wordpress|public-html|delete|abandon-create|finish-delete|cron|set-cron|log|usage|usage-all|backup-status|backup-target|backup-password|backup-password-saved|backup|backups|backup-open|backup-lock-check|old-websites|restore-old|server-copy|restore|drill|prune|files-list|files-read|files-write|files-upload|files-download|files-mkdir|files-rename|files-delete|files-mode|files-extract|files-compress|files-copy|dns-show|dns-enable|dns-set|dns-nameservers|dns-sign|dns-unsign|dns-disable|email-show|email-enable|email-allowance|email-disable|mailbox-create|mailbox-password|mailbox-quota|mailbox-delete|forwarder-create|forwarder-change|forwarder-delete|catch-all|mailbox-settings|mailbox-reply|mailbox-spam|mail-certificate-show|mail-certificate [flags]")
 		return 2
 	}
 	service := hostaccounts.NewClient(*socket)
@@ -47,7 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		// A certificate is asked for, validated and installed: the issue
 		// alone may take three minutes, the install six.
 		timeout = 12 * time.Minute
-	case "create", "web", "temporary-https", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backup-open", "backups", "old-websites":
+	case "create", "web", "temporary-https", "certificate", "domains", "delete", "abandon-create", "finish-delete", "state", "plan", "backup-target", "backup-open", "backup-lock-check", "backups", "old-websites":
 		// A state change of a live site re-applies the site list too, and
 		// so does a plan change of its limits. A create writes the slice
 		// limits and may reload systemd first. An abandon of a create and a
@@ -124,6 +124,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	// to this file, never to the output.
 	passwordOut := command.String("password-out", "", "File (0600) that receives the repository password when it is shown (backup-target, backup-password)")
 	repositoryPasswordFile := command.String("password-file", "", "File holding the saved repository password (backup-open) or a mailbox's password (mailbox-create, mailbox-password)")
+	appendOnly := command.Bool("append-only", false, "Storage this server can only add to (backup-target, backup-open)")
 	replace := command.Bool("replace", false, "Use this storage in place of the one set up with another password (backup-open)")
 	oldID := command.String("old-id", "", "Account ID the old website had (restore-old)")
 	snapshot := command.String("snapshot", "", "Snapshot ID (restore, restore-old)")
@@ -362,7 +363,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		result = installed
-	case "backup-status", "backup-target", "backup-open", "backup-password", "backup-password-saved", "backup", "backups", "old-websites", "restore", "restore-old", "server-copy", "drill", "prune":
+	case "backup-status", "backup-target", "backup-open", "backup-password", "backup-password-saved", "backup-lock-check", "backup", "backups", "old-websites", "restore", "restore-old", "server-copy", "drill", "prune":
 		backups, ok := service.(hostaccounts.BackupService)
 		if !ok {
 			fmt.Fprintln(stderr, "this client has no backup surface")
@@ -382,7 +383,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 				return 2
 			}
 			var saved hostaccounts.BackupTargetResult
-			saved, err = backups.SetBackupTarget(ctx, hostaccounts.BackupTargetInput{Host: *host, Port: *port, User: *user, Path: *path, KnownHosts: string(known), Reason: *reason}, *actor)
+			saved, err = backups.SetBackupTarget(ctx, hostaccounts.BackupTargetInput{Host: *host, Port: *port, User: *user, Path: *path, KnownHosts: string(known), AppendOnly: *appendOnly, Reason: *reason}, *actor)
 			if err == nil && saved.Password != "" {
 				if writeErr := os.WriteFile(*passwordOut, []byte(saved.Password+"\n"), 0600); writeErr != nil {
 					fmt.Fprintln(stderr, "write the password file:", writeErr)
@@ -399,7 +400,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 				fmt.Fprintln(stderr, "backup-open needs --known-hosts-file and --password-file")
 				return 2
 			}
-			result, err = backups.OpenBackupTarget(ctx, hostaccounts.BackupOpenInput{Host: *host, Port: *port, User: *user, Path: *path, KnownHosts: string(known), Password: strings.TrimSpace(string(password)), Replace: *replace, Reason: *reason}, *actor)
+			result, err = backups.OpenBackupTarget(ctx, hostaccounts.BackupOpenInput{Host: *host, Port: *port, User: *user, Path: *path, KnownHosts: string(known), AppendOnly: *appendOnly, Password: strings.TrimSpace(string(password)), Replace: *replace, Reason: *reason}, *actor)
+		case "backup-lock-check":
+			result, err = backups.CheckBackupLock(ctx, hostaccounts.BackupLockInput{Reason: *reason}, *actor)
 		case "old-websites":
 			result, err = backups.OldWebsites(ctx)
 		case "restore-old":

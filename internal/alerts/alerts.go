@@ -44,7 +44,9 @@ const (
 	KindAIHelp = "ai-help"
 )
 
-// The thresholds, as the Settings page states them. WebsiteDiskNearPercent
+// The thresholds, as the Settings page states them. The three percents are
+// where an alert starts until an admin sets others (limits.go).
+// WebsiteDiskNearPercent
 // is the panel's own line for a website's disk: usageWarningPercent in
 // web/src/lib/site-tools-api.ts, where the website's disk gauge turns and
 // its Overview says it is getting full. WebsiteTrafficNearPercent is

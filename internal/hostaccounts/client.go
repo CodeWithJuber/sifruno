@@ -541,6 +541,21 @@ func (c *client) OpenBackupTarget(ctx context.Context, in BackupOpenInput, actor
 	return out, err
 }
 
+// CheckBackupLock asks an append-only storage now whether this server could
+// delete there. The answer is in the status's Lock, also when the storage
+// was not reached; an SFTP storage is a *BackupError.
+func (c *client) CheckBackupLock(ctx context.Context, in BackupLockInput, actor string) (BackupStatus, error) {
+	if !validText(in.Reason, 500) || !validText(actor, 120) {
+		return BackupStatus{}, ErrInvalid
+	}
+	var out BackupStatus
+	err := c.send(ctx, c.slow, "POST", "/v1/backup/lock-check", struct {
+		Input BackupLockInput `json:"input"`
+		Actor string          `json:"actor"`
+	}{in, actor}, &out, maxResponseBytes)
+	return out, err
+}
+
 // ShowBackupPassword reads the repository password again. The broker gives
 // it only while a target is set and the admin has not confirmed saving it;
 // after that it answers ErrConflict.

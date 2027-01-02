@@ -300,7 +300,7 @@ function Question({ username, people, rows, missing, changes, earlier, choices, 
       <div className="wrap-anywhere text-muted-foreground" data-testid="close-order-line">{orderLine(backups, deleting.length)}</div>
       {deleting.length > 0 && <div className="wrap-anywhere text-muted-foreground" data-testid="close-check-line">{checkLine}</div>}
       <Field data-invalid={error ? true : undefined} className="min-w-0">
-        <FieldLabel htmlFor={`${ids}-typed`} className="flex-wrap gap-x-1">Type <span className="font-mono wrap-anywhere" translate="no">{username}</span> to confirm</FieldLabel>
+        <FieldLabel htmlFor={`${ids}-typed`}><span>Type <span className="font-mono wrap-anywhere" translate="no">{username}</span> to confirm</span></FieldLabel>
         <Input id={`${ids}-typed`} ref={fieldRef} type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={64} translate="no"
           aria-label={confirmFieldLabel(username)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${ids}-typed-error` : undefined}
           value={typed} onChange={(event) => { setTyped(event.target.value.trim()); setReset(false); if (error) setError(""); }} data-testid="close-typed" />

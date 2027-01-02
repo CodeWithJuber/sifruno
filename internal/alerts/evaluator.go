@@ -28,6 +28,8 @@ type Evaluator struct {
 	// Alerts by email (email.go); both nil when the panel has none.
 	email  *EmailStore
 	mailer Mailer
+	// The limits an admin sets (limits.go); nil when the panel keeps none.
+	limits *LimitStore
 }
 
 // NewEvaluator joins the store, the checks and the sender. server is the
@@ -42,6 +44,13 @@ func NewEvaluator(store *Store, checks []Check, send Deliverer, server string, l
 
 // Store is where the settings and findings are kept.
 func (e *Evaluator) Store() *Store { return e.store }
+
+// UseLimits says where the limits the checks go by are kept. Call it before
+// Run.
+func (e *Evaluator) UseLimits(limits *LimitStore) { e.limits = limits }
+
+// Limits is where the limits are kept; nil when the panel keeps none.
+func (e *Evaluator) Limits() *LimitStore { return e.limits }
 
 // Run evaluates FirstRun after it starts and then every Interval, until ctx
 // ends.

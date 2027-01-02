@@ -168,7 +168,7 @@ for a in json.load(sys.stdin):
     for what in "has used [0-9]*% of its disk space" "has used all of its disk space"; do
       check "one email to the customer: its website $what" test "$(grep -cE "made-$domain $what" <<<"$listed")" = 1
     done
-    for file in outmail/settings.json alerts/email.json customer-mail/space.json; do
+    for file in outmail/settings.json alerts/email.json alerts/limits.json customer-mail/space.json; do
       check "$file is sifpanel's and private (0600)" test "$(stat -c '%U %a' "$dir/state/$file" 2>/dev/null)" = "sifpanel 600"
     done
     check "the mail password is in no log of the panel" bash -c "! grep -qFf '$dir/mail.password' '$dir/panel.log'"

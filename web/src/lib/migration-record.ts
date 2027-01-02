@@ -111,7 +111,7 @@ export function certificateNote(m: Pick<MigrationRecord, "certificate">, locale?
   const follows = "Once these records point here, the panel gets the website's certificate by itself, usually within the hour, when certificates are set up on this server.";
   const c = m.certificate;
   if (c?.copied) {
-    const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(c.not_after));
+    const date = (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(c.not_after)));
     return `The website already answers https on this server, with the certificate copied from the old server, valid until ${date}. Once these records point here, the panel replaces it with a Let's Encrypt certificate before it runs out.`;
   }
   const meanwhile = "Until then the website uses http.";

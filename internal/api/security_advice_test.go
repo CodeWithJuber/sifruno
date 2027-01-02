@@ -200,6 +200,28 @@ func TestSecurityAdviceReadsEverySource(t *testing.T) {
 	}
 }
 
+// Storage that was found not locked needs work until a check finds it
+// locked: one that did not get through says nothing new.
+func TestSecurityAdviceKeepsNotLocked(t *testing.T) {
+	r := adviceFixture(t)
+	at := time.Now().UTC()
+	before := at.Add(-24 * time.Hour)
+	for _, c := range []struct {
+		lock hostaccounts.BackupLock
+		code string
+	}{
+		{hostaccounts.BackupLock{State: hostaccounts.NotLocked, Why: "deleted", CheckedAt: &at, NotLockedAt: &at}, "not_locked"},
+		{hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "timeout", CheckedAt: &at, NotLockedAt: &before}, "not_locked"},
+		{hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "timeout", CheckedAt: &at, LockedAt: &before}, "recent"},
+		{hostaccounts.BackupLock{State: hostaccounts.Locked, CheckedAt: &at, LockedAt: &at}, "recent"},
+	} {
+		r.storage.lock = &c.lock
+		if got := r.read(t).check(t, securityadvice.Backups); got.Code != c.code {
+			t.Errorf("%+v: %s, want %s", c.lock, got.Code, c.code)
+		}
+	}
+}
+
 // Each source changed to what makes its check bad.
 func TestSecurityAdviceSaysWhatNeedsWork(t *testing.T) {
 	r := adviceFixture(t)

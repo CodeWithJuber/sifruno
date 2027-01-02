@@ -121,7 +121,7 @@ func TestLookReading(t *testing.T) {
 		}
 		slices.Sort(keys)
 		// $schema is added to every answer and names the address asked.
-		allowed := []string{"$schema", "disk", "memory", "name", "update", "version", "website.attention", "website.domain", "website.id", "website.state", "website_count", "websites", "websites_known"}
+		allowed := []string{"$schema", "disk", "memory", "name", "offers", "update", "version", "website.attention", "website.domain", "website.id", "website.state", "website_count", "websites", "websites_known"}
 		for _, key := range slices.Compact(keys) {
 			if !slices.Contains(allowed, key) {
 				t.Errorf("%s: the reading holds %q: say in internal/servers why it may leave the server", name, key)

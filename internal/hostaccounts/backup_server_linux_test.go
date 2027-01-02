@@ -270,7 +270,7 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 	if _, _, err := was.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := was.SetTarget(ctx, target); err != nil {
+	if _, _, err := was.SetTarget(ctx, target); err != nil {
 		t.Fatal(errorDetail(err))
 	}
 	old, err := was.BackupServer(ctx, target, state)
@@ -284,12 +284,11 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 	if _, _, err := e.Status(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.OpenTarget(ctx, target, password); err != nil {
+	if _, err := e.OpenTarget(ctx, target, password); err != nil {
 		t.Fatal(errorDetail(err))
 	}
-	// The new server's copies count by themselves: of the three it makes
-	// today restic keeps its first and its last, and the old server's one
-	// stays.
+	// Clean-up keeps every copy of the last 7 days: the three the new server
+	// makes today, and the old server's one.
 	var own []string
 	for range 3 {
 		made, err := e.BackupServer(ctx, target, state)
@@ -298,7 +297,7 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 		}
 		own = append(own, made.ID)
 	}
-	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 1 {
+	if got, err := e.Prune(ctx, target); err != nil || got.Removed != 0 {
 		t.Fatalf("prune: %+v %v", got, errorDetail(err))
 	}
 	raw, server, err := e.serverCopies(ctx, target)
@@ -306,8 +305,8 @@ func TestAnotherServersCopyComesBack(t *testing.T) {
 		t.Fatal(errorDetail(err))
 	}
 	copies, err := parseServerCopies(raw, server)
-	if err != nil || len(copies) != 3 || copies[0].ID != own[2] || !copies[0].ThisServer || copies[1].ID != own[0] || !copies[1].ThisServer ||
-		copies[2].ID != old.ID || copies[2].ThisServer || copies[2].Bytes != old.Bytes || old.Bytes == 0 {
+	if err != nil || len(copies) != 4 || copies[0].ID != own[2] || !copies[0].ThisServer || copies[1].ID != own[1] || !copies[1].ThisServer || copies[2].ID != own[0] || !copies[2].ThisServer ||
+		copies[3].ID != old.ID || copies[3].ThisServer || copies[3].Bytes != old.Bytes || old.Bytes == 0 {
 		t.Fatalf("copies %+v, made %+v, %v", copies, old, err)
 	}
 	to := filepath.Join(t.TempDir(), "old-server")

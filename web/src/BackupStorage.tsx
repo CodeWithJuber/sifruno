@@ -8,10 +8,11 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusLight } from "@/components/ui/status-light";
@@ -20,11 +21,12 @@ import type { BackupStatus, FailedBackup, NamedLine } from "@/lib/backup-status"
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { useLeaveGuard } from "@/lib/leave-guard";
 import { nightlyInstant } from "@/lib/people";
-import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, openBackupStorage, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, targetChecks, checkBackupPassword } from "@/lib/site-backups-api";
+import { canClosePassword, confirmBackupPasswordSaved, formFromTarget, getBackupStorage, getSiteBackups, openBackupStorage, passwordFrom, pollIntervalMs, retention, saveBackupStorage, showBackupPassword, startDrill, checkTarget, checkBackupPassword } from "@/lib/site-backups-api";
 import type { BackupStorage as Storage, DrillRecord, TargetField, TargetForm } from "@/lib/site-backups-api";
 import { listWebsites } from "@/lib/websites-api";
 import type { Website } from "@/lib/websites-api";
 import { CopyButton, panel, problemFrom, PruneSummary, TechnicalDetails } from "@/BackupParts";
+import { LockedKeepRow, LockedKeyLines, StorageLockRow } from "@/BackupLock";
 import { ProblemAlert } from "@/components/problem-alert";
 import { OldWebsites } from "@/OldWebsites";
 import { ServerCopy } from "@/ServerCopy";
@@ -38,7 +40,9 @@ import { useShell } from "@/shell/context";
 // how long they are kept, the restore test and the server's own settings
 // (ServerCopy.tsx); getting a lost server back (OldWebsites.tsx) and how
 // backups work open on a press. Setting or changing the storage is a dialog
-// with the server's key as its first step. The password arrives in the
+// with the kind of storage and the server's key as its first steps. On
+// storage this server can only add to, two rows more say whether that was
+// found to be so and how old backups go there (BackupLock.tsx). The password arrives in the
 // answer to a save, and can be shown again, until the admin confirms it is
 // saved: the dialog stays until the server has recorded that, and the page
 // keeps the password only while it is open. The same dialog opens storage
@@ -89,7 +93,10 @@ function useBackupStorage() {
   const saved = (result: Saved) => {
     setStorage(result.storage);
     if (result.opened) setOpenedOld(true);
-    setNotice(result.opened ? `The backups in ${result.path} are open. This server's own backups go there too from now on.` : result.initialized ? `Saved. Backups go to ${result.path}.` : `Saved. The backups already in ${result.path} open with this server's password.`);
+    const done = result.opened ? `The backups in ${result.path} are open. This server's own backups go there too from now on.` : result.initialized ? `Saved. Backups go to ${result.path}.` : `Saved. The backups already in ${result.path} open with this server's password.`;
+    // Storage found not locked is never saved, so what is left is not known.
+    const lock = result.storage.lock;
+    setNotice(!lock ? done : lock.state === "locked" ? `${done} This server cannot delete there: it tried, and was refused.` : `${done} Whether this server can delete there is not known yet: see below.`);
     if (result.password) setPassword(result.password);
   };
   const passwordSaved = (confirmed: Storage) => {
@@ -218,8 +225,16 @@ function FieldProblem({ id, message }: { id: string; message?: string }) {
 
 const order: TargetField[] = ["host", "port", "user", "path", "known_hosts"];
 
-// Setting or changing the storage: the server's key first (it must be on
-// the storage server before the check can sign in), then where to sign in.
+// The two kinds of storage, and what each means for whoever breaks in.
+const storageKinds = [
+  { value: "sftp", title: "Ordinary storage (SFTP)", about: "This server adds backups and removes old ones. Whoever breaks into this server can delete them all." },
+  { value: "locked", title: "Storage this server can only add to", about: "This server cannot delete backups there, and neither can whoever breaks into it. The storage server needs rclone, a folder that holds only the backups, and its own clean-up." },
+] as const;
+
+// Setting or changing the storage: its kind, the server's key (it must be
+// on the storage server before the check can sign in), then where to sign
+// in. For storage this server can only add to, the key's line holds the
+// folder, so where comes before the key.
 // Checks run when a field is left and on save; focus goes to the first
 // problem. The form keeps its values while the dialog is open.
 //
@@ -234,18 +249,27 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
   const [replaceError, setReplaceError] = useState<string>();
   const passwordRef = useRef<HTMLInputElement>(null);
   const replacing = opening && storage.configured;
+  const addOnly = values.append_only === true;
   const [errors, setErrors] = useState<Partial<Record<TargetField, string>>>({});
   const touched = useRef(new Set<TargetField>());
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const fields = useRef<Partial<Record<TargetField, HTMLInputElement | HTMLTextAreaElement | null>>>({});
 
-  const check = (field: TargetField, value: string) => targetChecks[field](field === "known_hosts" ? value : value.trim());
+  const check = (field: TargetField, value: string, form = values) => checkTarget(field, field === "known_hosts" ? value : value.trim(), form);
   const set = (field: TargetField, value: string) => {
     touched.current.add(field);
     onDirty();
     setValues((current) => ({ ...current, [field]: value }));
     if (errors[field]) setErrors((current) => ({ ...current, [field]: check(field, value) }));
+  };
+  // The two kinds ask for other folders and users: what was wrong is read
+  // again, and what was left is too.
+  const choose = (append_only: boolean) => {
+    onDirty();
+    const next = { ...values, append_only };
+    setValues(next);
+    setErrors((current) => Object.fromEntries(order.filter((field) => current[field] || (touched.current.has(field) && values[field])).map((field) => [field, check(field, next[field], next)])));
   };
   const leave = (field: TargetField) => {
     if (touched.current.has(field)) setErrors((current) => ({ ...current, [field]: check(field, values[field]) }));
@@ -294,16 +318,28 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
       <DialogTitle id="backup-target-heading">{opening ? "Open old backups" : storage.configured ? "Change backup storage" : "Set up backup storage"}</DialogTitle>
       <DialogDescription className="text-start">{opening ? "The server a lost server backed up to, and the password you saved then." : "Another server you can reach over SSH, not this one."}</DialogDescription>
     </DialogHeader>
-    <section className="flex flex-col gap-2" aria-labelledby="backup-key-heading">
+    <FieldSet className="gap-3">
+      <FieldLegend id="backup-kind-legend" variant="label">Kind of storage</FieldLegend>
+      <RadioGroup name="kind" aria-labelledby="backup-kind-legend" value={addOnly ? "locked" : "sftp"} onValueChange={(value) => choose(value === "locked")} data-testid="backup-kind">
+        {storageKinds.map((kind) => <Field key={kind.value} orientation="horizontal">
+          <RadioGroupItem value={kind.value} id={`backup-kind-${kind.value}`} aria-describedby={`backup-kind-${kind.value}-about`} />
+          <FieldContent>
+            <FieldLabel htmlFor={`backup-kind-${kind.value}`}>{kind.title}</FieldLabel>
+            <FieldDescription id={`backup-kind-${kind.value}-about`} className="text-start">{kind.about}</FieldDescription>
+          </FieldContent>
+        </Field>)}
+      </RadioGroup>
+    </FieldSet>
+    {!addOnly && <section className="flex flex-col gap-2" aria-labelledby="backup-key-heading">
       <h3 id="backup-key-heading" className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" aria-hidden="true" />1. Add this key on the storage server</h3>
       <pre dir="ltr" translate="no" className="max-w-full overflow-x-auto rounded-lg border border-border bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all text-foreground" data-testid="backup-public-key"><code id="backup-public-key">{storage.public_key}</code></pre>
       <div className="flex flex-wrap items-center gap-2"><CopyButton text={storage.public_key} label="Copy key" testId="copy-public-key" /></div>
       <Disclosure label="Where the key goes">
         <div className="wrap-anywhere">In the backup user's <code translate="no">~/.ssh/authorized_keys</code>. On another Sifruno server: <code translate="no">/etc/sifruno/ssh/authorized_keys/USER</code>.</div>
       </Disclosure>
-    </section>
+    </section>}
     <FieldGroup className="gap-4">
-      <h3 className="text-sm font-medium">{opening ? "2. Where the old backups are" : "2. Where backups go"}</h3>
+      <h3 className="text-sm font-medium">{addOnly ? "1" : "2"}. {opening ? "Where the old backups are" : "Where backups go"}</h3>
         <Field data-invalid={errors.host ? true : undefined}>
           <FieldLabel htmlFor="backup-target-host">Storage server</FieldLabel>
           <Input {...bind("host")} {...identifier} type="text" inputMode="url" enterKeyHint="next" placeholder="backup.example.com…" value={values.host} onChange={(e) => set("host", e.target.value)} />
@@ -325,7 +361,7 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
         <Field data-invalid={errors.path ? true : undefined}>
           <FieldLabel htmlFor="backup-target-path">Folder</FieldLabel>
           <Input {...bind("path")} {...identifier} className="font-mono" type="text" enterKeyHint="next" placeholder="/srv/backups/this-server…" value={values.path} onChange={(e) => set("path", e.target.value)} />
-          <FieldDescription id="backup-target-path-hint" className="sr-only">{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}</FieldDescription>
+          <FieldDescription id="backup-target-path-hint" className={addOnly ? "text-start" : "sr-only"}>{opening ? "The folder the old server kept its backups in." : "An empty folder, or the one this server's backups are in."}{addOnly && " It must hold only the backups: not the user's home, and no folder above it."}</FieldDescription>
           <FieldProblem id="backup-target-path-error" message={errors.path} />
         </Field>
       <Field data-invalid={errors.known_hosts ? true : undefined}>
@@ -336,6 +372,11 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
         <FieldProblem id="backup-target-known_hosts-error" message={errors.known_hosts} />
       </Field>
     </FieldGroup>
+    {addOnly && <section className="flex min-w-0 flex-col gap-3" aria-labelledby="backup-lock-heading">
+      <h3 id="backup-lock-heading" className="flex items-center gap-2 text-sm font-medium"><KeyRound className="size-4" aria-hidden="true" />2. Let this server's key add, and nothing else</h3>
+      <LockedKeyLines publicKey={storage.public_key} user={values.user.trim()} folder={values.path.trim()} />
+      <div className="text-sm text-foreground">The panel then tries to delete a small file of its own there. It saves this storage only if that is not allowed. This page then has the lines for the clean-up.</div>
+    </section>}
     {opening && <FieldGroup className="gap-4">
       <Field data-invalid={passwordError ? true : undefined}>
         <FieldLabel htmlFor="backup-open-password">3. The saved backup password</FieldLabel>
@@ -355,7 +396,7 @@ function StorageForm({ storage, opening = false, onSaved, onCancel, onDirty }: {
     </FieldGroup>}
     {!opening && !storage.password_saved && <div className="text-sm text-foreground">You get a backup password to keep. Without it, no other server can open the backups.</div>}
     {problem && <ProblemAlert problem={problem} testId="backup-target-problem" />}
-    <span className="text-sm text-muted-foreground empty:-mt-4" role="status">{busy ? "Checking the storage… This can take 3 minutes." : ""}</span>
+    <span className="text-sm text-muted-foreground empty:-mt-4" role="status">{busy ? addOnly ? "Checking the storage, and that this server cannot delete there… This can take 4 minutes." : "Checking the storage… This can take 3 minutes." : ""}</span>
     <DialogFooter>
       <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Cancel</Button>
       <Button type="submit" disabled={busy} data-testid="save-backup-target">
@@ -483,8 +524,11 @@ export function BackupStorage() {
       <SettingRow level={2} title="Where backups go" state={<span data-testid="backup-target">{target && <code translate="no">{target.user}@{target.host}:{target.port}{target.path}</code>}</span>}>
         <Button variant="outline" size="sm" onClick={() => openForm(false)} data-testid="change-storage">Change<span className="sr-only"> where backups go</span></Button>
       </SettingRow>
+      {target?.append_only && storage.lock && <StorageLockRow storage={storage} lock={storage.lock} target={target} onStorage={model.setStorage} />}
       <SettingRow level={2} title="When" state={<span data-testid="backup-schedule">{nightlyText}</span>} />
-      <SettingRow level={2} title="How long they are kept" state={<><div>{retention[0].toUpperCase()}{retention.slice(1)}</div><PruneSummary prune={storage.last_prune} timezone={storage.timezone} /></>} />
+      {target?.append_only
+        ? <LockedKeepRow lock={storage.lock} target={target} timezone={storage.timezone} />
+        : <SettingRow level={2} title="How long they are kept" state={<><div>{retention[0].toUpperCase()}{retention.slice(1)}</div><PruneSummary prune={storage.last_prune} timezone={storage.timezone} /></>} />}
       <SettingRow level={2} title="Restore test" testId="restore-test" state={<RestoreReceipt drill={storage.last_drill} />}
         below={testShown && <div className="flex flex-col gap-2">
           <Label htmlFor="restore-test-site">Website to test</Label>
@@ -509,7 +553,8 @@ export function BackupStorage() {
 
     <Disclosure label="How backups work" testId="backup-how">
       <div>Each night the server's own settings, then each website's files and databases, are copied to the backup storage, encrypted.</div>
-      <div>Each week one website's newest backup is restored into a private folder and checked. Old backups are then removed.</div>
+      <div>Each week one website's newest backup is restored into a private folder and checked. {target?.append_only ? "This server removes no old backups: the storage server does." : "Old backups are then removed."}</div>
+      {target && !target.append_only && <div>Whoever breaks into this server can delete the backups too. To stop that, choose Change and the storage this server can only add to.</div>}
     </Disclosure>
 
     <Dialog open={formOpen} disablePointerDismissal onOpenChange={(next) => { if (!next) setFormOpen(false); }}>

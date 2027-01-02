@@ -505,7 +505,7 @@ export function httpsState(https: WebsiteHttps, now: Date = new Date()): HttpsSt
 // A date without the time, in the reader's language and time zone.
 export function dayLabel(value: Date | string, locale?: string): string {
   const day = typeof value === "string" ? new Date(value) : value;
-  return Number.isNaN(day.getTime()) ? "Date unavailable" : new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(day);
+  return Number.isNaN(day.getTime()) ? "Date unavailable" : (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { dateStyle: "medium" }).format(day));
 }
 
 // What the site page's PHP action can do now. Only a live site can change,

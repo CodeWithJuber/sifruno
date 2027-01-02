@@ -64,8 +64,9 @@ const backupWebsitesWait = 5 * time.Second
 // Back up now (backupSite: 409) can back it up. The last backup is the
 // panel's record (Manager.Site), so no backup storage is read. When the
 // websites cannot be read, or not within backupWebsitesWait, it answers
-// why, and the account service's words for Technical details.
-func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reason, technical string) {
+// why, and the account service's words for Technical details. addOnly is
+// whether the storage in use is one this server can only add to.
+func lastBackups(ctx context.Context, o Options, addOnly bool) (list []WebsiteLastBackup, reason, technical string) {
 	list = []WebsiteLastBackup{}
 	if o.Backups == nil || o.Accounts == nil || o.Wizard == nil {
 		return list, backupWebsitesUnread, websitesNotSetUpNote.Error()
@@ -103,7 +104,7 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 		// Whether it waits first: a backup that ends in between then shows
 		// as its last backup, not as one never taken.
 		waits := o.Backups.WaitsFirstNightly(a, now)
-		list = append(list, websiteLastBackup(a, j, lastBackupRecord(o, id), waits))
+		list = append(list, websiteLastBackup(a, j, lastBackupRecord(o, id), waits, addOnly))
 	}
 	rank := map[string]int{"failed": 0, "never": 1, "succeeded": 2}
 	slices.SortStableFunc(list, func(a, b WebsiteLastBackup) int {
@@ -115,7 +116,7 @@ func lastBackups(ctx context.Context, o Options) (list []WebsiteLastBackup, reas
 // websiteLastBackup is one website's entry: its hosting account, the job
 // that made it, its last backup's record, and whether it waits for its
 // first nightly backup.
-func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult, waits bool) WebsiteLastBackup {
+func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.BackupResult, waits, addOnly bool) WebsiteLastBackup {
 	out := WebsiteLastBackup{AccountID: a.ID, Domain: a.Domain, State: a.State, Nightly: sitebackups.TakesNightly(a), WaitsFirstNightly: waits, CreatedAt: j.CreatedAt, Status: "never"}
 	if last == nil {
 		return out
@@ -129,7 +130,7 @@ func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.B
 	// The plain reason a website's Backups page gives, and its Technical
 	// details; the record keeps the step and the account service's words.
 	plain := sitebackups.WebsiteResult(last)
-	out.Status, out.Reason, out.Next = "failed", plain.Message, backupNextStep(last.Step, last.Detail)
+	out.Status, out.Reason, out.Next = "failed", plain.Message, backupNextStep(last.Step, last.Detail, addOnly)
 	var technical []string
 	if last.Step != "" {
 		technical = append(technical, "step: "+last.Step)
@@ -145,7 +146,7 @@ func websiteLastBackup(a hostaccounts.Account, j wizard.Job, last *sitebackups.B
 // backup failed, by the step it failed at and the account service's words
 // that its record keeps (sitebackups.Explain). The Backups page shows it
 // after the plain reason; the internal names stay under Technical details.
-func backupNextStep(step, detail string) string {
+func backupNextStep(step, detail string, addOnly bool) string {
 	const again = ", then back up the website again."
 	// The account service's words are a sentence for a person, as
 	// sitebackups reads them: they name the database and what to change.
@@ -154,6 +155,9 @@ func backupNextStep(step, detail string) string {
 	case "target":
 		return "Set up backup storage on this page" + again
 	case "connect":
+		if addOnly {
+			return "Check the storage server's address, user and host key on this page. On the storage server, check that rclone is at /usr/bin/rclone and that this server's key has the line this page shows" + again
+		}
 		return "Check the storage server's address, user and host key on this page, and that this server's backup key is installed for that user" + again
 	case "password":
 		return "Change the backup storage to an empty folder, or to the folder this server's own backups are in" + again

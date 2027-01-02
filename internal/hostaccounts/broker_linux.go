@@ -208,7 +208,7 @@ func RunBrokerWithDNSSecond(ctx context.Context, opts BrokerOptions, factory Web
 	// Firewall and sign-in blocking (security.go): the jail files are made
 	// to match the store again, in the background, since fail2ban may still
 	// be starting with the server.
-	s.security = newLinuxSecurity()
+	s.security, s.panelPublic = newLinuxSecurity(), opts.PanelPublic
 	go func() {
 		if e := s.securityAtStart(ctx, opts.ProtectSignins); e != nil {
 			fmt.Fprintln(os.Stderr, "sifruno broker: the firewall and sign-in blocking settings could not all be applied at start; the next change on the Security page tries again")

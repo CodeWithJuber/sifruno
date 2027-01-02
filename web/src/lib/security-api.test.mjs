@@ -74,6 +74,7 @@ test("the words say what is on, what is covered and what the firewall lets in", 
   assert.equal(api.openName("2222/tcp", [2222]), "SSH (port 2222)");
   assert.equal(api.openName("8443/tcp", [22]), "The panel (port 8443)");
   assert.equal(api.openName("9999/tcp", [22]), "Port 9999 (TCP)");
+  assert.deepEqual(api.openNames(["ssh", "http", "22/tcp", "2222/tcp"], [22, 2222]), ["SSH (port 22)", "Websites (HTTP, port 80)", "SSH (port 2222)"]);
   assert.match(api.firewallWarning(r), /SSH on port 22 is always let in first/);
   assert.match(api.firewallWarning({ ...r, ssh_ports: [] }), /will not turn the firewall on/);
   assert.match(api.technicalDetails(r), /jails sifruno-sshd, sifruno-panel/);
@@ -92,7 +93,12 @@ test("over loopback the page asks the admin to add their own address", () => {
   assert.match(api.yourAddressWords(report({ your_address: "127.0.0.1", your_address_safe: true })), /cannot tell the address you connect from.*Add the address you connect to SSH from/);
   assert.match(api.yourAddressWords(report({ your_address: "", your_address_safe: false })), /could not tell.*Add the address/);
   assert.equal(api.yourAddressWords(report({ your_address: "203.0.113.5", your_address_safe: true })), "which is never blocked.");
-  assert.match(api.yourAddressWords(report({ your_address: "198.51.100.9", your_address_safe: false })), /adds it to the list/);
+  const off = { ...report().blocking, on: false };
+  assert.match(api.yourAddressWords(report({ your_address: "198.51.100.9", your_address_safe: false, blocking: off })), /adds it to the list/);
+  assert.match(api.yourAddressWords(report({ your_address: "127.0.0.1", your_address_safe: true, blocking: off })), /to the list below before you turn sign-in blocking on\.$/);
+  // On already: nothing to turn on any more.
+  assert.equal(api.yourAddressWords(report({ your_address: "198.51.100.9", your_address_safe: false })), "Add it to the list below, so that it is never blocked.");
+  assert.match(api.yourAddressWords(report({ your_address: "127.0.0.1", your_address_safe: true })), /connect to SSH from to the list below\.$/);
 });
 
 test("the requests send only their own fields, with the CSRF header", async () => {

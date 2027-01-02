@@ -45,8 +45,8 @@ test("the copy of the table is whole", () => {
 test("the customer's menu needs only routes customers may use", () => {
   const menu = shell.visiblePages("customer");
   assert.deepEqual(menu.filter((p) => !p.parent).map((p) => p.label), ["Home", "Websites", "Account"]);
-  // A reseller's menu has Customers too, for its own customers.
-  assert.deepEqual(shell.visiblePages("reseller").filter((p) => !menu.includes(p)).map((p) => p.label), ["Customers"]);
+  // A reseller's menu has Customers and Requests too, for its own customers.
+  assert.deepEqual(shell.visiblePages("reseller").filter((p) => !menu.includes(p)).map((p) => p.label), ["Customers", "Requests"]);
   for (const page of shell.visiblePages("reseller")) assertCustomerMay(`menu entry ${page.label} (${page.path})`, page.needs);
 });
 

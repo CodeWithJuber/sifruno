@@ -2,7 +2,8 @@
 // host answers: a customer reads and sends its own on the website's Overview
 // (/api/v1/websites/sites/{account_id}/requests, request-send and
 // request-withdraw), an admin reads and answers every customer's on the page
-// Requests (/api/v1/customer-requests). The texts' rules are the admin
+// Requests (/api/v1/customer-requests), and a reseller those of its own
+// customers there (/api/v1/my-customer-requests). The texts' rules are the admin
 // note's (website-note.ts), which are the server's (internal/customerrequests
 // clean). The server stays the authority: it says who may ask, and gives a
 // customer its own requests only. Pure pieces and the requests; no React.
@@ -14,7 +15,7 @@ export type RequestState = "open" | "done" | "declined";
 export type RequestAnswer = Exclude<RequestState, "open">;
 
 export interface WebsiteRequest { id: string; kind: RequestKind; text: string; state: RequestState; sent_at: string; sent_by: string; answered_at?: string; note?: string }
-// can_ask false: this customer's host is a reseller, so there is no form.
+// can_ask false: nobody would read it, so there is no form.
 export interface WebsiteRequests { can_ask: boolean; items: WebsiteRequest[] }
 export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; customer_reads: boolean; answered_by?: string; email: string; told?: RequestTold; told_why?: string; revision: number }
 // How the email to the customer about the answer went.
@@ -25,11 +26,17 @@ export const websiteRequestsRoute = "GET /api/v1/websites/sites/{account_id}/req
 export const requestSendRoute = "POST /api/v1/websites/sites/{account_id}/request-send";
 export const requestsRoute = "GET /api/v1/customer-requests";
 export const requestsURL = "/api/v1/customer-requests";
+// The same of a reseller's own customers, for its login (mine below).
+export const myRequestsRoute = "GET /api/v1/my-customer-requests";
+export const myRequestsURL = "/api/v1/my-customer-requests";
+const listURL = (mine: boolean) => mine ? myRequestsURL : requestsURL;
 
 export const textLimit = 1000;
 export const noteLimit = 500;
 // Open requests one customer may have for one website.
 export const mostOpen = 3;
+// How many answered ones are kept: of all customers, and of one reseller's.
+export const mostAnswered = (mine: boolean) => mine ? 100 : 500;
 
 // ---- Words --------------------------------------------------------------------
 
@@ -58,9 +65,10 @@ export const toldWords: Record<RequestTold, string> = {
   unknown: "It is not known whether the email to the customer was sent.",
 };
 // Why an answer cannot be emailed, "" when it can. The address is the one on
-// the customer's login.
-export function noEmailWhy(list: Pick<CustomerRequests, "mail_set">, request: Pick<CustomerRequest, "customer_reads" | "email">): string {
+// the customer's login. The server writes to no reseller's customer.
+export function noEmailWhy(list: Pick<CustomerRequests, "mail_set">, request: Pick<CustomerRequest, "customer_reads" | "email">, mine = false): string {
   if (!request.customer_reads) return "";
+  if (mine) return "The panel does not email your customers about an answer. If it is urgent, tell this one yourself.";
   if (!list.mail_set) return "No email is sent: no account for outgoing email is saved on Settings, under Alerts.";
   return request.email ? "" : "No email is sent: the login has no email address, or its sign-in is off.";
 }
@@ -93,6 +101,14 @@ export const whereToChange: Partial<Record<RequestKind, { label: string; to: "/w
   disk: { label: "Open disk limit", to: "/websites/sites/$accountId/settings", hash: "disk-limit" },
   email: { label: "Open Email", to: "/websites/sites/$accountId/email" },
   php: { label: "Open PHP version", to: "/websites/sites/$accountId/settings", hash: "php-version" },
+};
+// A reseller changes the mailboxes itself; the disk limit and the PHP version
+// are its host's, whom it asks on the same website.
+const askYourHost = { label: "Ask your host for it", to: "/websites/sites/$accountId", hash: "ask-host" } as const;
+export const whereResellerChanges: Partial<Record<RequestKind, { label: string; to: "/websites/sites/$accountId" | "/websites/sites/$accountId/email"; hash?: string }>> = {
+  disk: askYourHost,
+  email: { label: "Open Email", to: "/websites/sites/$accountId/email" },
+  php: askYourHost,
 };
 
 // The admin's two lists, each newest first, as the server orders them.
@@ -271,10 +287,11 @@ export async function sendRequest(accountId: string, kind: RequestKind, raw: str
 export const withdrawRequest = (accountId: string, id: string, csrf: string) =>
   request("withdraw", ofWebsite(accountId, "request-withdraw"), parseWebsiteRequests, { body: { request_id: id }, csrf });
 
-export const getCustomerRequests = (options: RequestOptions = {}) => request("list", requestsURL, parseCustomerRequests, options);
+// mine: a reseller's, about its own customers.
+export const getCustomerRequests = (options: RequestOptions & { mine?: boolean } = {}) => request("list", listURL(Boolean(options.mine)), parseCustomerRequests, { signal: options.signal });
 
-export async function answerRequest(of: Pick<CustomerRequest, "id" | "revision">, state: RequestAnswer, rawNote: string, email: boolean, csrf: string): Promise<CustomerRequest> {
+export async function answerRequest(of: Pick<CustomerRequest, "id" | "revision">, state: RequestAnswer, rawNote: string, email: boolean, csrf: string, mine = false): Promise<CustomerRequest> {
   const wrong = answerProblem(rawNote);
   if (wrong) throw notSent("answer", wrong);
-  return request("answer", `${requestsURL}/${encodeURIComponent(of.id)}/answer`, parseCustomerRequest, { body: { state, note: cleanNote(rawNote), email, expected_revision: of.revision }, csrf });
+  return request("answer", `${listURL(mine)}/${encodeURIComponent(of.id)}/answer`, parseCustomerRequest, { body: { state, note: cleanNote(rawNote), ...(mine ? {} : { email }), expected_revision: of.revision }, csrf });
 }

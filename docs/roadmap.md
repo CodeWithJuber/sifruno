@@ -98,6 +98,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Your own brand in place of Sifruno: a name, logo, support link and accent colour that customers and the sign-in page show, and a reseller's own for its customers | Built, not yet run on the dev VM (`proof.sh white-label`) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Customers ask their host for more from a website's Overview, and the admin answers on Requests, with an email to the customer if the admin likes | Done: [run](proofs/release-0.9.12-vm/customer-login.txt) |
+| A reseller's customers ask the reseller the same way, and it answers on a Requests page of its own | Built, not yet run on the dev VM (`proof.sh customer-resellers`) |
 | A status page that anyone can open without signing in: whether websites, email, databases, DNS and the panel work now, and what the admin writes about a problem or planned maintenance | Done: [run](proofs/status-page-vm/status-page.txt) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

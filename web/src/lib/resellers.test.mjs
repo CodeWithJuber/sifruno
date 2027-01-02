@@ -198,15 +198,18 @@ test("the session says who is a reseller: its own login, or an admin viewing as 
   }
 });
 
-test("only a reseller's menu has Customers beside a customer's own pages", () => {
+test("only a reseller's menu has Customers and Requests beside a customer's own pages", () => {
   const labels = (role) => shell.sidebarSections(role).flatMap((s) => s.pages.map((p) => p.label));
   const extra = labels("reseller").filter((label) => !labels("customer").includes(label));
-  assert.deepEqual(extra, ["Customers"]);
+  assert.deepEqual(extra, ["Customers", "Requests"]);
   assert.ok(!labels("customer").includes("Customers"));
   assert.deepEqual(labels("customer").filter((label) => !labels("reseller").includes(label)), []);
   const customers = shell.pageById("customers");
   assert.equal(shell.opensFor(customers, "customer"), false);
   assert.equal(shell.opensFor(customers, "reseller"), true);
+  const requests = shell.pageById("requests");
+  assert.equal(shell.opensFor(requests, "customer"), false);
+  assert.equal(shell.opensFor(requests, "reseller"), true);
   // Plans sits under Customers for an admin; a reseller has none.
   assert.deepEqual(shell.sidebarActions(customers, "reseller"), []);
   assert.equal(shell.opensFor(shell.pageById("plans"), "reseller"), false);

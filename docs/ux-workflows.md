@@ -14,9 +14,8 @@ The audits were made by reading the code at `195ae50` and public documentation. 
 
 1. **A website can sit on several customer logins, or on none.** The panel shows whose it is and the Admin changes it, but no single Customer owns it, so nothing says who pays when two logins have it.
 2. **The panel's name and certificate are shown, not changed, in Settings.** Changing them means running the installer again as root; the page gives the command.
-3. **A Reseller's customer cannot ask its host from inside the panel.** It reads who the host is and how to reach them; the other Customers have **Ask your host**.
-4. **Who loses the phone cannot get back in alone.** A Customer with an email address chooses a new password from an emailed link where the Admin turned that on, but it needs the authenticator app; without it, the host makes a new setup link.
-5. **SFTP takes keys only**, no password.
+3. **Who loses the phone cannot get back in alone.** A Customer with an email address chooses a new password from an emailed link where the Admin turned that on, but it needs the authenticator app; without it, the host makes a new setup link.
+4. **SFTP takes keys only**, no password.
 
 ## Fixed since
 
@@ -175,6 +174,7 @@ Above it, for a Customer with several websites and for a Reseller:
 Home        what needs your attention, your websites, your host
 Websites    the list; each opens its panel
 Customers   only for a Reseller
+Requests    only for a Reseller: what its customers asked for
 Account     at the foot
 ```
 
@@ -184,7 +184,7 @@ A Customer who deleted a file by mistake opens **Files**, **Trash**, and **Put b
 
 To update WordPress, its plugins and its themes, the Customer opens **Overview**, **WordPress updates**: **Check for updates**, then **Update all**. A backup is made first. The page can be reloaded while the update runs: it follows it again, and shows the result for an hour after it ended. If the home page stops answering afterwards, the page says so and names the way back: that backup on **Backups**, or the host where the plan leaves Backups out. A plan can leave the updates out too.
 
-To get more disk space, more mailboxes, another PHP version or something else, the Customer opens **Overview**, **Ask your host**, and **Write a request**. The answer comes to the same place. It can withdraw a request that waits.
+To get more disk space, more mailboxes, another PHP version or something else, the Customer opens **Overview**, **Ask your host**, and **Write a request**. The answer comes to the same place. It can withdraw a request that waits. The request goes to its host: the Admin, or for a Reseller's customer the Reseller, which answers on its own **Requests**.
 
 There is no Terminal page and no AI help for a Customer. Where the website runs an app in a container, the Customer sees whether it runs and its last lines; the Admin sets it up.
 

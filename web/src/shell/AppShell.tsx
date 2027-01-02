@@ -17,7 +17,7 @@ import type { AuthSession } from "@/lib/auth-api";
 import { getShownBrand, supportLink, tabIcon } from "@/lib/brand";
 import { listCustomers } from "@/lib/customers-api";
 import { getHostContact, readRoute as hostContactRoute } from "@/lib/host-contact";
-import { getCustomerRequests, requestsRoute } from "@/lib/customer-requests";
+import { getCustomerRequests, myRequestsRoute, requestsRoute } from "@/lib/customer-requests";
 import { listServers, readRoute as serversRoute } from "@/lib/servers-api";
 import type { HostContact } from "@/lib/host-contact";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
@@ -356,16 +356,18 @@ export function AppShell() {
     return () => controller.abort();
   }, [serversSession]);
   // How many of the customers' requests wait, for the count beside Requests in
-  // the menu: once a session, and again on each refresh.
+  // the menu: once a session, and again on each refresh. A reseller's are its
+  // own customers'.
   const [openRequests, setOpenRequests] = useState(0);
-  const requestsSession = signedIn && !limited && allows(auth.session, requestsRoute) ? auth.session?.username ?? "" : undefined;
+  const ownRequests = menuRole === "reseller";
+  const requestsSession = signedIn && (ownRequests || !limited) && allows(auth.session, ownRequests ? myRequestsRoute : requestsRoute) ? `${auth.session?.username ?? ""} ${auth.session?.view_as ?? ""}` : undefined;
   useEffect(() => setOpenRequests(0), [requestsSession]);
   useEffect(() => {
     if (requestsSession === undefined) return;
     const controller = new AbortController();
-    getCustomerRequests({ signal: controller.signal }).then((list) => setOpenRequests(list.open)).catch(() => { /* The page shows the problem. */ });
+    getCustomerRequests({ signal: controller.signal, mine: ownRequests }).then((list) => setOpenRequests(list.open)).catch(() => { /* The page shows the problem. */ });
     return () => controller.abort();
-  }, [requestsSession, revision]);
+  }, [requestsSession, ownRequests, revision]);
   const findsCustomers = signedIn && !limited && allows(auth.session, "GET /api/v1/session/customers");
   const customersWanted = findsCustomers && paletteOpen;
   useEffect(() => {

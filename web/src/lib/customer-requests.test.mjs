@@ -58,6 +58,8 @@ test("the kinds, the states and the limits are the server's", () => {
   assert.deepEqual(cr.kinds, ["KindDisk", "KindEmail", "KindPHP", "KindOther"].map((name) => JSON.parse(go(name))));
   assert.deepEqual(Object.keys(cr.stateWords), ["StateOpen", "StateDone", "StateDeclined"].map((name) => JSON.parse(go(name))));
   assert.deepEqual([cr.textLimit, cr.noteLimit, cr.mostOpen], ["MaxText", "MaxNote", "MaxOpen"].map((name) => Number(go(name))));
+  assert.deepEqual([cr.mostAnswered(false), cr.mostAnswered(true)], ["MaxAnswered", "MaxResellerAnswered"].map((name) => Number(go(name))));
+  assert.ok(handlers.includes('"/api/v1/customer-requests"') && read("../../../internal/api/reseller_requests.go").includes('"/api/v1/my-customer-requests"'));
   for (const kind of cr.kinds) assert.ok(cr.kindWords[kind] && cr.kindHint[kind], kind);
 });
 
@@ -101,6 +103,7 @@ test("the email about an answer: when it can go, and while the page looks again"
   assert.equal(cr.noEmailWhy({ mail_set: true }, forAdmin(open)), "");
   assert.match(cr.noEmailWhy({ mail_set: false }, forAdmin(open)), /no account for outgoing email/);
   assert.match(cr.noEmailWhy({ mail_set: true }, forAdmin(open, { email: "" })), /no email address, or its sign-in is off/);
+  assert.match(cr.noEmailWhy({ mail_set: true }, forAdmin(open), true), /does not email your customers/);
   // The form already says that nobody reads the answer.
   assert.equal(cr.noEmailWhy({ mail_set: false }, forAdmin(open, { customer_reads: false, email: "" })), "");
   const list = (more) => ({ open: 0, mail_set: true, items: [forAdmin(done, { told_why: undefined, ...more })] });
@@ -123,6 +126,9 @@ test("where the admin changes what is asked for is there", () => {
   assert.deepEqual(Object.keys(cr.whereToChange), ["disk", "email", "php"]);
   assert.ok(read("../websites/LimitsSection.tsx").includes(`id="${cr.whereToChange.disk.hash}"`));
   assert.ok(read("../WebsitesPage.tsx").includes(`id="${cr.whereToChange.php.hash}"`));
+  // A reseller changes the mailboxes itself and asks its host for the rest.
+  assert.deepEqual(Object.keys(cr.whereResellerChanges), ["disk", "email", "php"]);
+  for (const kind of ["disk", "php"]) assert.ok(read("../websites/AskHost.tsx").includes(`id="${cr.whereResellerChanges[kind].hash}"`), kind);
   // The email to the admins leads to the page.
   assert.match(read("../shell/pages.ts"), /\{ id: "requests", path: "\/requests"/);
   assert.ok(read("../../../internal/customerrequests/mail.go").includes("/requests"));
@@ -140,6 +146,11 @@ test("the requests: what each one sends", async () => {
   assert.deepEqual([back.calls[0].url, back.calls[0].body], [`${base}/request-withdraw`, { request_id: open.id }]);
   const all = await withFetch([[200, { open: 0, mail_set: false, items: [] }]], () => cr.getCustomerRequests());
   assert.deepEqual([all.calls[0].url, all.value.ok], ["/api/v1/customer-requests", { open: 0, mail_set: false, items: [] }]);
+  // A reseller's page: its own two routes, and no word of an email.
+  const mine = await withFetch([[200, { open: 0, mail_set: false, items: [] }]], () => cr.getCustomerRequests({ mine: true }));
+  assert.equal(mine.calls[0].url, "/api/v1/my-customer-requests");
+  const byReseller = await withFetch([[200, forAdmin(done)]], () => cr.answerRequest(forAdmin(open), "declined", "", true, "csrf", true));
+  assert.deepEqual([byReseller.calls[0].url, byReseller.calls[0].body], [`/api/v1/my-customer-requests/${open.id}/answer`, { state: "declined", note: "", expected_revision: 1 }]);
   const answered = await withFetch([[200, forAdmin(done)]], () => cr.answerRequest(forAdmin(open), "done", " Yes ", true, "csrf"));
   assert.deepEqual([answered.calls[0].url, answered.calls[0].body], [`/api/v1/customer-requests/${open.id}/answer`, { state: "done", note: "Yes", email: true, expected_revision: 1 }]);
 });

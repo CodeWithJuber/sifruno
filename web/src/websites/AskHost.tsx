@@ -20,9 +20,9 @@ import { cn } from "cn";
 
 // Ask your host: on a website's Overview a customer writes a short request
 // about that website, sees the ones that wait and reads the last answers. A
-// reseller's customer has no form (its host is the reseller), and an admin
-// viewing as a customer reads what the customer reads and sends nothing in
-// its name. The words, the checks and the requests are
+// reseller's customer asks the reseller the same way, in the same words. An
+// admin viewing as a customer reads what the customer reads and sends nothing
+// in its name. The words, the checks and the requests are
 // lib/customer-requests.ts; the server holds to the rules by itself.
 
 const panel = "rounded-lg border border-border bg-card";
@@ -43,8 +43,8 @@ export function AskHost({ accountId, domain }: { accountId: string; domain: stri
   const { data, problem, loading, retry, replace } = useRead<WebsiteRequests>(undefined, load, whatFailed.read, allowed);
   if (!allowed) return null;
   if (problem && !data) return <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="ask-host-problem" />;
-  // Nothing until it is known, and nothing for a reseller's customer: the
-  // contact details beside it are its way to ask.
+  // Nothing until it is known, and nothing where nobody would read it: the
+  // contact details beside it are the way to ask then.
   if (!data?.can_ask) return null;
   return <Requests accountId={accountId} domain={domain} list={data} problem={problem} onChanged={replace} reread={retry} reading={loading} />;
 }
@@ -86,7 +86,7 @@ function Requests({ accountId, domain, list, problem, onChanged, reread, reading
       {may && !open && !full && <Button type="button" variant="outline" size="sm" onClick={() => { change.reset(); setOpen(true); }} data-testid="ask-host-open">Write a request</Button>}
     </div>
     <div aria-live="polite" className="sr-only">{said}</div>
-    {viewing && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-viewing">You are viewing the panel as this customer, so you can read its requests and not send or withdraw one. Answer them on the page Requests in the admin view.</p>}
+    {viewing && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-viewing">You are viewing the panel as this customer, so you can read its requests and not send or withdraw one. Its host answers them on the page Requests.</p>}
     {may && full && !open && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-full">{mostOpen} requests are waiting, which is the most at a time for one website. Wait for an answer, or withdraw one you no longer need.</p>}
     {change.notice && <Alert variant="info" data-testid="ask-host-notice"><AlertDescription>{change.notice}</AlertDescription></Alert>}
     {open && may && <RequestForm busy={change.busy === "send"} problem={change.failed("send")} onSend={send} onCancel={() => { change.reset(); setOpen(false); settle(); }} />}

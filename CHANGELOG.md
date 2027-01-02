@@ -11,6 +11,12 @@
   backup or restore fails, and when a restore finishes. Messages are signed as the
   Standard Webhooks specification says, and are tried again for about 11 hours.
   See [Tell other programs what happened](docs/installation.md#tell-other-programs-what-happened).
+- **A reseller's customers can ask their host in the panel.** They have "Ask your
+  host" on a website's Overview, as your own customers do. The request goes to the
+  reseller, which has a Requests page of its own to read and answer it, with the
+  number of open ones in its menu and an email for a new one. The admin's page has
+  none of them, and the customers are not told that their host is a reseller. See
+  [What customers ask you for](docs/installation.md#what-customers-ask-you-for).
 
 ### Fixed
 

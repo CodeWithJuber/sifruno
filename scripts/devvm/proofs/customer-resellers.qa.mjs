@@ -278,6 +278,44 @@ try {
   check("its menu has no Customers, and the server refuses it that list", !(await menuHasCustomers(b.page)) && said(await send(b.page, "GET", "/api/v1/session/my-customers")) === "403 reseller_only");
   await shoot(b.page, "resellers-customer-home");
 
+  step("The customer asks its host in the panel, and that is the reseller");
+  {
+    const ours = "/api/v1/my-customer-requests", all = "/api/v1/customer-requests", words = `About 5 GB more, for photos ${stamp}.`;
+    const read = async (page, path) => (await send(page, "GET", path)).value;
+    const theirs = (list) => (list.items ?? []).filter((r) => r.customer === bakery);
+    await b.page.goto(`${base}/websites/sites/${given.account_id}`);
+    await b.page.getByTestId("ask-host-open").click();
+    await b.page.getByTestId("ask-host-field").fill(words);
+    await b.page.getByTestId("ask-host-send").click();
+    await b.page.getByTestId("ask-host-request").waitFor();
+    check("the customer is told nothing of a reseller", !/reseller/i.test(await b.page.getByTestId("ask-host").innerText()) && !(await b.page.getByTestId("ask-host").innerText()).includes(agency));
+    await shoot(b.page, "resellers-customer-asks", { part: b.page.getByTestId("ask-host") });
+    const sent = theirs(await read(r.page, ours))[0];
+    check("the reseller has the request", sent?.text === words && sent.kind === "disk" && sent.state === "open" && sent.domain === given.domain, JSON.stringify(sent));
+    check("the admin's page has none of it", theirs(await read(a.page, all)).length === 0);
+    const refused = [await send(b.page, "GET", ours), await send(c.page, "GET", ours), await send(a.page, "GET", ours), await send(r.page, "GET", all),
+      await send(b.page, "POST", `${ours}/${sent?.id}/answer`, { state: "done", note: "", expected_revision: 1 }), await send(a.page, "POST", `${ours}/${sent?.id}/answer`, { state: "done", note: "", expected_revision: 1 })].map((answer) => answer.status);
+    check("its customer, another customer and the admin do not read or answer there, nor the reseller the admin's", refused.join() === "403,403,403,403,403,403", refused.join());
+    check("nor does a billing system's token", (await billing.call("GET", ours)).status === 403);
+    await r.page.goto(base + "/requests");
+    await r.page.getByTestId("requests-open-list").waitFor();
+    check("the reseller's menu counts it", (await r.page.getByTestId("nav-requests-open").innerText()).startsWith("1"));
+    check("more disk space is its host's to give, and the page leads there", /#ask-host$/.test(await r.page.getByTestId("requests-change").first().getAttribute("href")));
+    await shoot(r.page, "reseller-requests");
+    await r.page.getByTestId("requests-answer").first().click();
+    await r.page.getByTestId("requests-note-field").fill("You have 5 GB more now.");
+    await shoot(r.page, "reseller-answers");
+    await r.page.getByTestId("requests-done").click();
+    await r.page.getByTestId("requests-notice").waitFor();
+    await b.page.reload();
+    await b.page.getByTestId("ask-host-note").waitFor();
+    check("the customer reads the answer where it asked", (await b.page.getByTestId("ask-host-note").innerText()) === "You have 5 GB more now.");
+    await shoot(b.page, "resellers-customer-answered", { part: b.page.getByTestId("ask-host") });
+    const kept = JSON.stringify(await read(a.page, "/api/v1/activity?limit=50"));
+    check("Activity has both, without the words", kept.includes("send-website-request") && kept.includes("answer-my-customer-request") && !kept.includes("for photos") && !kept.includes("5 GB more"));
+    await r.page.goto(base + "/customers");
+  }
+
   step("4. What the reseller may not do");
   {
     const mine = "/api/v1/session/my-customers";
@@ -394,6 +432,9 @@ try {
   check("the admin reads the reseller's list, with nothing to change it", await row(a.page, cafe).count() === 0 && await a.page.getByTestId("login-actions").count() === 0 && await a.page.getByTestId("new-login").count() === 0);
   check("and the server refuses a change", (await send(a.page, "POST", `/api/v1/session/my-customers/${bakery}/state`, { disabled: true })).status === 403 && !(await login(bakery)).disabled);
   await shoot(a.page, "admin-views-as-reseller");
+  await a.page.goto(base + "/requests");
+  await a.page.getByTestId("requests-viewing").waitFor();
+  check("the admin reads the reseller's requests too, with no button to answer", await a.page.getByTestId("requests-answer").count() === 0);
   await a.page.getByTestId("end-view-as").click();
   await a.page.getByTestId("view-as-banner").waitFor({ state: "detached" });
   await row(r.page, bakery).waitFor();

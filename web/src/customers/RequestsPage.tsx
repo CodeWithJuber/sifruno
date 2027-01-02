@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { ProblemAlert } from "@/components/problem-alert";
@@ -11,7 +11,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusLight } from "@/components/ui/status-light";
 import { Textarea } from "@/components/ui/textarea";
-import { answeredRequests, answerProblem, answerRequest, awaitsEmail, CustomerRequestError, emailNews, getCustomerRequests, kindWords, noEmailWhy, noteLimit, openRequests, requestsRoute, stateWords, toldWords, whatFailed, whereToChange, withAnswer } from "@/lib/customer-requests";
+import { answeredRequests, answerProblem, answerRequest, awaitsEmail, CustomerRequestError, emailNews, getCustomerRequests, kindWords, mostAnswered, myRequestsRoute, noEmailWhy, noteLimit, openRequests, requestsRoute, stateWords, toldWords, whatFailed, whereResellerChanges, whereToChange, withAnswer } from "@/lib/customer-requests";
 import type { CustomerRequest, CustomerRequests, RequestAnswer } from "@/lib/customer-requests";
 import { formatNumber } from "@/lib/format";
 import { noteCount } from "@/lib/website-note";
@@ -23,17 +23,20 @@ import { linkButton } from "@/WebsitesPage";
 
 // Requests: what customers asked for about their websites, the ones that
 // wait on top, each with a link to where the admin changes it. An answer
-// tells the customer and changes nothing on the website. The words, the
-// checks and the requests are lib/customer-requests.ts.
+// tells the customer and changes nothing on the website. A reseller has the
+// page for its own customers (mine): it changes what it can itself and asks
+// its host for the rest, and an admin viewing as it answers nothing. The
+// words, the checks and the requests are lib/customer-requests.ts.
 
 const panel = "rounded-lg border border-border bg-card";
 const inlineLink = "font-medium text-primary underline-offset-4 hover:underline";
 const page = 20;
 
-export function RequestsPage() {
+export function RequestsPage({ mine }: { mine: boolean }) {
   const { viewer, setOpenRequests } = useShell();
-  const allowed = viewer.can(requestsRoute);
-  const { data, problem, loading, retry, latest, replace } = useRead<CustomerRequests>("requests", (signal) => getCustomerRequests({ signal }), whatFailed.list, allowed);
+  const allowed = mine ? Boolean(viewer.session?.reseller) && viewer.can(myRequestsRoute) : viewer.can(requestsRoute);
+  const load = useCallback((signal: AbortSignal) => getCustomerRequests({ signal, mine }), [mine]);
+  const { data, problem, loading, retry, latest, replace } = useRead<CustomerRequests>("requests", load, whatFailed.list, allowed);
   const waiting = data?.open;
   // The menu counts what this page counts.
   useEffect(() => { if (waiting !== undefined) setOpenRequests(waiting); }, [waiting, setOpenRequests]);
@@ -50,16 +53,17 @@ export function RequestsPage() {
     {data && (data.items.length === 0
       ? <Empty className={panel} data-testid="requests-empty">
         <EmptyHeader>
-          <EmptyTitle level={2}>No customer has asked for anything</EmptyTitle>
-          <EmptyDescription>A customer can ask for more disk space, more mailboxes, another PHP version or something else on its website's Overview. What it asks for comes here. Customers of a reseller ask their reseller instead.</EmptyDescription>
+          <EmptyTitle level={2}>{mine ? "No customer of yours has asked for anything" : "No customer has asked for anything"}</EmptyTitle>
+          <EmptyDescription>A customer can ask for more disk space, more mailboxes, another PHP version or something else on its website's Overview. What it asks for comes here.{!mine && " Customers of a reseller ask their reseller instead."}</EmptyDescription>
         </EmptyHeader>
       </Empty>
-      : <Lists list={data} reading={loading} reread={retry} onAnswered={(answered) => replace(withAnswer(latest() ?? data, answered))} />)}
+      : <Lists list={data} mine={mine} reading={loading} reread={retry} onAnswered={(answered) => replace(withAnswer(latest() ?? data, answered))} />)}
   </div>;
 }
 
-function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; reading: boolean; reread: () => Promise<unknown>; onAnswered: (answered: CustomerRequest) => void }) {
+function Lists({ list, mine, reading, reread, onAnswered }: { list: CustomerRequests; mine: boolean; reading: boolean; reread: () => Promise<unknown>; onAnswered: (answered: CustomerRequest) => void }) {
   const { viewer } = useShell();
+  const viewing = Boolean(viewer.session?.view_as);
   const { text: said, announcer } = useAnnouncer();
   const change = useChange<RequestAnswer>(announcer);
   const [answering, setAnswering] = useState("");
@@ -82,7 +86,7 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
   const clear = () => { change.reset(); setStale(false); };
   const answer = async (request: CustomerRequest, state: RequestAnswer, note: string, email: boolean) => {
     setStale(false);
-    const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, email, viewer.session?.csrf_token ?? "").catch((error: unknown) => {
+    const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, email, viewer.session?.csrf_token ?? "", mine).catch((error: unknown) => {
       if (error instanceof CustomerRequestError) setStale(error.stale);
       throw error;
     }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}${now.told ? " The panel now emails it that there is an answer." : ""}`; });
@@ -93,26 +97,27 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
     <div aria-live="polite" className="sr-only">{said}</div>
     {change.notice && <Alert variant="info" data-testid="requests-notice"><AlertDescription className="wrap-anywhere">{change.notice}</AlertDescription></Alert>}
     <section aria-labelledby="requests-open" className="flex min-w-0 flex-col gap-3">
+      {viewing && <p className="max-w-prose text-sm text-foreground" data-testid="requests-viewing">You are viewing the panel as this reseller, so you can read what its customers ask for and not answer.</p>}
       <h2 id="requests-open" ref={heading} tabIndex={-1} className="outline-none">Waiting for an answer <span className="font-normal text-muted-foreground tabular-nums" data-testid="requests-open-count">({formatNumber(waiting.length)})</span></h2>
       {waiting.length === 0
         ? <p className={`${panel} p-4 text-sm text-muted-foreground`} data-testid="requests-none-open">Every request is answered.</p>
         : <ul role="list" aria-busy={reading} className={`${panel} m-0 list-none divide-y divide-border p-0`} data-testid="requests-open-list">
-          {waiting.map((request) => <Item key={request.id} request={request}>
+          {waiting.map((request) => <Item key={request.id} request={request} mine={mine}>
             {answering === request.id
               ? <AnswerForm request={request} busy={change.busy} failure={failure && <ProblemAlert problem={failure} {...(stale ? { onRetry: again, retrying: reading, retryLabel: "Load the requests again" } : {})} testId="requests-answer-problem" />}
                 onAnswer={(state, note, email) => void answer(request, state, note, email)} onCancel={() => { clear(); setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }}
-                noEmail={noEmailWhy(list, request)} note={notes[request.id] ?? ""} onNote={(note) => keep(request.id, note)} />
-              : <div className="flex flex-wrap items-center gap-2">
+                mine={mine} noEmail={noEmailWhy(list, request, mine)} note={notes[request.id] ?? ""} onNote={(note) => keep(request.id, note)} />
+              : !viewing && <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" disabled={change.busy !== undefined} onClick={() => { clear(); setAnswering(request.id); }} data-testid="requests-answer">Answer<span className="sr-only"> {request.customer}: {kindWords[request.kind]}</span></Button>
-                <ChangeLink request={request} />
+                <ChangeLink request={request} mine={mine} />
               </div>}
           </Item>)}
         </ul>}
     </section>
     {answered.length > 0 && <section aria-labelledby="requests-answered" className="flex min-w-0 flex-col gap-3">
-      <SectionHeader id="requests-answered" title="Answered">Kept for 90 days, at most 500 of them.</SectionHeader>
+      <SectionHeader id="requests-answered" title="Answered">Kept for 90 days, at most {formatNumber(mostAnswered(mine))} of them.</SectionHeader>
       <ul role="list" aria-busy={reading} className={`${panel} m-0 list-none divide-y divide-border p-0`} data-testid="requests-answered-list">
-        {answered.slice(0, more).map((request) => <Item key={request.id} request={request}>
+        {answered.slice(0, more).map((request) => <Item key={request.id} request={request} mine={mine}>
           {request.note && <div className="flex flex-col gap-1 rounded-lg bg-muted p-3 text-sm">
             <span className="font-medium">Your note to the customer</span>
             <Words text={request.note} testId="requests-note" />
@@ -125,12 +130,15 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
   </>;
 }
 
-function Item({ request, children }: { request: CustomerRequest; children: ReactNode }) {
+function Item({ request, mine, children }: { request: CustomerRequest; mine: boolean; children: ReactNode }) {
+  // A reseller has every website its customers have; one that was taken off
+  // both may open no longer.
+  const opens = !mine || request.customer_reads;
   return <li className="flex min-w-0 flex-col gap-3 p-4" data-testid="requests-item" data-id={request.id} data-state={request.state}>
     <div className="flex min-w-0 flex-col gap-1 text-sm">
       <h3 className="wrap-anywhere">{kindWords[request.kind]}</h3>
       <span className="wrap-anywhere">
-        For <Link to="/websites/sites/$accountId" params={{ accountId: request.account_id }} className={inlineLink} data-testid="requests-website"><bdi translate="no">{request.domain}</bdi></Link>, from <Customer request={request} />
+        For {opens ? <Link to="/websites/sites/$accountId" params={{ accountId: request.account_id }} className={inlineLink} data-testid="requests-website"><bdi translate="no">{request.domain}</bdi></Link> : <bdi translate="no" data-testid="requests-website">{request.domain}</bdi>}, from <Customer request={request} mine={mine} />
       </span>
       {request.state !== "open" && <StatusLight tone={requestTone[request.state]} label={stateWords[request.state]} />}
       <span className="text-xs text-muted-foreground wrap-anywhere">
@@ -144,25 +152,26 @@ function Item({ request, children }: { request: CustomerRequest; children: React
 }
 
 // The customer's login by its name, with its page; a login that was removed
-// since has none.
-function Customer({ request }: { request: CustomerRequest }) {
+// since has none, and a reseller has no such page.
+function Customer({ request, mine }: { request: CustomerRequest; mine: boolean }) {
   if (!request.customer_there) return <><bdi translate="no">{request.customer}</bdi>, whose login was removed</>;
+  if (mine) return <span data-testid="requests-customer"><bdi translate="no">{request.customer}</bdi>{request.customer_name && <> (<bdi>{request.customer_name}</bdi>)</>}</span>;
   return <><Link to="/customers/logins/$username" params={{ username: request.customer }} className={inlineLink} data-testid="requests-customer"><bdi translate="no">{request.customer}</bdi></Link>{request.customer_name && <> (<bdi>{request.customer_name}</bdi>)</>}</>;
 }
 
-// Where the admin changes what is asked for.
-function ChangeLink({ request }: { request: CustomerRequest }) {
-  const where = whereToChange[request.kind];
-  if (!where) return null;
+// Where the admin, or the reseller, changes what is asked for.
+function ChangeLink({ request, mine }: { request: CustomerRequest; mine: boolean }) {
+  const where = (mine ? whereResellerChanges : whereToChange)[request.kind];
+  if (!where || (mine && !request.customer_reads)) return null;
   return <Link to={where.to} hash={where.hash} params={{ accountId: request.account_id }} className={linkButton("outline", "", "sm")} data-testid="requests-change">{where.label}<span className="sr-only"> of <bdi translate="no">{request.domain}</bdi></span></Link>;
 }
 
-function AnswerForm({ request, noEmail, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; noEmail: string; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string, email: boolean) => void; onCancel: () => void }) {
+function AnswerForm({ request, mine, noEmail, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; mine: boolean; noEmail: string; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string, email: boolean) => void; onCancel: () => void }) {
   const ids = useId();
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const wrong = answerProblem(note);
-  const canEmail = request.customer_reads && noEmail === "";
+  const canEmail = !mine && request.customer_reads && noEmail === "";
   const [email, setEmail] = useState(true);
   const press = (state: RequestAnswer) => {
     if (busy) return;
@@ -191,7 +200,7 @@ function AnswerForm({ request, noEmail, note, onNote, busy, failure, onAnswer, o
       <BusyButton type="button" size="sm" busy={busy === "done"} busyLabel="Saving…" disabled={busy !== undefined} onClick={() => press("done")} data-testid="requests-done">Mark as done</BusyButton>
       <BusyButton type="button" variant="outline" size="sm" busy={busy === "declined"} busyLabel="Saving…" disabled={busy !== undefined} onClick={() => press("declined")} data-testid="requests-decline">Decline</BusyButton>
       <Button type="button" variant="ghost" size="sm" disabled={busy !== undefined} onClick={onCancel} data-testid="requests-cancel">Cancel</Button>
-      <ChangeLink request={request} />
+      <ChangeLink request={request} mine={mine} />
     </div>
   </form>;
 }

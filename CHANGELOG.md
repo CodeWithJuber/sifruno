@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Search finds a website's malware scan.** Typing "malware" or "virus" with a
+  website's name opens the scan on its **Protection** page. Before, only the
+  server's Security page came up.
+- **`get.sh --help` names every option** of the installer: `--dns-second`,
+  `--containers`, `--waf` and `--protect-signins` were missing from the list.
+
 ## [0.9.8] - 2027-01-02
 
 A status page, previews of pull requests, a test copy that can go live, your own

@@ -57,6 +57,7 @@ test("the admin's search finds a website's tools by the words people use, and En
     // cPanel's names for them find them too.
     ["directory privacy", "bakery.example.com › Protected folders", tab(bakery, "protection", "protected-folders")],
     ["ip blocker", "bakery.example.com › Blocked addresses", tab(bakery, "protection", "blocked-addresses")],
+    ["bakery virus scan", "bakery.example.com › Malware scan", tab(bakery, "protection", "malware-scan")],
     ["bakery certificate", "bakery.example.com › HTTPS certificate", tab(bakery, "domains", "certificate")],
     ["redirect", "bakery.example.com › Redirects", tab(bakery, "domains", "redirects")],
     ["bakery disk", "bakery.example.com › Disk and traffic", tab(bakery, "", "disk-traffic")],
@@ -196,7 +197,7 @@ test("every website tool opens a tab the website's page has, at a part that exis
   const commands = palette.adminToolCommands([shop], "shop");
   assert.deepEqual(commands, [], "a website's name alone is no tool");
   const all = tools.adminWebsiteTools.flatMap((t) => palette.adminToolCommands([shop], `shop ${t.label}`).filter((c) => c.id === `tool-${shop.account_id}-${t.id}`));
-  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["File manager", "SFTP access", "Deploy from Git", "Backups", "Domains", "Redirects", "HTTPS certificate", "DNS records", "Protected folders", "Blocked addresses", "Mailboxes", "Forwarders", "Mail DNS records",
+  assert.deepEqual(all.map((c) => c.label.replace("shop.example.com › ", "")), ["File manager", "SFTP access", "Deploy from Git", "Backups", "Domains", "Redirects", "HTTPS certificate", "DNS records", "Protected folders", "Blocked addresses", "Malware scan", "Mailboxes", "Forwarders", "Mail DNS records",
     "Databases", "Database users", "phpMyAdmin", "WordPress updates", "Test copy", "PHP version", "PHP settings", "Disk and traffic", "CPU and memory", "Access log", "Error log", "Cron jobs", "Terminal", "Plan and disk space", "Limits", "Note", "Suspend or delete", "Overview"]);
   for (const c of all) {
     assert.match(c.to, /^\/websites\/sites\/a{32}(\/(domains|protection|files|databases|email|backups|cron|logs|terminal|settings))?$/, c.label);
@@ -204,14 +205,14 @@ test("every website tool opens a tab the website's page has, at a part that exis
     assert.equal(c.href, undefined, `${c.label} stays in the panel`);
   }
   // Every part a tool opens is an id on its page, written in the source that draws the page.
-  const source = { files: ["../SiteFiles.tsx", "../websites/SiteGit.tsx"], domains: ["../SiteDomains.tsx", "../websites/DnsZoneSection.tsx"], databases: ["../SiteDatabases.tsx"], protection: ["../SiteProtection.tsx"], overview: ["../WebsiteLayout.tsx"],
+  const source = { files: ["../SiteFiles.tsx", "../websites/SiteGit.tsx"], domains: ["../SiteDomains.tsx", "../websites/DnsZoneSection.tsx"], databases: ["../SiteDatabases.tsx"], protection: ["../SiteProtection.tsx", "../websites/malware-scan.tsx"], overview: ["../WebsiteLayout.tsx"],
     settings: ["../WebsitesPage.tsx", "../websites/PhpSettingsSection.tsx", "../websites/ContainerSection.tsx", "./site-limits.ts"], email: ["../email/WebsiteEmailPanel.tsx", "../email/records.tsx"] };
   for (const t of tools.adminWebsiteTools.filter((t) => t.target.section && t.target.tab !== "logs")) {
     const text = source[t.target.tab].map(read).join("\n");
     assert.ok(text.includes(`"${t.target.section}"`), `${t.id}: no part ${t.target.section} on ${t.target.tab}`);
   }
   // The admin's tools are the website's pages and their parts.
-  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["files", "sftp", "git", "backups", "domains", "redirects", "certificate", "dns", "protected-folders", "blocked-addresses", "mailboxes", "forwarders", "mail-records", "databases", "database-users", "phpmyadmin",
+  assert.deepEqual(tools.adminWebsiteTools.map((t) => t.id), ["files", "sftp", "git", "backups", "domains", "redirects", "certificate", "dns", "protected-folders", "blocked-addresses", "malware-scan", "mailboxes", "forwarders", "mail-records", "databases", "database-users", "phpmyadmin",
     "wordpress-updates", "test-copy", "php-version", "php-settings", "container", "usage-history", "resource-use", "logs", "error-log", "cron", "terminal", "plan", "limits", "note", "suspend", "overview"]);
   // An app in a container: for a PHP website, and not for the WordPress one above.
   assert.deepEqual(["bakery node", "bakery docker", "bakery app in a container"].map((q) => place(first(q))), Array(3).fill(tab(bakery, "settings", "container")));

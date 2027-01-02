@@ -69,7 +69,7 @@ test("a customer's running WordPress website: its tools, each with where it goes
   assert.deepEqual(tiles.map((t) => [t.tool.id, t.section ? `${t.href}#${t.section}` : t.href]), [
     ["files", `${base}/files`], ["sftp", `${base}/files#sftp-access`], ["git", `${base}/files#git`], ["backups", `${base}/backups`],
     ["domains", `${base}/domains#domain-list`], ["redirects", `${base}/domains#redirects`], ["certificate", `${base}/domains#certificate`], ["dns", `${base}/domains#dns`],
-    ["protected-folders", `${base}/protection#protected-folders`], ["blocked-addresses", `${base}/protection#blocked-addresses`],
+    ["protected-folders", `${base}/protection#protected-folders`], ["blocked-addresses", `${base}/protection#blocked-addresses`], ["malware-scan", `${base}/protection#malware-scan`],
     ["mailboxes", `${base}/email#email-mailboxes`], ["forwarders", `${base}/email#email-forwarders`], ["mail-records", `${base}/email#email-records`],
     ["databases", `${base}/databases`], ["database-users", `${base}/databases#database-users`], ["phpmyadmin", `${base}/databases#database-list`],
     ["php-settings", `${base}/settings#php-settings`],
@@ -98,7 +98,7 @@ test("an admin has the host's own tools too, and not its own login among the web
 
 test("the tools stand under their headings, and a heading with none is left out", () => {
   const groups = (site, change) => tools.websiteToolGroups(input(site, change)).map((g) => [g.id, g.tiles.length]);
-  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 6], ["email", 3], ["databases", 3], ["software", 2], ["statistics", 4], ["account", 1]]);
+  assert.deepEqual(groups(wordpress(1)), [["files", 4], ["domains", 7], ["email", 3], ["databases", 3], ["software", 2], ["statistics", 4], ["account", 1]]);
   assert.deepEqual(groups(wordpress(1), admin).map(([g]) => g), ["files", "domains", "email", "databases", "software", "statistics", "host"]);
   // Every tool shown is under exactly one heading.
   const tiles = list(wordpress(1), admin);
@@ -146,7 +146,7 @@ test("a tool the website's plan leaves out is gone from its customer's Overview,
   assert.ok(routeTool.size > 50);
   // WordPress's own sign-in page stays for a plan without the panel's sign-in to
   // it, and its button is beside the website's name, not among the tools.
-  const gone = { wordpress: [], files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects", "protected-folders", "blocked-addresses"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
+  const gone = { wordpress: [], files: ["files", "sftp"], git: ["git"], backups: ["backups"], domains: ["redirects", "protected-folders", "blocked-addresses", "malware-scan"], dns: ["dns"], email: ["mailboxes", "forwarders", "mail-records"], databases: ["databases", "database-users", "phpmyadmin"], cron: ["cron"], logs: ["logs", "error-log"] };
   assert.deepEqual(Object.keys(gone).sort(), [...new Set(routeTool.values())].filter(Boolean).sort(), "every tool of the server's table");
   for (const [off, tiles] of Object.entries(gone)) assert.deepEqual(all.filter((tool) => !plan(off).includes(tool)), tiles, off);
   // Everything off: what is left reads only what every plan has. The

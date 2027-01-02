@@ -16,7 +16,7 @@ export type RequestAnswer = Exclude<RequestState, "open">;
 export interface WebsiteRequest { id: string; kind: RequestKind; text: string; state: RequestState; sent_at: string; sent_by: string; answered_at?: string; note?: string }
 // can_ask false: this customer's host is a reseller, so there is no form.
 export interface WebsiteRequests { can_ask: boolean; items: WebsiteRequest[] }
-export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; answered_by?: string; revision: number }
+export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; customer_reads: boolean; answered_by?: string; revision: number }
 export interface CustomerRequests { open: number; items: CustomerRequest[] }
 
 export const websiteRequestsRoute = "GET /api/v1/websites/sites/{account_id}/requests";
@@ -107,9 +107,9 @@ export function parseWebsiteRequests(v: unknown): WebsiteRequests | undefined {
 export function parseCustomerRequest(v: unknown): CustomerRequest | undefined {
   const request = parseRequest(v);
   if (!request || !object(v) || !isID(v.account_id) || !text(v.domain, 300) || !text(v.customer, 200) || !text(v.customer_name, 400)) return undefined;
-  if (typeof v.customer_there !== "boolean" || !Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
+  if (typeof v.customer_there !== "boolean" || typeof v.customer_reads !== "boolean" || !Number.isSafeInteger(v.revision) || (v.revision as number) < 1) return undefined;
   if (v.answered_by !== undefined && !text(v.answered_by, 200)) return undefined;
-  return { ...request, account_id: v.account_id, domain: v.domain, customer: v.customer, customer_name: v.customer_name, customer_there: v.customer_there,
+  return { ...request, account_id: v.account_id, domain: v.domain, customer: v.customer, customer_name: v.customer_name, customer_there: v.customer_there, customer_reads: v.customer_reads,
     ...(v.answered_by ? { answered_by: v.answered_by as string } : {}), revision: v.revision as number };
 }
 

@@ -56,6 +56,10 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
   const { text: said, announcer } = useAnnouncer();
   const change = useChange<RequestAnswer>(announcer);
   const [answering, setAnswering] = useState("");
+  // What is written for each request, so that answering another one first
+  // loses nothing.
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const keep = (id: string, note: string) => setNotes((all) => ({ ...all, [id]: note }));
   const [more, setMore] = useState(page);
   const heading = useRef<HTMLHeadingElement>(null);
   const waiting = openRequests(list), answered = answeredRequests(list);
@@ -68,8 +72,8 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
     const ok = await change.run(state, whatFailed.answer, () => answerRequest(request, state, note, viewer.session?.csrf_token ?? "").catch((error: unknown) => {
       if (error instanceof CustomerRequestError) setStale(error.stale);
       throw error;
-    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}. ${request.customer} reads it on the Overview of ${request.domain}.`; });
-    if (ok) { setAnswering(""); heading.current?.focus({ preventScroll: true }); }
+    }), (now) => { onAnswered(now); return `${state === "done" ? "Marked as done" : "Declined"}.${now.customer_reads ? ` ${request.customer} reads it on the Overview of ${request.domain}.` : ""}`; });
+    if (ok) { setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }
   };
   const again = async () => { await reread(); clear(); setAnswering(""); heading.current?.focus({ preventScroll: true }); };
   return <>
@@ -83,7 +87,8 @@ function Lists({ list, reading, reread, onAnswered }: { list: CustomerRequests; 
           {waiting.map((request) => <Item key={request.id} request={request}>
             {answering === request.id
               ? <AnswerForm request={request} busy={change.busy} failure={failure && <ProblemAlert problem={failure} {...(stale ? { onRetry: again, retrying: reading, retryLabel: "Load the requests again" } : {})} testId="requests-answer-problem" />}
-                onAnswer={(state, note) => void answer(request, state, note)} onCancel={() => { clear(); setAnswering(""); }} />
+                onAnswer={(state, note) => void answer(request, state, note)} onCancel={() => { clear(); setAnswering(""); keep(request.id, ""); heading.current?.focus({ preventScroll: true }); }}
+                note={notes[request.id] ?? ""} onNote={(note) => keep(request.id, note)} />
               : <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" disabled={change.busy !== undefined} onClick={() => { clear(); setAnswering(request.id); }} data-testid="requests-answer">Answer<span className="sr-only"> {request.customer}: {kindWords[request.kind]}</span></Button>
                 <ChangeLink request={request} />
@@ -138,9 +143,8 @@ function ChangeLink({ request }: { request: CustomerRequest }) {
   return <Link to={where.to} hash={where.hash} params={{ accountId: request.account_id }} className={linkButton("outline", "", "sm")} data-testid="requests-change">{where.label}<span className="sr-only"> of <bdi translate="no">{request.domain}</bdi></span></Link>;
 }
 
-function AnswerForm({ request, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string) => void; onCancel: () => void }) {
+function AnswerForm({ request, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string) => void; onCancel: () => void }) {
   const ids = useId();
-  const [note, setNote] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const wrong = answerProblem(note);
@@ -154,9 +158,11 @@ function AnswerForm({ request, busy, failure, onAnswer, onCancel }: { request: C
   return <form className="flex min-w-0 flex-col gap-4" onSubmit={submit} noValidate data-testid="requests-answer-form">
     <Field data-invalid={wrong ? true : undefined}>
       <FieldLabel htmlFor={`${ids}-note`}>Note to the customer (optional)</FieldLabel>
-      <Textarea id={`${ids}-note`} ref={field} dir="auto" rows={3} className="max-h-[40dvh] min-h-20 max-w-prose" value={note} readOnly={busy !== undefined} onChange={(event) => setNote(event.target.value)}
+      <Textarea id={`${ids}-note`} ref={field} dir="auto" rows={3} className="max-h-[40dvh] min-h-20 max-w-prose" value={note} readOnly={busy !== undefined} onChange={(event) => onNote(event.target.value)}
         aria-invalid={wrong ? true : undefined} aria-describedby={`${ids}-hint ${ids}-count${wrong ? ` ${ids}-error` : ""}`} data-testid="requests-note-field" />
-      <FieldDescription id={`${ids}-hint`} className="text-start wrap-anywhere"><bdi translate="no">{request.customer}</bdi> reads your answer on the website's Overview; no email is sent. An answer changes nothing on the website: do that first.</FieldDescription>
+      <FieldDescription id={`${ids}-hint`} className="text-start wrap-anywhere">{request.customer_reads
+        ? <><bdi translate="no">{request.customer}</bdi> reads your answer on the website's Overview; no email is sent.</>
+        : <><bdi translate="no">{request.customer}</bdi> can no longer open this website in the panel, so it does not read your answer.</>} An answer changes nothing on the website: do that first.</FieldDescription>
       <div id={`${ids}-count`} className="text-xs text-muted-foreground tabular-nums">{noteCount(note, noteLimit)}</div>
       {wrong && <FieldError id={`${ids}-error`} data-testid="requests-note-error"><span className="sr-only">Error: </span>{wrong}</FieldError>}
     </Field>

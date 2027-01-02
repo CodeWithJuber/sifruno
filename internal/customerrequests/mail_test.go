@@ -117,3 +117,35 @@ func (f senderFunc) Send(context.Context, outmail.Message) outmail.Result {
 	f()
 	return outmail.Result{Delivered: true, Kind: outmail.Sent}
 }
+
+// A fault of the account is not tried once for each address, and one address
+// that refuses does not hold the others back.
+func TestEmailToSeveralAdmins(t *testing.T) {
+	for _, c := range []struct {
+		refused outmail.Result
+		tried   string
+		waits   bool
+	}{
+		{outmail.Result{Kind: outmail.KindSignIn, Account: true}, "a", true},
+		{outmail.Result{Kind: outmail.KindConnect, ForNow: true}, "abc", false},
+	} {
+		s, tried := openStore(t), ""
+		n := &Notifier{Store: s, Mailer: toFunc(func(to string) outmail.Result {
+			tried += to
+			if to == "a" {
+				return c.refused
+			}
+			return outmail.Result{Delivered: true, Kind: outmail.Sent}
+		}), Admins: func() []string { return []string{"a", "b", "c"} }, Name: func(string) string { return "" }, Panel: func() string { return "" }, Log: func(string) {}, Now: func() time.Time { return now }}
+		r := mustSend(t, s, ask(alice, siteA, KindDisk, ""), now)
+		n.tell(context.Background())
+		all, err := s.All(now)
+		if err != nil || tried != c.tried || all[0].ID != r.ID || all[0].Mailed == c.waits {
+			t.Errorf("%+v: tried %q, mailed %v, %v", c.refused, tried, all[0].Mailed, err)
+		}
+	}
+}
+
+type toFunc func(to string) outmail.Result
+
+func (f toFunc) Send(_ context.Context, m outmail.Message) outmail.Result { return f(m.To) }

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -86,7 +87,7 @@ func TestACustomerAsksAndTheAdminAnswers(t *testing.T) {
 	}
 
 	all := r.all(t)
-	want := CustomerRequest{WebsiteRequest: sent.Items[0], AccountID: account, Domain: r.site.Domain, Customer: "cafe", CustomerName: all.Items[0].CustomerName, CustomerThere: true, Revision: 1}
+	want := CustomerRequest{WebsiteRequest: sent.Items[0], AccountID: account, Domain: r.site.Domain, Customer: "cafe", CustomerName: all.Items[0].CustomerName, CustomerThere: true, CustomerReads: true, Revision: 1}
 	if all.Open != 1 || len(all.Items) != 1 || all.Items[0] != want {
 		t.Fatalf("the admin reads %+v, want %+v", all, want)
 	}
@@ -102,6 +103,10 @@ func TestACustomerAsksAndTheAdminAnswers(t *testing.T) {
 	}
 	// Another admin had the page open.
 	refused(t, "a second answer", r.ask(r.admin, "POST", answer, answerBody("declined", "No", 1)), 409, requestStale)
+	// The same answer again, when the first one's reply was lost.
+	if again := requestsIn[CustomerRequest](t, r.must(t, r.admin, "POST", answer, answerBody("done", "You have 10 GB now.", 1))); again != answered {
+		t.Fatalf("the same answer again: %+v, want %+v", again, answered)
+	}
 	refused(t, "no revision", r.ask(r.admin, "POST", answer, map[string]any{"state": "done", "note": ""}), 422, "")
 	got := r.mine(t, r.cafe)
 	if len(got.Items) != 1 || got.Items[0].Note != "You have 10 GB now." || got.Items[0].State != "done" {
@@ -312,7 +317,7 @@ func TestRequestsOfADeletedWebsiteAndCustomer(t *testing.T) {
 	r.must(t, r.cafe, "POST", r.send, requestBody("disk", ""))
 	r.must(t, r.admin, "POST", "/api/v1/session/customers/cafe/delete", map[string]any{})
 	all := r.all(t)
-	if all.Open != 1 || all.Items[0].CustomerThere || all.Items[0].Customer != "cafe" {
+	if all.Open != 1 || all.Items[0].CustomerThere || all.Items[0].CustomerReads || all.Items[0].Customer != "cafe" {
 		t.Fatalf("an open request went with the login: %+v", all)
 	}
 	// A new login with the same name does not get the first one's. Logins keep
@@ -349,4 +354,40 @@ func TestDamagedRequests(t *testing.T) {
 	r.handler = New(r.options)
 	refused(t, "no store, admin", r.ask(r.admin, "GET", customerRequestsPath, nil), 503, requestsNoStore)
 	refused(t, "no store, customer", r.ask(r.cafe, "GET", r.read, nil), 503, requestsNotNow)
+}
+
+// The page keeps the last answers, not the answers to what was sent last.
+func TestTheAnswerToAnOldRequestIsShown(t *testing.T) {
+	r := newRequestRig(t)
+	old := requestsIn[WebsiteRequests](t, r.must(t, r.cafe, "POST", r.send, requestBody("other", "the hard one"))).Items[0]
+	at := time.Now()
+	for range lastAnswered + 1 {
+		x := requestsIn[WebsiteRequests](t, r.must(t, r.cafe, "POST", r.send, requestBody("disk", ""))).Items[0]
+		// Times are kept to the second.
+		at = at.Add(time.Second)
+		if _, err := r.requests.Answer(x.ID, "done", "", "admin", 1, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.requests.Answer(old.ID, "declined", "Sorry", "admin", 1, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	got := r.mine(t, r.cafe).Items
+	if len(got) != lastAnswered || got[len(got)-1].ID != old.ID || got[len(got)-1].Note != "Sorry" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A customer without the website any more does not read the answer, and the
+// admin is told.
+func TestRequestOfAWebsiteTakenOffItsCustomer(t *testing.T) {
+	r := newRequestRig(t)
+	r.must(t, r.cafe, "POST", r.send, requestBody("disk", ""))
+	makeSite(t, r.options.Wizard, "other.example.com", "8.3")
+	sites := decodeSites(t, []byte(r.must(t, r.admin, "GET", "/api/v1/websites/sites", nil)))
+	other := sites[slices.IndexFunc(sites, func(s Website) bool { return s.Domain == "other.example.com" })]
+	r.must(t, r.admin, "POST", "/api/v1/session/customers/cafe/websites", map[string]any{"websites": []string{other.AccountID}})
+	if all := r.all(t); all.Open != 1 || !all.Items[0].CustomerThere || all.Items[0].CustomerReads {
+		t.Fatalf("%+v", all)
+	}
 }

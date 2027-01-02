@@ -283,7 +283,8 @@ func (s *Store) Send(ask Request, now time.Time) (Request, error) {
 			}
 			here++
 		}
-		if own && now.Sub(r.SentAt) < Day {
+		// A time ahead of now is a clock that was put back.
+		if since := now.Sub(r.SentAt); own && since >= 0 && since < Day {
 			today++
 		}
 	}
@@ -341,6 +342,9 @@ func (s *Store) Answer(id, state, note, by string, expected uint64, now time.Tim
 		switch {
 		case r.State == StateWithdrawn:
 			return false, ErrWithdrawn
+		case r.State == state && r.Note == note && r.AnsweredBy == by && r.Revision == expected+1:
+			// The same answer again: the first one's reply was lost on its way.
+			return false, nil
 		case r.State != StateOpen || r.Revision != expected:
 			return false, ErrStale
 		}

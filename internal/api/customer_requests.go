@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -72,6 +73,7 @@ type CustomerRequest struct {
 	Customer      string `json:"customer" doc:"The customer's username."`
 	CustomerName  string `json:"customer_name" doc:"The name on its login; empty when it has none."`
 	CustomerThere bool   `json:"customer_there" doc:"False when that login was removed since."`
+	CustomerReads bool   `json:"customer_reads" doc:"False when the customer can no longer open the website, so it does not read an answer: its login was removed, or the website was taken off it."`
 	AnsweredBy    string `json:"answered_by,omitempty" doc:"The admin who answered. Left out while it is open, and when that was done with the server's access key, which names nobody."`
 	Revision      uint64 `json:"revision" doc:"An answer names it as expected_revision."`
 }
@@ -142,7 +144,7 @@ const (
 	requestNoRoom         = "Your host has too many open requests to take another one, so yours was not sent. Reach your host with its contact details."
 	requestGone           = "This request is no longer here, so nothing changed. Load the page again to see the ones there are."
 	requestAnswered       = "Your host answered this request meanwhile, so it was not withdrawn. Load the page again to read the answer."
-	requestStale          = "Another admin answered this request after the page loaded it, so your answer was not saved. The customer reads the first answer."
+	requestStale          = "This request was answered after the page loaded it, so this answer was not saved. The first one stands."
 	requestWithdrawn      = "The customer withdrew this request after the page loaded it, so there is nothing to answer. Nothing was saved."
 	requestAnswerNotWhole = "The answer did not say which state of the request it is for, so nothing changed. Reload the page, then answer again."
 )
@@ -216,15 +218,19 @@ func websiteRequests(ctx context.Context, o Options, accountID string, who custo
 	if err != nil {
 		return nil, customerRequestError(ctx, o, err)
 	}
+	// The last answered ones by their answer: one that waited long is not
+	// older than the ones sent after it.
+	answered := slices.DeleteFunc(slices.Clone(all), func(r customerrequests.Request) bool { return r.State == customerrequests.StateOpen })
+	slices.SortStableFunc(answered, func(a, b customerrequests.Request) int { return b.ClosedAt.Compare(a.ClosedAt) })
+	shown := map[string]bool{}
+	for _, r := range answered[:min(len(answered), lastAnswered)] {
+		shown[r.ID] = true
+	}
 	out := &websiteRequestsOutput{Body: WebsiteRequests{CanAsk: true, Items: []WebsiteRequest{}}}
-	answered := 0
 	for _, r := range all {
-		if r.State != customerrequests.StateOpen {
-			if answered++; answered > lastAnswered {
-				continue
-			}
+		if r.State == customerrequests.StateOpen || shown[r.ID] {
+			out.Body.Items = append(out.Body.Items, websiteRequestOf(r))
 		}
-		out.Body.Items = append(out.Body.Items, websiteRequestOf(r))
 	}
 	return out, nil
 }
@@ -244,7 +250,7 @@ func customerRequestOf(o Options, r customerrequests.Request) CustomerRequest {
 		c.Name = ""
 	}
 	return CustomerRequest{WebsiteRequest: websiteRequestOf(r), AccountID: r.Website, Domain: r.Domain, Customer: r.Customer.Username,
-		CustomerName: c.Name, CustomerThere: there, AnsweredBy: r.AnsweredBy, Revision: r.Revision}
+		CustomerName: c.Name, CustomerThere: there, CustomerReads: there && o.Operator.CustomerHasWebsite(r.Customer.Username, r.Website), AnsweredBy: r.AnsweredBy, Revision: r.Revision}
 }
 
 func registerCustomerRequests(a huma.API, o Options) {

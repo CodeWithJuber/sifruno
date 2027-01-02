@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { ComponentProps, FormEvent } from "react";
 import { ProblemAlert } from "@/components/problem-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -46,10 +46,10 @@ export function AskHost({ accountId, domain }: { accountId: string; domain: stri
   // Nothing until it is known, and nothing for a reseller's customer: the
   // contact details beside it are its way to ask.
   if (!data?.can_ask) return null;
-  return <Requests accountId={accountId} domain={domain} list={data} onChanged={replace} reread={retry} reading={loading} />;
+  return <Requests accountId={accountId} domain={domain} list={data} problem={problem} onChanged={replace} reread={retry} reading={loading} />;
 }
 
-function Requests({ accountId, domain, list, onChanged, reread, reading }: { accountId: string; domain: string; list: WebsiteRequests; onChanged: (list: WebsiteRequests) => void; reread: () => Promise<unknown>; reading: boolean }) {
+function Requests({ accountId, domain, list, problem, onChanged, reread, reading }: { accountId: string; domain: string; list: WebsiteRequests; problem?: ComponentProps<typeof ProblemAlert>["problem"]; onChanged: (list: WebsiteRequests) => void; reread: () => Promise<unknown>; reading: boolean }) {
   const ids = useId();
   const { viewer } = useShell();
   const hostName = useHostName();
@@ -70,10 +70,11 @@ function Requests({ accountId, domain, list, onChanged, reread, reading }: { acc
   };
   // An answer that came meanwhile is shown by reading the requests again.
   const withdraw = async (request: WebsiteRequest) => {
-    if (await change.run("withdraw", whatFailed.withdraw, () => withdrawRequest(accountId, request.id, csrf).catch((error: unknown) => {
+    await change.run("withdraw", whatFailed.withdraw, () => withdrawRequest(accountId, request.id, csrf).catch((error: unknown) => {
       if (error instanceof CustomerRequestError && error.stale) void reread();
       throw error;
-    }), (next) => { onChanged(next); return "Withdrawn. Your host no longer sees it."; })) settle();
+    }), (next) => { onChanged(next); return "Withdrawn. Your host no longer sees it."; });
+    settle();
   };
   const failed = change.failed("withdraw");
   return <section id="ask-host" className={`${panel} flex scroll-mt-20 flex-col gap-4 p-4 md:p-5`} aria-labelledby={`${ids}-heading`} data-testid="ask-host">
@@ -90,6 +91,7 @@ function Requests({ accountId, domain, list, onChanged, reread, reading }: { acc
     {change.notice && <Alert variant="info" data-testid="ask-host-notice"><AlertDescription>{change.notice}</AlertDescription></Alert>}
     {open && may && <RequestForm busy={change.busy === "send"} problem={change.failed("send")} onSend={send} onCancel={() => { change.reset(); setOpen(false); settle(); }} />}
     {failed && <ProblemAlert problem={failed} testId="ask-host-withdraw-problem" />}
+    {problem && <ProblemAlert problem={{ ...problem, next: `${problem.next} The list is from the last successful read.`.trim() }} onRetry={reread} retrying={reading} testId="ask-host-problem" />}
     {list.items.length > 0 && <ul role="list" aria-busy={reading} className="m-0 flex list-none flex-col divide-y divide-border border-t border-border p-0" data-testid="ask-host-list">
       {list.items.map((request) => <li key={request.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 py-3 last:pb-0" data-testid="ask-host-request" data-state={request.state}>
         <div className="flex min-w-0 grow basis-64 flex-col gap-1 text-sm">

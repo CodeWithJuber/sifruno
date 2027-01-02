@@ -93,8 +93,14 @@ func (n *Notifier) tell(ctx context.Context) {
 			continue
 		}
 		n.Log("customer requests: an email to an admin did not go out: " + result.Reason)
+		if result.Account {
+			// The account or the server is at fault: it is not tried once for
+			// each address.
+			break
+		}
 	}
-	// When nobody got one, the next hour tries again.
+	// When nobody got one, the next hour tries again. One address that refused
+	// while another took it waits for the next new request.
 	if !sent {
 		return
 	}

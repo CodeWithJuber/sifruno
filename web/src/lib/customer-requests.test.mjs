@@ -16,7 +16,7 @@ const store = read("../../../internal/customerrequests/store.go");
 const id = (n) => String(n).repeat(32);
 const open = { id: id(1), kind: "disk", text: "5 GB more", state: "open", sent_at: "2027-01-02T08:00:00Z", sent_by: "bakery" };
 const done = { ...open, id: id(2), kind: "php", text: "", state: "done", answered_at: "2027-01-02T09:00:00Z", note: "PHP 8.4 runs now." };
-const forAdmin = (r, more = {}) => ({ ...r, account_id: id("a"), domain: "bakery.example.com", customer: "bakery", customer_name: "The Bakery", customer_there: true, revision: r.state === "open" ? 1 : 2, ...(r.state === "open" ? {} : { answered_by: "admin" }), ...more });
+const forAdmin = (r, more = {}) => ({ ...r, account_id: id("a"), domain: "bakery.example.com", customer: "bakery", customer_name: "The Bakery", customer_there: true, customer_reads: true, revision: r.state === "open" ? 1 : 2, ...(r.state === "open" ? {} : { answered_by: "admin" }), ...more });
 
 // Answers the next requests, one after the other, and records them.
 async function withFetch(answers, work) {
@@ -78,7 +78,7 @@ test("an answer of another shape is none", () => {
     assert.equal(cr.parseWebsiteRequests({ can_ask: true, items: [open, wrong] }), undefined, JSON.stringify(wrong));
     assert.equal(cr.parseCustomerRequest(wrong && !Array.isArray(wrong) ? forAdmin(wrong) : wrong), undefined, JSON.stringify(wrong));
   }
-  for (const wrong of [{ account_id: "x" }, { domain: 1 }, { customer: null }, { customer_name: undefined }, { customer_there: "yes" }, { revision: 0 }, { answered_by: 1 }]) assert.equal(cr.parseCustomerRequest(forAdmin(open, wrong)), undefined, JSON.stringify(wrong));
+  for (const wrong of [{ account_id: "x" }, { domain: 1 }, { customer: null }, { customer_name: undefined }, { customer_there: "yes" }, { customer_reads: undefined }, { revision: 0 }, { answered_by: 1 }]) assert.equal(cr.parseCustomerRequest(forAdmin(open, wrong)), undefined, JSON.stringify(wrong));
   for (const wrong of [{ items: [] }, { can_ask: "yes", items: [] }, { can_ask: true, items: null }]) assert.equal(cr.parseWebsiteRequests(wrong), undefined);
   assert.equal(cr.parseCustomerRequests({ open: 2, items: [forAdmin(open)] }), undefined, "the count is the list's");
 });

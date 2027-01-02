@@ -356,3 +356,16 @@ func TestChangesAtOnce(t *testing.T) {
 		t.Fatalf("%d requests", len(got))
 	}
 }
+
+// Requests sent while the clock was ahead do not count as today's for as long
+// as it was.
+func TestADayAfterTheClockWasAhead(t *testing.T) {
+	s := openStore(t)
+	for range MaxDay {
+		r := mustSend(t, s, ask(alice, siteA, KindDisk, ""), now.Add(30*Day))
+		if _, err := s.Answer(r.ID, StateDone, "", "admin", 1, now.Add(30*Day)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSend(t, s, ask(alice, siteA, KindDisk, ""), now)
+}

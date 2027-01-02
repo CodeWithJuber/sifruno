@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **A stopped Panel helper can be started from the Updates page.** When it does
+  not answer for 3 minutes, the page has a button, **Start the Panel helper**: the
+  panel restarts, and the server starts the helper with it. The page also shows the
+  command that does it on the server, and the one that shows why a helper does not
+  start, each with a button that copies it. In the API:
+  `POST /api/v1/updates/helper`.
+
 ## [0.9.10] - 2027-01-02
 
 Customers can do more by themselves, and ask you for the rest from inside the

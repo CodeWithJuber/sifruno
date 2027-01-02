@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleArrowUp, CircleCheck, ExternalLink, Info, LoaderCircle, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
+import { CommandLine } from "@/components/command-line";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { SettingRow, SettingRows } from "@/components/setting-row";
@@ -9,7 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import { alreadyRunning, followed, followProblem, getUpdates, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
+import { alreadyRunning, followed, followProblem, getUpdates, helperCommands, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startHelper, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
 import type { Problem, UpdatesReport } from "@/lib/updates-api";
 import { useShell } from "@/shell/context";
 
@@ -46,6 +47,10 @@ function useUpdates() {
   // While the page waits: since when the panel, or its helper, has not answered.
   const [silentSince, setSilentSince] = useState<number>();
   const [announcement, setAnnouncement] = useState("");
+  // Start the Panel helper: pressed, on its way since, or why it was refused.
+  const [askingHelper, setAskingHelper] = useState(false);
+  const [helperSince, setHelperSince] = useState<Date>();
+  const [helperRefused, setHelperRefused] = useState<Problem>();
   // Since when the page follows an update the server said was already
   // running (409 on Update now), until an answer shows it.
   const [followSince, setFollowSince] = useState<Date>();
@@ -59,6 +64,7 @@ function useUpdates() {
     // An update that runs answers any earlier "did not start".
     if (value.run?.state === "running") setStartProblem(undefined);
     setSilentSince((since) => helperSilent(value) ? since ?? Date.now() : undefined);
+    if (!helperSilent(value)) { setHelperSince(undefined); setHelperRefused(undefined); }
   }, []);
 
   useEffect(() => {
@@ -139,9 +145,21 @@ function useUpdates() {
     } finally { setStarting(false); }
   }, [took]);
 
+  // The panel stops after it answers, so the page waits for it afresh.
+  const startStopped = useCallback(async () => {
+    setAskingHelper(true); setHelperRefused(undefined);
+    try {
+      await startHelper();
+      setHelperSince(new Date()); setSilentSince(Date.now()); setLoadedAt(new Date());
+      setAnnouncement("The panel restarts, and starts the Panel helper.");
+    } catch (error) {
+      setHelperRefused(problemFrom(error, "The Panel helper was not started"));
+    } finally { setAskingHelper(false); }
+  }, []);
+
   const reload = useCallback(() => { setProblem(undefined); setSilentSince(undefined); setFollowSince((since) => since && new Date()); void check(); }, [check]);
   const panelChanged = report !== undefined && loadedVersion.current !== undefined && report.installed.version !== loadedVersion.current;
-  return { report, problem, loading, checking, starting, startProblem, watched, silentSince, gaveUp, following, followSince, followGaveUp, announcement, panelChanged, check, start, reload };
+  return { report, problem, loading, checking, starting, startProblem, watched, silentSince, gaveUp, following, followSince, followGaveUp, announcement, panelChanged, check, start, reload, askingHelper, helperSince, helperRefused, startStopped };
 }
 
 // ---- Page -------------------------------------------------------------------
@@ -226,10 +244,11 @@ export function Updates() {
       {model.followGaveUp && <ProblemAlert problem={followProblem(model.followSince ?? new Date())} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-follow-silent" />}
       {asking && <Alert variant="info" role="status" data-testid="update-helper-waiting">
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
-        <AlertTitle>Waiting for the Panel helper</AlertTitle>
-        <AlertDescription>It does not answer yet, so the panel cannot tell whether an update is running. It may still be starting. This page asks again by itself, and you can update once it answers.</AlertDescription>
+        <AlertTitle>{model.helperSince ? "Starting the Panel helper" : "Waiting for the Panel helper"}</AlertTitle>
+        <AlertDescription>{model.helperSince ? "The panel restarts with it and may not answer for a minute or two. This page asks again by itself, and you can update once the helper answers. Websites keep running." : "It does not answer yet, so the panel cannot tell whether an update is running. It may still be starting. This page asks again by itself, and you can update once it answers. If it does not answer within 3 minutes, this page says what to do."}</AlertDescription>
       </Alert>}
       {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
+      {unsure && model.gaveUp && !running && <StartHelper canStart={report.can_start_helper === true} tried={model.helperSince} busy={model.askingHelper} refused={model.helperRefused} onStart={() => void model.startStopped()} />}
 
       {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} tookBack={tookBack} />}
       {model.startProblem && !running && run.kind !== "succeeded" && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
@@ -362,6 +381,26 @@ function ReleaseAction({ report, release, checking, canStart, tookBack, onCheck,
     case "problem":
       return <ProblemAlert problem={release.problem} onRetry={onCheck} retryLabel="Check again" retrying={checking} testId="updates-release-problem" />;
   }
+}
+
+// A helper that stays silent: the button that restarts the panel, and with it
+// a stopped helper, and the commands that do it on the server. A helper that
+// stopped again after the button needs its log read.
+function StartHelper({ canStart, tried, busy, refused, onStart }: { canStart: boolean; tried?: Date; busy: boolean; refused?: Problem; onStart: () => void }) {
+  return <div className="flex min-w-0 flex-col gap-3 text-sm" data-testid="update-helper-start">
+    {tried && <div data-testid="update-helper-tried">It was started again {formatDateTime(tried.toISOString(), "auto")} and still does not answer. The second command below shows why.</div>}
+    {canStart && !tried && <>
+      <div>The panel restarts with it and does not answer for about a minute. Websites keep running.</div>
+      <Button className="self-start pointer-coarse:min-h-11" disabled={busy} aria-busy={busy} onClick={onStart} data-testid="update-helper-start-button">
+        {busy ? <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" data-icon="inline-start" /> : <RotateCw aria-hidden="true" data-icon="inline-start" />}Start the Panel helper
+      </Button>
+    </>}
+    {refused && <ProblemAlert problem={refused} testId="update-helper-refused" />}
+    <div>{canStart && !tried ? "Or run this on the server" : "Run this on the server"}, signed in as root with SSH or with the console on your hosting company's website. If an update was started there, let it end first.</div>
+    <CommandLine command={helperCommands.restart} testId="update-helper-restart" />
+    <div>If it still does not answer after a minute, this shows why:</div>
+    <CommandLine command={helperCommands.log} testId="update-helper-log" />
+  </div>;
 }
 
 // An update on its way: the steps this page can see. The server does not

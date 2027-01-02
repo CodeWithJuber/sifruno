@@ -42,7 +42,7 @@ test("what was done comes from the table, else the method and path", () => {
     assert.match(sentence, /^[A-Z]/, op);
     assert.doesNotMatch(sentence, /\.$|broker|restic|account service|panel helper/i, op);
   }
-  assert.equal(Object.keys(aw.sentences).length, 305);
+  assert.equal(Object.keys(aw.sentences).length, 306);
   assert.deepEqual(aw.targets(entry({ operation: "dismiss-security-check", route: "/api/v1/security/advice/dismiss", ids: { check: "signin_blocking" } }), undefined), [{ kind: "named", label: "Check", value: "signin blocking" }]);
   const restart = entry({ operation: "restart-hosting-service", route: "/api/v1/hosting-services/{service}/restart", ids: { service: "database" } });
   assert.deepEqual(aw.targets(restart, domains), [{ kind: "named", label: "Service", value: "database" }]);

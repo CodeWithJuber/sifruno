@@ -333,6 +333,7 @@ export const sentences: Readonly<Record<string, string>> = {
   "create-server-website": "Asked another server to make a WordPress website",
   "create-server-website:unknown": "Asked another server to make a WordPress website, which may not have been done",
   "start-update": "Started updating Sifruno",
+  "start-panel-helper": "Restarted the panel from the Updates page",
   "restart-hosting-service": "Restarted a service of the server",
   "retry-mail-queue": "Tried messages in the mail queue again",
   "remove-mail-queue": "Removed messages from the mail queue",

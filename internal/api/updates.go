@@ -20,7 +20,10 @@ import (
 // outlives the panel, which the release's install.sh restarts. Admins
 // only: a customer's session and an API token are refused.
 
-const updatesPath = "/api/v1/updates"
+const (
+	updatesPath       = "/api/v1/updates"
+	updatesHelperPath = updatesPath + "/helper"
+)
 
 // updateReason is the broker journal's reason for an update started here.
 const updateReason = "Update started on the panel's Updates page"
@@ -42,6 +45,7 @@ type UpdatesReport struct {
 	ReleaseInstallable bool       `json:"release_installable" doc:"A release can replace this development build: the install is a development build or unknown, and the latest release is one the update installs. This is not an update, because the release may be older than this build; installing it needs replace_development_build: true in the POST."`
 	CanUpdate          bool       `json:"can_update" doc:"This panel can start an update: the Panel helper runs here."`
 	Run                *UpdateRun `json:"run" doc:"The running or last update on this server; null when none has run or the Panel helper did not answer (run_problem says which)."`
+	CanStartHelper     bool       `json:"can_start_helper,omitempty" doc:"Whether POST /api/v1/updates/helper can be tried now; only ever true while the Panel helper does not answer."`
 	RunProblem         string     `json:"run_problem,omitempty" doc:"Why the state of the update could not be read, when it could not."`
 }
 
@@ -67,10 +71,30 @@ type UpdateStartBody struct {
 type updateStartInput struct{ Body UpdateStartBody }
 type updatesOutput struct{ Body UpdatesReport }
 
-func isUpdatesPath(p string) bool { return p == updatesPath }
+func isUpdatesPath(p string) bool { return p == updatesPath || p == updatesHelperPath }
 
 func allowedUpdatesMutation(r *http.Request) bool {
-	return r.Method == http.MethodPost && r.URL.Path == updatesPath
+	return r.Method == http.MethodPost && isUpdatesPath(r.URL.Path)
+}
+
+// HelperStartBody takes nothing: what runs is fixed.
+type HelperStartBody struct{}
+type helperStartInput struct{ Body HelperStartBody }
+
+// HelperStart says that the panel is about to restart.
+type HelperStart struct {
+	Restarting bool `json:"restarting" doc:"Always true: the panel stops after this answer, and systemd starts it and the Panel helper again."`
+}
+type helperStartOutput struct{ Body HelperStart }
+
+// helperStartAfter is how long a panel runs before it restarts for its
+// helper. systemd gives up on a service that starts five times in five
+// minutes, so presses one after the other must not stop the panel for good.
+const helperStartAfter = 2 * time.Minute
+
+// helperStartable reports whether this panel can restart itself now.
+func helperStartable(o Options) bool {
+	return o.RestartPanel != nil && time.Since(o.Started) >= helperStartAfter
 }
 
 func registerUpdates(a huma.API, o Options) {
@@ -127,6 +151,29 @@ func registerUpdates(a huma.API, o Options) {
 				return nil, huma.Error503ServiceUnavailable("The Panel helper did not answer, so the panel cannot tell whether the update started. Reload this page in a minute to see.", errors.New("account service: "+err.Error()))
 			}
 			return &updatesOutput{Body: updatesReport(ctx, o, false)}, nil
+		})
+
+	huma.Register(a, huma.Operation{OperationID: "start-panel-helper", Method: http.MethodPost, Path: updatesHelperPath, DefaultStatus: http.StatusAccepted, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
+		Summary:     "Start a Panel helper that does not answer",
+		Description: "Admins only, with Origin and the CSRF header and an empty JSON object. The panel has no root rights and cannot start the Panel helper. It can stop itself: systemd then starts the panel again and, with it, a helper that is stopped. So the panel does not answer for about a minute. A helper that answers is left alone (409). So is one when the panel itself started less than two minutes ago (409). A helper that runs but does not answer is not helped by this."},
+		func(ctx context.Context, _ *helperStartInput) (*helperStartOutput, error) {
+			service, ok := o.Accounts.(hostaccounts.UpdateService)
+			if !ok || o.RestartPanel == nil {
+				return nil, huma.Error503ServiceUnavailable("This panel cannot start the Panel helper: it does not run as the service the installer sets up. Start the helper on the server.")
+			}
+			read, cancel := context.WithTimeout(ctx, updateStatusWait)
+			defer cancel()
+			_, err := service.UpdateStatus(read)
+			switch {
+			case err == nil:
+				return nil, huma.Error409Conflict("The Panel helper answers again, so nothing was restarted. Reload the page.")
+			case brokerNotConfigured(read, o.Accounts):
+				return nil, huma.Error503ServiceUnavailable(noAccountService)
+			case !helperStartable(o):
+				return nil, huma.Error409Conflict("The panel itself started less than two minutes ago, and the Panel helper with it, so nothing was restarted. Wait two minutes, then try again.")
+			}
+			o.RestartPanel()
+			return &helperStartOutput{Body: HelperStart{Restarting: true}}, nil
 		})
 }
 
@@ -194,6 +241,7 @@ func updatesReport(ctx context.Context, o Options, refresh bool) UpdatesReport {
 	case err != nil:
 		// The page asks again by itself (web/src/Updates.tsx); a page of an
 		// earlier release shows these words as they are.
+		out.CanStartHelper = helperStartable(o)
 		out.RunProblem = "The Panel helper did not answer, so the panel cannot tell whether an update is running. It may be restarting: reload the page in a minute."
 	case status.State != "none":
 		out.Run = &UpdateRun{State: status.State, Tag: status.Tag, StartedAt: status.StartedAt, FinishedAt: status.FinishedAt, ExitStatus: status.ExitStatus, Log: status.Log}

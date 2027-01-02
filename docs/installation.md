@@ -964,6 +964,8 @@ The update runs the new release's `install.sh` with the options this server was 
 
 On the server, `/var/lib/sifruno-update/update.log` holds everything get.sh and `install.sh` printed in the last update, `/var/lib/sifruno-update/status` its state, and `journalctl -u sifruno-update` the unit's own messages. When the Updates page says that the Panel helper does not answer, `journalctl -u sifruno-broker` names what the helper could not read.
 
+**If the Panel helper does not answer,** the page says so after 3 minutes and shows **Start the Panel helper**. The panel has no root rights and cannot start the helper alone: the button makes the panel stop, and systemd then starts the panel and a stopped helper with it. The panel does not answer for about a minute; websites keep running. The same on the server, as root: `systemctl reset-failed sifruno-broker; systemctl restart sifruno-broker`. The button does not help a helper that cannot start, or one that runs but hangs: read `journalctl -u sifruno-broker -n 20 --no-pager`.
+
 An update from the panel does not run over SSH. If sshd's configuration has a `Match` rule on addresses or hosts (`Match Address`, `Match Host`, `Match LocalAddress`, `Match LocalPort` or `Match RDomain`), `install.sh` cannot tell whether you could still sign in over SSH, so it refuses before it changes anything, and the log says so. Update from the command line over SSH then.
 
 #### From the command line

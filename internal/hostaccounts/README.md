@@ -1077,8 +1077,15 @@ copy of the files from a backup instead.
   signatures did not load, `failed` for the rest. A scan a signal ended
   fails with `killed` (most likely the website's memory limit); one out of
   time with `time`. At most 500 findings are kept.
+- Until a new scan is `done`, its record has the findings of the last one
+  that was, with what became of each file since: a scan that waits, runs,
+  failed or was interrupted says nothing about them, and the panel's
+  security score counts those still `found`. Keep and quarantine take them
+  after a failed or interrupted scan, and not while one waits or runs. A
+  file that is gone when it is to be moved or kept leaves the list. 0.9.7
+  reads such a record, and shows the findings of a `done` scan only.
 - `POST /v1/malware/{id}/quarantine` (`path`, actor) takes only a path of
-  the last finished scan's findings, of an active account. The item is
+  the findings on record, of an active account. The item is
   journaled as `moving` first. The file helper, as the account's user,
   renames the file to a hidden name in its own folder (never over a name
   that is there), so the website stops serving it at once; reads it (a
@@ -1111,8 +1118,8 @@ copy of the files from a backup instead.
   makes ends by then, whether or not the panel still waits (the last
   minute is kept for putting back what a failed step changed). A change of
   a finding re-reads the scan's record under the queue's lock and changes
-  only that finding, and only while it is still the scan it came from, so
-  a scan asked for meanwhile keeps its record.
+  only that finding, so a scan asked for meanwhile keeps its record; one
+  that is `done` by then read the files itself and is left as it is.
 - The keeper runs at start and every hour: it deletes what has been in
   quarantine for 30 days, finishes a move whose copy is whole and undoes
   one whose copy is not, makes a restore in the middle `held` again,
@@ -3257,7 +3264,8 @@ Each is a POST, the list too, because no route here has a query.
   2,000 messages, those due first, 50 to a request, and counts those. `total`
   is how many wait and `read` how many it looked at. With more than that, a
   list for one sender asks Stalwart for that sender's own. It holds one of the
-  two slots for reads of email.
+  two slots for reads of email, one list at a time, so the other slot is
+  left for the websites' Email pages.
 - Whose a message is: a mailbox is named only when a mailbox signed in and
   sent it, since Stalwart then lets it write as itself alone. For mail from
   outside that a forwarder passed on, Stalwart notes the forwarder's address

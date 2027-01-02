@@ -32,12 +32,19 @@ func (s *store) queueWebsites(ctx context.Context) (map[string]string, error) {
 
 // mailQueue reads one page of the queue. It has one of the slots for reads
 // (email): a list of a long queue is many requests to Stalwart, one after
-// the other.
+// the other. One list is read at a time and the next waits before it takes a
+// slot, so the other slots stay free for the websites' email.
 func (s *store) mailQueue(ctx context.Context, in MailQueueInput) (MailQueue, error) {
 	if ctx == nil || !validMailQueue(in) {
 		return MailQueue{}, ErrInvalid
 	}
 	if s.mail == nil {
+		return MailQueue{}, ErrUnavailable
+	}
+	select {
+	case s.queueReads <- struct{}{}:
+		defer func() { <-s.queueReads }()
+	case <-ctx.Done():
 		return MailQueue{}, ErrUnavailable
 	}
 	select {

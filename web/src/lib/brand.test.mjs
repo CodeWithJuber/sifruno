@@ -86,7 +86,9 @@ test("an answer that is no brand is refused, and one without a name is none", ()
   const good = { name: "North", logo: "", support: "", accent: "" };
   assert.deepEqual(brand.parseBrand({ ...good, $schema: "x" }), good);
   assert.deepEqual(brand.parseBrand({ ...good, name: "" }), { ...good, name: "" });
-  for (const bad of [null, [], {}, { ...good, name: 5 }, { ...good, name: "a\u202eb" }, { ...good, name: " North" }, { ...good, logo: "<svg>" }, { ...good, logo: "A".repeat(200 * 1024) }]) assert.equal(brand.parseBrand(bad), undefined);
+  // The server's own copy of a logo may be larger than the one that was sent.
+  assert.ok(brand.parseBrand({ ...good, logo: "A".repeat(340 * 1024) }));
+  for (const bad of [null, [], {}, { ...good, name: 5 }, { ...good, name: "a\u202eb" }, { ...good, name: " North" }, { ...good, logo: "<svg>" }, { ...good, logo: "A".repeat(400 * 1024) }]) assert.equal(brand.parseBrand(bad), undefined);
   assert.equal(brand.parseSavedBrand(good), undefined);
   assert.equal(brand.parseSavedBrand({ ...good, revision: 2 }).revision, 2);
 });

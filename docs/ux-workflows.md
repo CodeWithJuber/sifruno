@@ -138,7 +138,7 @@ Account       at the foot
 | Tell a customer that a cron job of its website failed | Settings, **Alerts**, **Emails to customers about failed cron jobs**: turn it on once. The panel emails the schedule, the time and the exit code, and the customer reads what it printed on the website's Cron jobs page |
 | Find the websites that serve the most | Websites, in the order **Most traffic this month**: each row then says its traffic |
 | Make the mailboxes of a whole office | The website's Email > **Make several**: a name a line, or a CSV file with name, password and size in MB. The panel makes the passwords that are left out and shows them once |
-| Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version** |
+| Find the websites on an old PHP version | Websites, in the order **Oldest PHP version**: tick them there and choose **Change PHP version**. Each list of versions marks those that get no more security fixes, and so do the Overview and Settings of a website that runs one |
 | Give the list to someone | Websites > **Download this list (CSV)**. It has the admins' notes too |
 | Write down something about a website for the other admins | Websites > the row's menu > **Add a note**, or the website's Settings. The list's search finds it. No customer or reseller sees it |
 | Show customers your own name and logo | Settings, **Brand customers see**: a name, a PNG or WebP logo, where they get help and an accent colour. Customers and the sign-in page show it; admins keep Sifruno. A reseller sets its own on Account, for its customers only. **Remove the brand** brings back the usual one |

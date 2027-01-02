@@ -56,6 +56,10 @@ async function call(method, path, body) {
   if (value?.csrf_token) admin.csrf = value.csrf_token;
   return { status: response.status, value };
 }
+// A version in a list to choose from: one without security fixes says so.
+// The dates are php.net's, for the versions that ended before this was written.
+const ended = ["7.4", "8.0", "8.1", "8.2"];
+const phpLabel = (version) => `PHP ${version}${ended.includes(version) ? " (no more security fixes)" : ""}`;
 const listed = async () => (await call("GET", "/api/v1/websites/sites")).value.sites?.filter((site) => domains.includes(site.domain)) ?? [];
 const states = async () => { const all = await listed(); return domains.map((name) => all.find((site) => site.domain === name)?.state).join(); };
 async function until(what, seconds, read) {
@@ -190,7 +194,7 @@ try {
   let versions = (await call("GET", "/api/v1/websites/php-versions")).value.installed ?? [];
   // The installer puts in 8.3 only.
   if (versions.join() === "8.3") versions = (await call("POST", "/api/v1/websites/php-versions", { version: "8.4" })).value.installed ?? versions;
-  const other = versions.find((version) => version !== "8.3");
+  const other = versions.find((version) => version !== "8.3" && !ended.includes(version)) ?? versions.find((version) => version !== "8.3");
   check("the server has a PHP version beside 8.3 to change to", Boolean(other), versions.join());
   if (other) {
     const runs = async () => { const all = await listed(); return domains.map((name) => guest("php", name, all.find((site) => site.domain === name).username)); };
@@ -198,8 +202,8 @@ try {
     check("each website runs PHP 8.3", first.every((version) => version.startsWith("8.3.")), first.join());
     if (await by("several-bar").count() === 0) await by("tick-all").click();
     await by("several-php").click();
-    await by("several-php-select").selectOption({ label: `PHP ${other}` });
-    check("only the versions the server has are offered", (await by("several-php-select").locator("option").allInnerTexts()).slice(1).join() === versions.map((version) => `PHP ${version}`).join());
+    await by("several-php-select").selectOption({ label: phpLabel(other) });
+    check("only the versions the server has are offered", (await by("several-php-select").locator("option").allInnerTexts()).slice(1).join() === versions.map(phpLabel).join());
     await page.locator(`[data-testid="several-php-row"][data-domain="${domains[2]}"]`).getByRole("checkbox").click();
     check("the button names the two that are still ticked", await by("several-php-confirm").innerText() === "Change PHP on 2 websites", await by("several-php-confirm").innerText());
     await shoot("php-question");
@@ -220,7 +224,38 @@ try {
     await shoot("by-php");
   }
 
-  step("7. The order, and the list as a file");
+  step("7. A PHP version without security fixes is marked");
+  await page.goto(`${base}/websites/new`);
+  await by("new-website-more").waitFor();
+  const php = by("php-version-select");
+  if (!await php.isVisible()) await by("new-website-more").locator("summary").first().click();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="php-version-select"] option')].some((o) => o.dataset.state === "installed"));
+  const offers = await php.locator("option").allInnerTexts();
+  check("New website marks 8.1 and 8.2, and not 8.3 and 8.4", offers.length === 4 && offers.every((text) => text.includes("no more security fixes") === /^PHP 8\.[12]\b/.test(text)), offers.join());
+  check("it starts with one that still gets them", await php.inputValue() === "8.3" && await by("php-version-ended").count() === 0, await php.inputValue());
+  await php.selectOption("8.1");
+  const note = (await by("php-version-ended").innerText()).trim();
+  check("choosing 8.1 says since when, and it stays a choice", /^PHP 8\.1 gets no more security fixes: they ended on .*2025\. Choose it only for an old website/.test(note) && await php.inputValue() === "8.1", note);
+  await by("php-version-hint").scrollIntoViewIfNeeded();
+  await shoot("new-website-old-php");
+  await php.selectOption("8.3");
+  if (!versions.includes("8.1")) versions = (await call("POST", "/api/v1/websites/php-versions", { version: "8.1" })).value.installed ?? versions;
+  const third = (await listed()).find((site) => site.domain === domains[2]);
+  const moved = await call("POST", `/api/v1/websites/sites/${third.account_id}/php`, { php_version: "8.1", expected_revision: third.revision });
+  check("the third website runs PHP 8.1", moved.status === 200 && moved.value.php_version === "8.1", `HTTP ${moved.status}`);
+  await page.goto(`${base}/websites/sites/${third.account_id}`);
+  const health = page.locator('[data-testid="health-line"]', { hasText: "PHP version" });
+  await health.waitFor();
+  check("its Overview says it under what needs attention", (await health.innerText()).includes("PHP 8.1 gets no more security fixes"), await health.innerText());
+  await shoot("overview-old-php");
+  await health.getByTestId("health-fix").click();
+  await by("php-ended").waitFor();
+  check("and so do its Settings", (await by("php-ended").innerText()).startsWith("PHP 8.1 gets no more security fixes"), await by("php-ended").innerText());
+  await shoot("settings-old-php");
+  await page.goto(`${base}/websites`);
+  await row(domains[0]).waitFor();
+
+  step("8. The order, and the list as a file");
   await by("websites-sort").selectOption("name");
   await page.waitForURL(/sort=name/);
   const names = await by("website-row").evaluateAll((rows) => rows.map((one) => one.dataset.domain));
@@ -239,7 +274,7 @@ try {
 check("no page error and no unexpected message in the browser", errors.length === 0, errors.slice(0, 3).join(" | ").slice(0, 400));
 await browser.close();
 
-step("8. The three websites are deleted");
+step("9. The three websites are deleted");
 await until("the websites' jobs to end", 900, async () => !(await call("GET", "/api/v1/websites/jobs")).value.jobs?.some((job) => domains.includes(job.domain) && job.state === "running")).catch(() => false);
 for (const site of await listed().catch(() => [])) {
   const gone = await call("POST", `/api/v1/websites/sites/${site.account_id}/delete`, { confirm_domain: site.domain, expected_revision: site.revision }).catch((error) => ({ status: 0, value: { error: error.message } }));

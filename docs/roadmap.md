@@ -90,6 +90,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A reseller makes websites for its customers | Done: [run](proofs/README.md#a-reseller-makes-websites-on-the-dev-vm) |
 | A panel for each website, with all its tools on one page, apart from the admin's server panel. The admin and the customer open the same one | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Several websites at once in the Websites list: suspend, resume, another plan or PHP version; its order, and the list as a file | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
+| PHP versions without security fixes are marked where a version is chosen and on the website's Overview | Built, not yet run on the dev VM (`proof.sh several-websites`) |
 | A DNS page for the server: its name servers, and every website's zone in one list | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | A Certificates page for the server: every website's certificate, when it ends and why one is missing | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An admin's own note of a website, which no customer or reseller is sent | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |

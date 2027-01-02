@@ -1,0 +1,34 @@
+# 2027-01-02 dev VM run: the published 0.9.10, put on by the server's own updater (sifruno-update v0.9.10 in its unit, as Update now runs it): 18 passed, 0 failed
+# From the published 0.9.9 with DNS, email and a container, then from a 0.9.8 whose Panel helper does not start, after the commands in docs/installation.md. The Update now button itself was not pressed.
+# 2027-01-02T06:43:34Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+PASS  before: the panel works
+## 1. The published 0.9.9 to the published 0.9.10
+PASS  it is 0.9.9
+PASS  it works
+PASS  the updater ends well
+  state=succeeded
+  tag=v0.9.10
+  started=2027-01-02T06:44:11Z
+  finished=2027-01-02T06:46:24Z
+  exit=0
+PASS  the published 0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 2. A repaired 0.9.8 to the published 0.9.10
+PASS  0.9.8 is installed
+PASS  its Panel helper does not answer
+PASS  after the four commands the helper answers
+PASS  the updater ends well
+  state=succeeded
+  tag=v0.9.10
+  started=2027-01-02T06:48:48Z
+  finished=2027-01-02T06:51:01Z
+  exit=0
+PASS  the published 0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+PASS  the helper has --panel-public again
+PASS  the panel's page is the new one
+0 failed

@@ -197,15 +197,17 @@ case "${1:-}" in
     watch_stop
     : > "$SEEN"
     # Another address each time, so that PHP answers and not the page cache.
-    nohup bash -c "n=0; while :; do n=\$((n + 1)); curl -s --noproxy '*' -o /dev/null --max-time 30 -w '%{http_code}\n' -H 'Host: $2' \"http://127.0.0.1/?proof=\$n\" >> $SEEN; sleep 1; done" >/dev/null 2>&1 < /dev/null &
+    nohup bash -c "n=0; while :; do n=\$((n + 1)); curl -s --noproxy '*' -o /dev/null --max-time 30 -w '%{http_code} curl=%{exitcode} after=%{time_total}s\n' -H 'Host: $2' \"http://127.0.0.1/?proof=\$n\" >> $SEEN; sleep 1; done" >/dev/null 2>&1 < /dev/null &
     echo $! > "$WATCHER"
     ;;
   watch-stop)
     watch_stop
     echo "asked=$(wc -l < "$SEEN")"
-    echo "other=$(grep -cv '^200$' "$SEEN")"
-    echo "answers=$(LC_ALL=C sort -u "$SEEN" | paste -sd ' ')"
-    echo "last=$(tail -n 1 "$SEEN")"
+    echo "other=$(grep -cv '^200 ' "$SEEN")"
+    echo "answers=$(cut -d' ' -f1 "$SEEN" | LC_ALL=C sort -u | paste -sd ' ')"
+    echo "last=$(tail -n 1 "$SEEN" | cut -d' ' -f1)"
+    # Without an answer: what curl says of it, and when.
+    echo "none=$(grep '^000 ' "$SEEN" | head -n 5 | paste -sd ' ')"
     rm -f -- "$SEEN"
     ;;
   fill)

@@ -1,0 +1,15 @@
+# 2027-01-02 dev VM run: Start the Panel helper on the Updates page, pressed in Chromium: 10 passed, 0 failed
+# AlmaLinux 9.9 with the build of fab4536e installed by install.sh; the helper was killed until systemd gave up on it. Signed in as an admin with a password and a code.
+PASS  a helper that answers: no button
+PASS  and the API leaves it alone
+  the helper is killed until systemd gives up on it
+PASS  systemd has given up on the helper, the panel runs
+PASS  the page waits first, without the button
+PASS  after 3 minutes the button is there
+PASS  the page says that it starts
+  the page shows the helper back after 19 seconds, nothing else pressed
+PASS  the helper and the panel run
+PASS  the panel was started again once
+PASS  the admin is still signed in, and the websites are listed
+PASS  Activity has it
+0 failed

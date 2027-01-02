@@ -1,0 +1,56 @@
+# 2027-01-02 dev VM run: the published 0.9.9 updated to the 0.9.10 build, back to 0.9.9 and forward again, then a 0.9.8 whose Panel helper does not start, updated to the build: 27 passed, 3 failed
+# The three failures are one wrong check: the build (of 15fe85d, before the release had its tag) calls itself "dev (15fe85d)", not v0.9.10. published-0.9.10.txt has the check with the published release.
+# 2027-01-02T06:25:11Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+PASS  before: the published 0.9.9 works
+PASS  it is 0.9.9
+  option panel_host
+  option public_ip
+  option firewall
+  option dns
+  option dns_ns1
+  option dns_ns2
+  option containers
+  option email
+  option mail_host
+  4 homes
+## 1. 0.9.9 to 0.9.10
+PASS  the installer ends well
+FAIL  0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+PASS  the helper has --panel-public
+PASS  the options are kept
+  both restarted
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 2. Back to 0.9.9
+NAME  SIZE  OLD VERSION  TIME (UTC)
+20270102-062221-680601829  103M version=Sifruno v0.9.9  utc=2027-01-02T06:22:23Z
+20270102-062432-959117388  103M version=Sifruno dev (15fe85d)  utc=2027-01-02T06:24:34Z
+20270102-062529-715612945  103M version=Sifruno v0.9.9  utc=2027-01-02T06:25:31Z
+Usage: sifruno-rollback [--dry-run] [--restore-state] NAME
+Keeps this release, restores programs, UI, units and install options, then starts both services.
+PASS  a copy of 0.9.9 is kept
+PASS  going back ends well
+PASS  0.9.9 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 3. Forward again
+PASS  the installer ends well
+FAIL  0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+## 4. A server on which 0.9.8 does not start, to 0.9.10
+  0.9.8's installer: exit 1
+PASS  0.9.8 is installed
+PASS  its Panel helper does not answer
+PASS  the installer ends well
+FAIL  0.9.10 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+3 failed

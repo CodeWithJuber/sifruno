@@ -1,0 +1,18 @@
+# 2027-01-02 dev VM run: 8 passed, 0 failed, on the same server.
+# The published v0.9.11 by the server's own updater, the command the Update now button starts. The button itself was not pressed.
+# 2027-01-02T08:28:07Z  AlmaLinux release 9.9 (Chartreuse Bobcat)  SELinux Enforcing
+PASS  before: the panel works
+## 1. The published 0.9.10 to the published 0.9.11
+PASS  it is 0.9.10
+PASS  it works
+PASS  the updater ends well
+  state=succeeded
+  tag=v0.9.11
+  started=2027-01-02T08:28:46Z
+  finished=2027-01-02T08:31:10Z
+  exit=0
+PASS  the published 0.9.11 is installed
+PASS  the panel and the Panel helper answer
+PASS  the accounts are what they were
+PASS  the websites' files are what they were
+0 failed

@@ -22,6 +22,7 @@ import (
 	"sifruno/internal/brand"
 	"sifruno/internal/budget"
 	"sifruno/internal/compat"
+	"sifruno/internal/cronmail"
 	"sifruno/internal/customernotice"
 	"sifruno/internal/gitauto"
 	"sifruno/internal/gitpreviews"
@@ -165,6 +166,9 @@ type Options struct {
 	// SpaceMail writes to customers whose website runs out of disk space
 	// (space_mail.go). Nil answers 503 on its routes.
 	SpaceMail *spacemail.Sender
+	// CronMail writes to customers whose website's cron job failed
+	// (cron_mail.go); nil where there are no websites.
+	CronMail *cronmail.Sender
 	// MalwareWeekly scans every website once a week and writes when a scan
 	// finds something (website_malware.go); off until an admin turns it
 	// on. Nil answers 503 on its route.
@@ -263,6 +267,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerAlerts(api, o)
 	registerAlertLimits(api, o)
 	registerSpaceMail(api, o)
+	registerCronMail(api, o)
 	registerOutgoingEmail(api, o)
 	registerAIHelp(api, o)
 	registerMCPSetting(api, o)

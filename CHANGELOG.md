@@ -22,6 +22,19 @@
 - **A website's cron jobs say how their last run went.** The **Cron jobs** page
   shows when each job last ran and whether it worked, failed (with its exit
   code and the last lines it printed), was stopped or still runs, and the
+  website's **Overview** names a job that failed. Jobs saved
+  before this update run on as before: press **Save them again** on that page
+  once, and results are kept from each job's next run on. What a failed job
+  printed can hold a password, and everyone who can open the page can read it.
+  Going back to an earlier release keeps the jobs running and keeps no results.
+- **Customers can be emailed when a cron job of their website fails.** Turn it on
+  in **Settings**, **Alerts**; it is off at first and needs the outgoing email
+  account. One email names the jobs of a website that began to fail, with their
+  schedule, time and exit code, at most one a day for a website. The command and
+  what it printed are never in it, because they can hold passwords.
+- **A website's cron jobs say how their last run went.** The **Cron jobs** page
+  shows when each job last ran and whether it worked, failed (with its exit
+  code and the last lines it printed), was stopped or still runs, and the
   website's **Overview** names a job that failed. Nobody is emailed. Jobs saved
   before this update run on as before: press **Save them again** on that page
   once, and results are kept from each job's next run on. What a failed job

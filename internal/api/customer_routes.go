@@ -477,8 +477,10 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/alerts/email": adminOnly,
 	// Emails to customers about disk space (space_mail.go): the answer names
 	// customers' addresses.
-	"GET /api/v1/alerts/customers":  adminOnly,
-	"POST /api/v1/alerts/customers": adminOnly,
+	"GET /api/v1/alerts/customers":       adminOnly,
+	"POST /api/v1/alerts/customers":      adminOnly,
+	"GET /api/v1/alerts/customers/cron":  adminOnly,
+	"POST /api/v1/alerts/customers/cron": adminOnly,
 
 	// The record of changes (activity.go): it names every customer and
 	// website on the server. Admin only.

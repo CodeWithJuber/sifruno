@@ -10,8 +10,7 @@
   sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
   versions, updates, the web application firewall, certificates, backups, the
   weekly malware scan, unused API tokens and alerts. What the panel could not
-  read, or cannot be sure of, such as a clean malware scan of more than two weeks
-  ago, is "Not known" and counts neither way. An admin can set a check aside
+  read is "Not known" and counts neither way. An admin can set a check aside
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
 - **Your own brand.** Under **Settings**, **Brand customers see**, an admin sets
@@ -34,7 +33,8 @@
   sign-in for admins, the firewall, sign-in blocking, suspicious files, old PHP
   versions, updates, the web application firewall, certificates, backups, the
   weekly malware scan, unused API tokens and alerts. What the panel could not
-  read is "Not known" and counts neither way. An admin can set a check aside
+  read, or cannot be sure of, such as a clean malware scan of more than two weeks
+  ago, is "Not known" and counts neither way. An admin can set a check aside
   with a reason, and bring it back. Nothing new is asked of the server or of
   the internet for it.
 
@@ -51,12 +51,20 @@
   turn on, neither with `--protect-signins` nor on the **Firewall** page, and
   failed sign-ins were not blocked. If you turned it on in 0.9.7, look at
   **Security**, **Firewall** after this update to see that it is on.
-- **Files a malware scan found stay listed.** In 0.9.7 they disappeared from the
-  website's **Protection** page as soon as the next scan was asked for, and
-  stayed away when that scan failed. Now they stay until a scan has finished.
 - **Arrows and switches in Roman Urdu.** With the panel in Roman Urdu, arrows
   pointed the wrong way and a switch that was on lost its knob, because the
   browser was told to lay out Roman Urdu from right to left like Urdu script.
+- **A second press on Update follows the update that runs.** The **Updates** page
+  showed an error when an update was started again while one was running, or when
+  the page was opened in the middle of one. It now shows the running update and
+  its result.
+- **A new website on a very busy server.** When the server was too slow to start
+  making the account, the panel said the details were invalid and to check them.
+  It now says that the Panel helper did not answer in time, and to look whether
+  the website is there before trying again.
+- **Files a malware scan found stay listed.** In 0.9.7 they disappeared from the
+  website's **Protection** page as soon as the next scan was asked for, and
+  stayed away when that scan failed. Now they stay until a scan has finished.
 - **The Firewall page opens on AlmaLinux 9.9.** With the firewall running there,
   the page could not be read, sign-in blocking did not turn on, and **Turn on**
   stopped the firewall again right after it had started it, because the

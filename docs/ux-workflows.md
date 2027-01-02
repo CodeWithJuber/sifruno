@@ -87,7 +87,7 @@ This panel
   Security    how safe this server is, sessions, the web application firewall, malware scanning;
               Admins, API tokens, Firewall
   Settings    your business, the brand customers see, the notice to customers, the status page, alerts,
-              AI help, AI assistants, what customers may change, terminals, the panel's address, AI spending
+              which other programs are told, AI help, AI assistants, what customers may change, terminals, the panel's address, AI spending
   Updates
   Activity
 More          Hosting accounts, Static sites (old), Static site backups (old)
@@ -146,6 +146,7 @@ Account       at the foot
 | Let customers see whether the server works, and why not | Settings, **Status page**: turn it on, and give customers its address. Write a problem or planned maintenance there, add updates, and close it when it is over |
 | Move several websites | Move a website here: tick them on the old server's list; one copy runs at a time |
 | Know something broke | Home, and alerts by email or webhook |
+| Have a billing, chat or automation program know what happened | Settings, **Tell other programs**: **Add a program**, its address, and what it is told of; put the secret into it, then **Send a test** |
 | Who did that | Activity |
 | What one customer did, and what was done for it | Customers > the customer's username > **Recent activity**, then **All activity** for the rest |
 

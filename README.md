@@ -114,7 +114,7 @@ Keep your SSH session open until you have signed in again in a second one: the i
 - **Alerts and status page:** alerts by email or webhook, a notice to every customer, and a page where anyone sees whether the server works.
 - **Several servers:** your other Sifruno servers on one page, and with a second token suspend, resume and make websites there.
 - **AI**, off until an admin turns it on: help with a website's error log, and read-only access for AI assistants over MCP.
-- **API, billing and command line:** API tokens, a [WHMCS module](integrations/whmcs/README.md), a [FOSSBilling server manager](integrations/fossbilling/README.md), and `panelctl`.
+- **API, billing and command line:** API tokens, signed messages to your own programs when a website or customer changes, a [WHMCS module](integrations/whmcs/README.md), a [FOSSBilling server manager](integrations/fossbilling/README.md), and `panelctl`.
 - **Languages:** the sign-in screen, the menus, a customer's Home and the Websites list are also in Roman Urdu, Hindi and Arabic, which is laid out from right to left.
 
 This is what `main` has today. The latest release may have less: the "Unreleased" part of the [changelog](CHANGELOG.md) lists what came after it. Most of it has a saved run on an AlmaLinux 9 server in [docs/proofs/](docs/proofs/README.md). The [roadmap](docs/roadmap.md) names what is built and not yet run there, among it several things that are new in 0.9.8.

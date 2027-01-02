@@ -120,3 +120,30 @@ test("a refusal says what happened, why and what to do, with the server's own se
   await assert.rejects(api.sendTest("wh_1111111111111111", ""), (e) => e.status === 401);
   assert.equal(asked.length, 0);
 });
+
+// The example in docs/installation.md, as it is printed there, on the vector
+// the specification's own libraries are tested with. internal/webhooks signs
+// the same vector in TestSignatureVector.
+test("the guide's example takes a signed message and refuses any other", async () => {
+  const guide = read("../../../docs/installation.md");
+  const example = /webhooks-api\.test\.mjs runs this example\. -->\n```js\n([\s\S]*?)```/.exec(guide)[1];
+  const { isFromMyPanel } = await import(`data:text/javascript;base64,${Buffer.from(example).toString("base64")}`);
+  const vector = read("../../../internal/webhooks/webhooks_test.go");
+  const part = (pattern) => pattern.exec(vector)[1];
+  const secret = part(/"(whsec_[^"]+)"/), id = part(/"(msg_p5[^"]+)"/), time = part(/, (1614265330), /), signature = part(/"(v1,g0hM9[^"]+)"/);
+  const body = '{"test": 2432232314}';
+  const headers = { "webhook-id": id, "webhook-timestamp": time, "webhook-signature": signature };
+  const now = Number(time) * 1000;
+  assert.equal(isFromMyPanel(secret, headers, body, now), true);
+  assert.equal(isFromMyPanel(secret, headers, Buffer.from(body), now), true);
+  assert.equal(isFromMyPanel(secret, { ...headers, "webhook-signature": `v1,AAAA ${signature}` }, body, now), true, "one of two signatures");
+  for (const [what, ...args] of [
+    ["another body", secret, headers, `${body} `, now],
+    ["another secret", `whsec_${Buffer.from("another").toString("base64")}`, headers, body, now],
+    ["another id", secret, { ...headers, "webhook-id": "msg_other" }, body, now],
+    ["an old one", secret, headers, body, now + 301000],
+    ["no headers", secret, {}, body, now],
+    ["no time", secret, { ...headers, "webhook-timestamp": "x" }, body, now],
+    ["no signature", secret, { ...headers, "webhook-signature": undefined }, body, now],
+  ]) assert.equal(isFromMyPanel(...args), false, what);
+});

@@ -928,6 +928,75 @@ A customer whose website is slow can look at one page before writing to you. It 
 
 **It runs on the server it speaks for.** When the whole server, its network or the panel is down, the page is down too, and it cannot say so. For that you need something outside: an uptime checker at another company or on another server that asks for one of your websites every minute or so and tells you when it does not answer. If customers should read about an outage of the whole server, keep a page there too, and give them that address.
 
+### Tell other programs what happened
+
+Under **Settings**, **Tell other programs**, an admin enters the address of a program of yours, such as billing, chat or automation, and ticks what it is told of. The panel then sends it a short message when it happened:
+
+- a website was created, suspended, resumed or deleted, or its plan was changed;
+- a customer was added or removed, or its sign-in was turned off or on;
+- a backup or a restore failed, or a restore finished.
+
+This is apart from **Alerts**, which tell a person about a problem on the server.
+
+- **The address** starts with `https://` and its certificate must be one this server trusts. A program on your own network works too; one on this server itself (`127.0.0.1`) is refused, and a redirect is not followed. It can hold a token, so the panel never shows it again, only its host name. There can be 5 programs.
+- **The signing secret** is made by the panel and shown once. Put it into the program, which checks with it that a message is from your panel. **Replace the secret**, in the menu beside the program, makes a new one; for 24 hours messages are signed with both.
+- **Send a test** sends one message with `"test": true`, also while the program is turned off, and says how it went.
+- **When a message does not arrive** (any answer but 2xx, or none within 10 seconds), it is tried again after about 1 minute, 5 minutes, 30 minutes, 2 hours and 8 hours, and then given up. What waits is kept on disk and goes out after a restart of the panel. At most 500 events wait for one program; after that the oldest is thrown away, and the page says how many were. A program is never turned off by itself: when nothing arrived for a day, the page says so.
+- **Turn off or remove a program** and what waits for it is thrown away. What happens while it is off is not sent later.
+- **Last messages** lists the last 50, with the result and the next try.
+- Only an admin's own session can read or change any of this, and Activity records each change without the address. It is kept in `webhooks/` in the panel's state folder. The copy of the panel's settings on your backup storage holds the programs with their addresses and secrets, but not the events that waited.
+
+Messages can come twice, and not always in the order things happened. A change you make in another way than through this panel, such as with a command as root, is not told. Neither are previews of pull requests, websites under **Static sites (old)**, and what happens on your other servers: set it up on each. Saving a changed plan that websites already have sends nothing; giving a website another plan does.
+
+#### What a message holds
+
+A POST request with a JSON body, such as:
+
+```json
+{"type":"website.created","timestamp":"2027-01-01T10:00:00Z","data":{"website":{"id":"0123456789abcdef0123456789abcdef","domain":"shop.example.com"},"customers":["bakery"],"kind":"wordpress","by":"admin"}}
+```
+
+| `type` | `data` besides `by` |
+| --- | --- |
+| `website.created` | `website`, `customers`, `kind`: `wordpress`, `php`, `app`, `copy` (a test copy), `moved` (from another server) or `account` (made through the WHM API) |
+| `website.suspended`, `website.resumed`, `website.deleted` | `website`, `customers` |
+| `website.plan_changed` | `website`, `customers`, `plan` |
+| `customer.created`, `customer.turned_off`, `customer.turned_on`, `customer.removed` | `customer` |
+| `backup.failed` | `website`, `customers` |
+| `restore.finished`, `restore.failed` | `website`, `customers`, `restored`: `both`, `files`, `database` or `item` (one file or folder) |
+| `webhook.test` | `test` |
+
+`customers` holds the usernames of the customers who have the website, and is left out when nobody has it. `by` is `admin`, `customer`, `api_token` or `automatic`. There is never a password, a link, an email address, a file path, an IP address or a server's error text in it. Ignore fields and types you do not know: later releases can add some.
+
+#### How a program checks the signature
+
+Messages follow the [Standard Webhooks](https://www.standardwebhooks.com/) specification, which has ready libraries for many languages. By hand it is this:
+
+1. Read three headers: `webhook-id`, `webhook-timestamp` (seconds since 1970) and `webhook-signature`.
+2. Refuse the message when the timestamp is more than 5 minutes from now.
+3. The key is the part of the secret after `whsec_`, decoded from Base64.
+4. Make the text *id*`.`*timestamp*`.`*body*, with the body exactly as it came, before any JSON is read.
+5. Make its HMAC-SHA256 with the key, in Base64, and put `v1,` before it.
+6. `webhook-signature` holds one or more signatures with spaces between them. Take the message when one of them is the same, and compare in constant time.
+7. A message that is tried again has the same `webhook-id`. Remember the ones you took for a day, and answer 200 to one you know without doing the work again.
+
+Answer with 200 within 10 seconds, and do slow work after that. In Node, without a library:
+
+<!-- web/src/lib/webhooks-api.test.mjs runs this example. -->
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+// secret: "whsec_…"; headers: request.headers; body: the raw body, a Buffer or string.
+export function isFromMyPanel(secret, headers, body, now = Date.now()) {
+  const id = headers["webhook-id"], time = headers["webhook-timestamp"];
+  if (!id || !(Math.abs(now / 1000 - Number(time)) <= 300)) return false;
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const want = Buffer.from("v1," + createHmac("sha256", key).update(`${id}.${time}.`).update(body).digest("base64"));
+  return String(headers["webhook-signature"]).split(" ").map((one) => Buffer.from(one))
+    .some((one) => one.length === want.length && timingSafeEqual(one, want));
+}
+```
+
 ### Websites with Joomla or Nextcloud
 
 Under **Websites > New website**, **Another app** installs one of two apps from a fixed list: Joomla (a website with pages and menus) or Nextcloud (files, calendars and contacts). Each is published by its own project, not by you and not by Sifruno. The server downloads the release from the project's own address and installs it only when its SHA-512 is the one Sifruno lists. You choose the domain, the admin's name, email and password, and for Joomla the site name; the last page has **Open** and **Open admin**. An app goes only into a new website, and `panelctl websites create` and the billing modules do not make one.
@@ -1177,7 +1246,7 @@ Each night, before the websites, the panel copies the server's own settings to t
 
 | What | How it comes back |
 |---|---|
-| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space and about failed cron jobs, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the other servers of the Servers page with their tokens (both kinds), the activity log, hosting plans | From the copy, in step 4 |
+| Admins, customers, their passwords and code apps, the access key, API tokens, the support contact, where alerts go, the outgoing email account with its password, whether customers are emailed about disk space and about failed cron jobs, the AI help settings with their key, the websites where AI help raises PHP limits by itself (which ends there, since a website made again has a new ID), whether terminals are on, whether AI assistants may connect, the programs that are told what happened with their addresses and secrets, the other servers of the Servers page with their tokens (both kinds), the activity log, hosting plans | From the copy, in step 4 |
 | What customers asked you for, with your answers | From the copy, in step 4, for the admins. A website made again has a new ID, so its old requests no longer open it, and its customer no longer sees them |
 | Websites: files, databases, views, triggers, routines and events | From each website's own backup, into a website you make again, in steps 5 and 6 |
 | Which website belongs to which customer | By hand, in step 7: a website made again has a new ID |
@@ -1211,7 +1280,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact brand customer-notice customer-requests status-page security-advice php-limits terminals mcp alerts outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice customer-requests status-page security-advice php-limits terminals mcp alerts webhooks outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

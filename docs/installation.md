@@ -697,10 +697,12 @@ On a website's **Overview** a customer finds **Ask your host**: more disk space,
 - **Email to the customer:** when you answer, **Email … that there is an answer** is ticked if an account for outgoing email is saved (**Settings**, **Alerts**) and the customer's login has an email address. The email says what was asked for, for which website, and whether it is done or declined; your note stays in the panel, behind the sign-in. **Requests** shows under each answer whether the email went out. When your mail server cannot take it for now, the panel tries again for a day; an address it refuses for good is not tried again.
 - **Activity** records who sent, withdrew or answered a request and for which website, never the text or the note.
 
-**A reseller's customers** ask the same way, and the reseller reads and answers them on **Requests** in its own menu. Its customers are not told that their host is a reseller. Mailboxes the reseller changes itself; for more disk space or another PHP version the page leads it to **Ask your host** on the same website, where it asks you.
+**A reseller's customers** ask the same way, and the reseller reads and answers them on **Requests** in its own menu. Its customers are not told that their host is a reseller. Mailboxes the reseller changes itself, as far as the website's plan goes. For more than the plan has, more disk space or another PHP version the page leads it to **Ask your host** on the same website, where it asks you.
 
 - Only the reseller's own login has the page, not the people it added. An admin who views the panel as the reseller reads it and answers nothing.
-- One reseller's customers can have 100 open requests together, and the last 100 answered ones are kept, for 90 days. When a reseller's login is removed, the requests to it go too.
+- One reseller's customers can have 100 open requests together, and the last 100 answered ones are kept, for 90 days. When a reseller's login is removed, the requests to it go too. All resellers' customers together can have 1,000 open requests.
+- While a reseller's sign-in is turned off, its customers can send nothing and are pointed to the contact details; they still read what they asked before.
+- The customer reads the reseller's name there once the reseller has a brand, and **Your host** before that.
 - While an account for outgoing email is saved (**Settings**, **Alerts**) and the reseller's login has an email address, the reseller gets an email for a new request, at most one an hour. The panel never emails a reseller's customers about an answer.
 - They are in `/var/lib/sifpanel/state/reseller-requests`, apart from your own.
 
@@ -1287,7 +1289,7 @@ Run the commands as root, on the new server:
    ```bash
    mkdir -m 0700 /root/new-server-state
    cd /var/lib/sifpanel/state
-   for name in operator host-contact brand customer-notice customer-requests status-page security-advice php-limits terminals mcp alerts webhooks outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
+   for name in operator host-contact brand customer-notice customer-requests reseller-requests status-page security-advice php-limits terminals mcp alerts webhooks outmail customer-mail ai-help ai-help-automatic servers plans activity packages.json; do
      tar -tf /root/old-server/panel-state.tar "$name" >/dev/null 2>&1 || continue
      [ ! -e "$name" ] || mv -- "$name" /root/new-server-state/
      runuser -u sifpanel -- tar -xpf - -C /var/lib/sifpanel/state "$name" < /root/old-server/panel-state.tar

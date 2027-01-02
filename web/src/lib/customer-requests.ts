@@ -15,8 +15,9 @@ export type RequestState = "open" | "done" | "declined";
 export type RequestAnswer = Exclude<RequestState, "open">;
 
 export interface WebsiteRequest { id: string; kind: RequestKind; text: string; state: RequestState; sent_at: string; sent_by: string; answered_at?: string; note?: string }
-// can_ask false: nobody would read it, so there is no form.
-export interface WebsiteRequests { can_ask: boolean; items: WebsiteRequest[] }
+// can_ask false: nobody would read it now, so there is no form. host: the name
+// of who reads and answers, "" when there is none to show.
+export interface WebsiteRequests { can_ask: boolean; host: string; items: WebsiteRequest[] }
 export interface CustomerRequest extends WebsiteRequest { account_id: string; domain: string; customer: string; customer_name: string; customer_there: boolean; customer_reads: boolean; answered_by?: string; email: string; told?: RequestTold; told_why?: string; revision: number }
 // How the email to the customer about the answer went.
 export type RequestTold = "waiting" | "sent" | "failed" | "unknown";
@@ -102,13 +103,14 @@ export const whereToChange: Partial<Record<RequestKind, { label: string; to: "/w
   email: { label: "Open Email", to: "/websites/sites/$accountId/email" },
   php: { label: "Open PHP version", to: "/websites/sites/$accountId/settings", hash: "php-version" },
 };
-// A reseller changes the mailboxes itself; the disk limit and the PHP version
-// are its host's, whom it asks on the same website.
+// A reseller changes the mailboxes itself, as far as the website's plan goes;
+// more than that, the disk limit and the PHP version are its host's, whom it
+// asks on the same website.
 const askYourHost = { label: "Ask your host for it", to: "/websites/sites/$accountId", hash: "ask-host" } as const;
-export const whereResellerChanges: Partial<Record<RequestKind, { label: string; to: "/websites/sites/$accountId" | "/websites/sites/$accountId/email"; hash?: string }>> = {
-  disk: askYourHost,
-  email: { label: "Open Email", to: "/websites/sites/$accountId/email" },
-  php: askYourHost,
+export const whereResellerChanges: Partial<Record<RequestKind, readonly { label: string; to: "/websites/sites/$accountId" | "/websites/sites/$accountId/email"; hash?: string }[]>> = {
+  disk: [askYourHost],
+  email: [{ label: "Open Email", to: "/websites/sites/$accountId/email" }, askYourHost],
+  php: [askYourHost],
 };
 
 // The admin's two lists, each newest first, as the server orders them.
@@ -149,7 +151,7 @@ function listOf<T>(v: unknown, one: (item: unknown) => T | undefined): T[] | und
 
 export function parseWebsiteRequests(v: unknown): WebsiteRequests | undefined {
   const items = object(v) ? listOf(v.items, parseRequest) : undefined;
-  return object(v) && typeof v.can_ask === "boolean" && items ? { can_ask: v.can_ask, items } : undefined;
+  return object(v) && typeof v.can_ask === "boolean" && text(v.host, 80) && items ? { can_ask: v.can_ask, host: v.host, items } : undefined;
 }
 
 export function parseCustomerRequest(v: unknown): CustomerRequest | undefined {

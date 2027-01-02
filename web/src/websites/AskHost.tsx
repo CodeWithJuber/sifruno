@@ -12,10 +12,10 @@ import { CustomerRequestError, getWebsiteRequests, kindHint, kinds, kindWords, m
 import type { RequestKind, RequestState, WebsiteRequest, WebsiteRequests } from "@/lib/customer-requests";
 import { formatDateTime, formatRelative } from "@/lib/format";
 import { noteCount } from "@/lib/website-note";
-import { hostLabel, hostLabelStart } from "@/lib/your-host";
+import { hostLabel, hostLabelStart, hostNameOf } from "@/lib/your-host";
 import { useShell } from "@/shell/context";
 import { BusyButton } from "@/websites/busy-button";
-import { useAnnouncer, useChange, useHostName, useRead } from "@/websites/state";
+import { useAnnouncer, useChange, useRead } from "@/websites/state";
 import { cn } from "cn";
 
 // Ask your host: on a website's Overview a customer writes a short request
@@ -43,23 +43,24 @@ export function AskHost({ accountId, domain }: { accountId: string; domain: stri
   const { data, problem, loading, retry, replace } = useRead<WebsiteRequests>(undefined, load, whatFailed.read, allowed);
   if (!allowed) return null;
   if (problem && !data) return <ProblemAlert problem={problem} onRetry={retry} retrying={loading} testId="ask-host-problem" />;
-  // Nothing until it is known, and nothing where nobody would read it: the
-  // contact details beside it are the way to ask then.
-  if (!data?.can_ask) return null;
+  // Nothing until it is known, and nothing where nobody would read it, except
+  // what was asked before: the contact details beside it are the way then.
+  if (!data || (!data.can_ask && data.items.length === 0)) return null;
   return <Requests accountId={accountId} domain={domain} list={data} problem={problem} onChanged={replace} reread={retry} reading={loading} />;
 }
 
 function Requests({ accountId, domain, list, problem, onChanged, reread, reading }: { accountId: string; domain: string; list: WebsiteRequests; problem?: ComponentProps<typeof ProblemAlert>["problem"]; onChanged: (list: WebsiteRequests) => void; reread: () => Promise<unknown>; reading: boolean }) {
   const ids = useId();
   const { viewer } = useShell();
-  const hostName = useHostName();
+  // Who reads it can be another than the contact details name.
+  const hostName = hostNameOf({ name: list.host });
   const { text: said, announcer } = useAnnouncer();
   const change = useChange<"send" | "withdraw">(announcer);
   const [open, setOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const csrf = viewer.session?.csrf_token ?? "";
   const viewing = Boolean(viewer.session?.view_as);
-  const may = !viewing && viewer.can(requestSendRoute);
+  const may = list.can_ask && !viewing && viewer.can(requestSendRoute);
   const waiting = list.items.filter((r) => r.state === "open").length;
   const full = waiting >= mostOpen;
   // The pressed button leaves with what it changed: the focus goes to the
@@ -87,6 +88,7 @@ function Requests({ accountId, domain, list, problem, onChanged, reread, reading
     </div>
     <div aria-live="polite" className="sr-only">{said}</div>
     {viewing && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-viewing">You are viewing the panel as this customer, so you can read its requests and not send or withdraw one. Its host answers them on the page Requests.</p>}
+    {!list.can_ask && !viewing && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-closed">Your host takes no requests here for now. To reach it, use its contact details.</p>}
     {may && full && !open && <p className="max-w-prose text-sm text-foreground" data-testid="ask-host-full">{mostOpen} requests are waiting, which is the most at a time for one website. Wait for an answer, or withdraw one you no longer need.</p>}
     {change.notice && <Alert variant="info" data-testid="ask-host-notice"><AlertDescription>{change.notice}</AlertDescription></Alert>}
     {open && may && <RequestForm busy={change.busy === "send"} problem={change.failed("send")} onSend={send} onCancel={() => { change.reset(); setOpen(false); settle(); }} />}

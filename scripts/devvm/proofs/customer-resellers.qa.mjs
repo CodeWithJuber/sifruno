@@ -289,6 +289,7 @@ try {
     await b.page.getByTestId("ask-host-send").click();
     await b.page.getByTestId("ask-host-request").waitFor();
     check("the customer is told nothing of a reseller", !/reseller/i.test(await b.page.getByTestId("ask-host").innerText()) && !(await b.page.getByTestId("ask-host").innerText()).includes(agency));
+    check("its reseller has no brand, so the page says Your host and not the server's own name", /\. Your host reads it and answers here\./.test(await b.page.getByTestId("ask-host").innerText()) && (await read(b.page, `${sitePath(given)}/requests`)).host === "");
     await shoot(b.page, "resellers-customer-asks", { part: b.page.getByTestId("ask-host") });
     const sent = theirs(await read(r.page, ours))[0];
     check("the reseller has the request", sent?.text === words && sent.kind === "disk" && sent.state === "open" && sent.domain === given.domain, JSON.stringify(sent));
@@ -408,6 +409,11 @@ try {
   check("the admin turns it off", await press(a.page, "confirm-off") === 200);
   check("the reseller is signed out, and cannot sign in", await alive(r.page) === false && await signIn(r, reseller) === 401);
   check("its customer stays signed in, on its website", await alive(b.page) && (await send(b.page, "GET", `${sitePath(given)}/files?path=public_html`)).status === 200);
+  await b.page.goto(`${base}/websites/sites/${given.account_id}`);
+  await b.page.getByTestId("ask-host-closed").waitFor();
+  check("its customer can ask nothing meanwhile, and still reads the answer it has", await b.page.getByTestId("ask-host-open").count() === 0 && await b.page.getByTestId("ask-host-note").count() === 1
+    && (await send(b.page, "POST", `${sitePath(given)}/request-send`, { kind: "php", text: "" })).status === 403);
+  await shoot(b.page, "resellers-customer-host-off", { part: b.page.getByTestId("ask-host") });
   check("the admin turns it on again", (await admin.call("POST", `/api/v1/session/customers/${agency}/state`, { disabled: false })).status === 200);
   check("and it signs in again", await signIn(r, reseller, "/customers") === 200);
   // The reset makes its login forget which token made it.

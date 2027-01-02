@@ -161,9 +161,10 @@ function Customer({ request, mine }: { request: CustomerRequest; mine: boolean }
 
 // Where the admin, or the reseller, changes what is asked for.
 function ChangeLink({ request, mine }: { request: CustomerRequest; mine: boolean }) {
-  const where = (mine ? whereResellerChanges : whereToChange)[request.kind];
-  if (!where || (mine && !request.customer_reads)) return null;
-  return <Link to={where.to} hash={where.hash} params={{ accountId: request.account_id }} className={linkButton("outline", "", "sm")} data-testid="requests-change">{where.label}<span className="sr-only"> of <bdi translate="no">{request.domain}</bdi></span></Link>;
+  const admins = whereToChange[request.kind];
+  const places = mine ? whereResellerChanges[request.kind] : admins && [admins];
+  if (!places || (mine && !request.customer_reads)) return null;
+  return places.map((where) => <Link key={where.label} to={where.to} hash={where.hash} params={{ accountId: request.account_id }} className={linkButton("outline", "", "sm")} data-testid="requests-change">{where.label}<span className="sr-only"> of <bdi translate="no">{request.domain}</bdi></span></Link>);
 }
 
 function AnswerForm({ request, mine, noEmail, note, onNote, busy, failure, onAnswer, onCancel }: { request: CustomerRequest; mine: boolean; noEmail: string; note: string; onNote: (note: string) => void; busy?: RequestAnswer; failure: ReactNode; onAnswer: (state: RequestAnswer, note: string, email: boolean) => void; onCancel: () => void }) {

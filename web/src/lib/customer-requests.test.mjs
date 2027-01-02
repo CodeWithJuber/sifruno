@@ -66,22 +66,22 @@ test("the kinds, the states and the limits are the server's", () => {
 test("an answer has the handlers' fields, no more and no less", () => {
   const names = (value, optional) => Object.keys(value).map((key) => key + (optional.includes(key) ? "*" : "")).sort();
   const optional = ["answered_at", "note", "answered_by", "told", "told_why"];
-  assert.deepEqual(goFields("WebsiteRequests"), ["can_ask", "items"]);
+  assert.deepEqual(goFields("WebsiteRequests"), ["can_ask", "host", "items"]);
   assert.deepEqual(goFields("CustomerRequests"), ["open", "mail_set", "items"]);
   assert.deepEqual(names(done, optional), goFields("WebsiteRequest").sort());
   assert.deepEqual(names(forAdmin(done), optional), goFields("CustomerRequest").sort());
   // What the parsers keep: every field, and not Huma's $schema.
-  assert.deepEqual(cr.parseWebsiteRequests({ $schema: "x", can_ask: true, items: [open, done] }), { can_ask: true, items: [open, done] });
+  assert.deepEqual(cr.parseWebsiteRequests({ $schema: "x", can_ask: true, host: "HostCo", items: [open, done] }), { can_ask: true, host: "HostCo", items: [open, done] });
   assert.deepEqual(cr.parseCustomerRequests({ $schema: "x", open: 1, mail_set: true, items: [forAdmin(open), forAdmin(done)] }), { open: 1, mail_set: true, items: [forAdmin(open), forAdmin(done)] });
 });
 
 test("an answer of another shape is none", () => {
   for (const wrong of [null, [], {}, { ...open, id: "1" }, { ...open, kind: "money" }, { ...open, kind: "toString" }, { ...open, state: "withdrawn" }, { ...open, state: "toString" }, { ...open, text: 5 }, { ...open, sent_at: "Friday" }, { ...open, sent_by: undefined }, { ...open, note: "x" }, { ...done, answered_at: undefined }, { ...done, note: 5 }]) {
-    assert.equal(cr.parseWebsiteRequests({ can_ask: true, items: [open, wrong] }), undefined, JSON.stringify(wrong));
+    assert.equal(cr.parseWebsiteRequests({ can_ask: true, host: "", items: [open, wrong] }), undefined, JSON.stringify(wrong));
     assert.equal(cr.parseCustomerRequest(wrong && !Array.isArray(wrong) ? forAdmin(wrong) : wrong), undefined, JSON.stringify(wrong));
   }
   for (const wrong of [{ account_id: "x" }, { domain: 1 }, { customer: null }, { customer_name: undefined }, { customer_there: "yes" }, { customer_reads: undefined }, { revision: 0 }, { answered_by: 1 }, { email: undefined }, { told: "sent" }]) assert.equal(cr.parseCustomerRequest(forAdmin(open, wrong)), undefined, JSON.stringify(wrong));
-  for (const wrong of [{ items: [] }, { can_ask: "yes", items: [] }, { can_ask: true, items: null }]) assert.equal(cr.parseWebsiteRequests(wrong), undefined);
+  for (const wrong of [{ host: "", items: [] }, { can_ask: "yes", host: "", items: [] }, { can_ask: true, host: "", items: null }, { can_ask: true, items: [] }]) assert.equal(cr.parseWebsiteRequests(wrong), undefined);
   for (const wrong of [{ told: "toString" }, { told: 1 }, { told_why: 5 }]) assert.equal(cr.parseCustomerRequest(forAdmin(done, wrong)), undefined, JSON.stringify(wrong));
   assert.equal(cr.parseCustomerRequests({ open: 2, mail_set: true, items: [forAdmin(open)] }), undefined, "the count is the list's");
   assert.equal(cr.parseCustomerRequests({ open: 1, items: [forAdmin(open)] }), undefined, "no word on the email account");
@@ -126,16 +126,17 @@ test("where the admin changes what is asked for is there", () => {
   assert.deepEqual(Object.keys(cr.whereToChange), ["disk", "email", "php"]);
   assert.ok(read("../websites/LimitsSection.tsx").includes(`id="${cr.whereToChange.disk.hash}"`));
   assert.ok(read("../WebsitesPage.tsx").includes(`id="${cr.whereToChange.php.hash}"`));
-  // A reseller changes the mailboxes itself and asks its host for the rest.
+  // A reseller changes the mailboxes itself, within the plan, and asks its host for the rest.
   assert.deepEqual(Object.keys(cr.whereResellerChanges), ["disk", "email", "php"]);
-  for (const kind of ["disk", "php"]) assert.ok(read("../websites/AskHost.tsx").includes(`id="${cr.whereResellerChanges[kind].hash}"`), kind);
+  for (const places of Object.values(cr.whereResellerChanges)) assert.ok(read("../websites/AskHost.tsx").includes(`id="${places.at(-1).hash}"`));
+  assert.deepEqual(cr.whereResellerChanges.email.map((place) => place.label), ["Open Email", "Ask your host for it"]);
   // The email to the admins leads to the page.
   assert.match(read("../shell/pages.ts"), /\{ id: "requests", path: "\/requests"/);
   assert.ok(read("../../../internal/customerrequests/mail.go").includes("/requests"));
 });
 
 test("the requests: what each one sends", async () => {
-  const site = id("a"), list = { can_ask: true, items: [open] };
+  const site = id("a"), list = { can_ask: true, host: "", items: [open] };
   const base = `/api/v1/websites/sites/${site}`;
   const got = await withFetch([[200, list]], () => cr.getWebsiteRequests(site));
   assert.deepEqual(got.value.ok, list);

@@ -92,6 +92,8 @@ var planTools = map[string]string{
 	"POST /api/v1/websites/sites/{account_id}/databases/users/{user}/password": plans.ToolDatabases,
 	"POST /api/v1/websites/sites/{account_id}/databases/users/{user}/delete":   plans.ToolDatabases,
 	"POST /api/v1/websites/sites/{account_id}/databases/phpmyadmin":            plans.ToolDatabases,
+	"POST /api/v1/websites/sites/{account_id}/databases/{name}/download":       plans.ToolDatabases,
+	"GET /api/v1/websites/sites/{account_id}/databases/{name}/download":        plans.ToolDatabases,
 
 	"GET /api/v1/websites/sites/{account_id}/files":              plans.ToolFiles,
 	"GET /api/v1/websites/sites/{account_id}/files/content":      plans.ToolFiles,

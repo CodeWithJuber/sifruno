@@ -375,6 +375,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
   const { username, kind } = site;
   const hasDatabases = list.databases.length > 0;
   const failure = d.failed("phpmyadmin");
+  const downloadFailure = d.failed("download");
   const needsSetup = failure && phpMyAdminNotSetUp(failure);
   // A change worked: close its dialog and move to the list it changed.
   const done = (list: HTMLHeadingElement | null) => (ok: boolean) => {
@@ -422,6 +423,8 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
         {failure && <ProblemAlert problem={needsSetup && viewer.restricted ? { ...failure, next: `Ask ${hostLabel(hostName)} to set up phpMyAdmin.` } : failure} testId="phpmyadmin-problem">
           {needsSetup && !viewer.restricted && <InstallerSteps step={panelNameSetUp} testId="phpmyadmin-install" className="text-foreground" />}
         </ProblemAlert>}
+        {downloadFailure && <ProblemAlert problem={downloadFailure} testId="download-problem" />}
+        {d.busy === "download" && <div className="text-sm text-muted-foreground" data-testid="download-starting">Starting the download…</div>}
         {!creating && !newUser && !passwordFor && !target && <Outcome text={pair && d.notice ? `Created the database ${pair} and a user of the same name. Connect your app with the details below.` : d.notice} testId="databases-notice" />}
         {!hasDatabases
           ? <div className="text-sm text-muted-foreground" data-testid="databases-empty">No databases yet. An app such as a shop or a blog keeps its content in one.</div>
@@ -437,6 +440,7 @@ export function SiteDatabases({ accountId }: { accountId: string }) {
                   </span>
                 </div>
                 <ActionMenu label={`Actions for the database ${database.name}`} testId="database-actions" actions={[
+                  { label: "Download database", onClick: () => { reset(); void d.download(database.name); }, testId: "download-database" },
                   { label: "New user for it", onClick: () => openUser(database.name), testId: "database-new-user" },
                   { label: "Delete database", danger: true, onClick: () => { reset(); setTarget({ kind: "database", name: database.name, made }); }, testId: "delete-database" },
                 ]} />

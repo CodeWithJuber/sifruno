@@ -84,7 +84,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
-| **File manager.** Upload, edit, copy, move, rename, find, delete, compress and extract, one or many at once. There is no trash. | Website, Files | Everyone | On |
+| **File manager.** Upload, edit, copy, move, rename, find, delete, compress and extract, one or many at once. Delete moves to a trash, with **Put back**, unless you choose **Delete for good**. † [Guide](installation.md#deleted-files-and-the-trash) | Website, Files | Everyone | On |
 | **SFTP access.** Copy files with a program such as FileZilla or Cyberduck. The page has the steps for each. It takes SSH keys only, no password. | Website, Files, **SFTP access** | Everyone | Add a key on that page |
 
 ## Databases

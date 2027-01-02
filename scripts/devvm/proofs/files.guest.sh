@@ -5,7 +5,8 @@
 # quota, a link to /etc/shadow in the home cannot be read through it, an
 # edit of index.php changes what the site serves, and a delete of a folder
 # with links inside leaves the links' targets alone. A folder is packed into
-# a .zip, unpacked and copied, and archives made to climb out of their
+# a .zip, unpacked and copied; what is deleted into the
+# trash is put back, never over a name that is there, and emptied; and archives made to climb out of their
 # folder, to go through a link or to fill the disk get nowhere. Prints
 # PASS/FAIL per check.
 # shellcheck disable=SC2317 # the helpers are called through check
@@ -342,10 +343,47 @@ check "no hidden file of an unfinished job is left in the home" no_leftover
 check "no helper is left running" bash -c "! pgrep -u $SITE_USER -x sifruno-files"
 
 echo
-echo "## 12. A suspended site's files can be read, not changed"
+echo "## 12. The trash: delete into it, put back, never overwrite, empty"
+TRASH="$HOME_DIR/.sifruno-trash"
+# item PATH: the ID of the trash item that was at PATH.
+item() { drive files-trash-list --id "$id" | python3 -c "import json,sys; print(next(i['id'] for i in json.load(sys.stdin)['items'] if i['path']==sys.argv[1]))" "$1"; }
+in_trash() { drive files-trash-list --id "$id" | field "['items'].__len__()"; }
+printf 'to the trash\n' | as_user tee "$HOME_DIR/public_html/new/note.txt" >/dev/null
+as_user ln -s /etc "$HOME_DIR/public_html/new/etc"
+drive files-trash --id "$id" --file-path public_html/new >/dev/null || fail "the broker moves a folder to the trash"
+check "the folder is gone from the site" test ! -e "$HOME_DIR/public_html/new"
+check "the trash is the site user's alone, outside public_html" test "$(stat -c '%U %a' "$TRASH")" = "$SITE_USER 700"
+check "the web server cannot read it" bash -c "! runuser -u $ols_user -- ls $TRASH"
+check "the trash lists it" test "$(in_trash)" = 1
+as_user mkdir "$HOME_DIR/public_html/new"
+check "put back over a name that is there is refused" refused exists drive files-trash-restore --id "$id" --item "$(item public_html/new)"
+check "and nothing was replaced" test -z "$(ls -A "$HOME_DIR/public_html/new")"
+as_user rmdir "$HOME_DIR/public_html/new"
+drive files-trash-restore --id "$id" --item "$(item public_html/new)" >/dev/null || fail "the broker puts it back"
+check "it is back, with its file and its link" bash -c "[ \"\$(cat $HOME_DIR/public_html/new/note.txt)\" = 'to the trash' ] && [ -L $HOME_DIR/public_html/new/etc ]"
+check "the trash is empty again" test "$(in_trash)" = 0
+drive files-trash --id "$id" --file-path public_html/new >/dev/null || fail "the broker moves it to the trash again"
+drive files-trash --id "$id" --file-path keep/moved.sh >/dev/null || fail "the broker moves a file to the trash"
+drive files-trash-purge --id "$id" --item "$(item keep/moved.sh)" >/dev/null || fail "the broker deletes one item for good"
+check "one item was deleted for good" test "$(in_trash)" = 1
+check "emptying the trash removes the rest" test "$(drive files-trash-empty --id "$id" | field "['left']")" = 0
+check "the trash folder holds nothing" test -z "$(ls -A "$TRASH")"
+check "and the link's target is untouched" test -e /etc/hostname
+# An item past 30 days is removed the next time the file manager lists a folder.
+as_user mkdir "$TRASH/1000000000-0000000000000001"
+printf '{"path":"x","type":"file","size":1}\n' | as_user tee "$TRASH/1000000000-0000000000000001/info.json" >/dev/null
+printf x | as_user tee "$TRASH/1000000000-0000000000000001/data" >/dev/null
+drive files-list --id "$id" --file-path public_html >/dev/null || fail "the broker lists a folder"
+check "an old item is removed by a folder's listing" test ! -e "$TRASH/1000000000-0000000000000001"
+
+echo
+echo "## 13. A suspended site's files can be read, not changed"
 suspended="$(drive state --id "$id" --revision "$rev" --state suspended --reason 'Files proof suspend')" || fail "the broker suspends the account"
 rev="$(printf '%s' "$suspended" | revision)"
 check "the files list while suspended" drive files-list --id "$id" --file-path public_html
+check "so does the trash" drive files-trash-list --id "$id"
+check "a move to the trash is refused while suspended" conflict drive files-trash --id "$id" --file-path public_html/shop
+check "so is emptying it" conflict drive files-trash-empty --id "$id"
 check "a new folder is refused while suspended" not drive files-mkdir --id "$id" --file-path public_html/new
 check "so is a .zip" conflict drive files-compress --id "$id" --file-path public_html/shop --file-to public_html/late.zip
 check "so is unpacking an archive" conflict drive files-extract --id "$id" --file-path public_html/shop.zip --file-to public_html/late
@@ -357,7 +395,7 @@ check "a new folder is made once resumed" drive files-mkdir --id "$id" --file-pa
 check "the new folder is the site user's, 0755" bash -c "[ \"\$(stat -c '%U %a' $HOME_DIR/public_html/new)\" = '$SITE_USER 755' ]"
 
 echo
-echo "## 13. Nothing of this is in the account's journal, and the delete still works"
+echo "## 14. Nothing of this is in the account's journal, and the delete still works"
 at_revision() {
   drive list | python3 -c "import json,sys; a=[x for x in json.load(sys.stdin) if x['id']=='$id']; sys.exit(0 if a and a[0]['revision']==$rev else 1)"
 }

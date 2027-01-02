@@ -4373,6 +4373,9 @@ broker_unit() { # broker_unit CONTROLLER_UID WEB_USER
   fi
   [ "$CONTAINERS" = no ] || panel="$panel --containers"
   [ "$WAF" = no ] || panel="$panel --waf"
+  # With any --panel-host, an IP address too, the panel listens for other
+  # computers: sign-in blocking and the firewall must know.
+  [ -z "$PANEL_HOST" ] || panel="$panel --panel-public"
   # Sign-in blocking turns on at the broker's first start with it, once:
   # the broker keeps the choice, and a later run without it changes nothing.
   [ "$PROTECT_SIGNINS" = no ] || panel="$panel --protect-signins"

@@ -49,6 +49,43 @@ const wpClosed = `if ( ! defined( 'WP_CLI' ) ) {
 }
 `
 
+// wpFilling is the same for a website whose test copy is being put live.
+const wpFilling = `if ( ! defined( 'WP_CLI' ) ) {
+	http_response_code( 503 );
+	header( 'Retry-After: 300' );
+	header( 'Content-Type: text/plain; charset=utf-8' );
+	exit( 'This website is being updated. Try again in a few minutes.' );
+}
+`
+
+// WPConfigFilling is a whole wp-config.php that says so: it stands in while a
+// backup of the website is put back.
+var WPConfigFilling = []byte("<?php\n" + wpFilling + "exit;\n")
+
+// WPConfigIsFilling: every visitor of a website with this wp-config.php gets
+// that 503.
+func WPConfigIsFilling(data []byte) bool {
+	return bytes.Contains(data, []byte(wpFilling))
+}
+
+// CloseWPConfig is a website's own wp-config.php that answers every visitor 503
+// before WordPress loads, and changes nothing else. WP-CLI gets past it.
+func CloseWPConfig(data []byte) ([]byte, error) {
+	old, err := ParseWPConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	top := wpTop(blankPHPComments(string(data)))
+	if top < 0 {
+		return nil, ErrWPConfig
+	}
+	closed := slices.Concat(data[:top], []byte("\n"+wpFilling), data[top:])
+	if now, err := ParseWPConfig(closed); err != nil || now != old {
+		return nil, ErrWPConfig
+	}
+	return closed, nil
+}
+
 // wpNoTimedJobs comes before WordPress loads too. wp-cron.php sets DOING_CRON
 // and then reads wp-config.php, so a visit to its address runs nothing.
 const wpNoTimedJobs = `// A test copy runs none of its website's timed jobs: both would send the same mail.

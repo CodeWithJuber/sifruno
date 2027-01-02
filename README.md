@@ -101,7 +101,7 @@ Keep your SSH session open until you have signed in again in a second one: the i
 **[Every feature](docs/features.md)** has its place in the panel, who can use it and how to turn it on. The main ones, by job:
 
 - **Websites:** a form that makes a WordPress, PHP, Joomla or Nextcloud website with a certificate, and a panel for each website with its PHP version and settings, limits, cron jobs, logs, and its use of disk, traffic, CPU and memory. On a test server it put a WordPress site live over HTTPS in 28.9 seconds.
-- **WordPress:** wp-admin opens signed in with one press, updates install after a backup, and a test copy is there to try a change on.
+- **WordPress:** wp-admin opens signed in with one press, updates install after a backup, and a test copy is there to try a change on and put live when you like it.
 - **Files and code:** a file manager, SFTP with keys, deploy from Git with a preview for each pull request, and an app in a container (`--containers`) for Node.js, Python, Go and other languages.
 - **Databases:** MariaDB, with one-press sign-in to phpMyAdmin.
 - **Domains and certificates:** more domains, redirects, free certificates that renew by themselves, or your own.

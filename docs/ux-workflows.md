@@ -120,6 +120,7 @@ Account       at the foot
 | Look for attacks in visitors' requests | Security, **Web application firewall**: **Detect only** first, then **Block**. The server needs `install.sh --waf` first |
 | Scan every website for malware each week | Security, **Malware scanning**: **Install ClamAV**, then the weekly scan |
 | Try a change to a WordPress website first | The website's Overview, **Test copy** |
+| Put that change live over the website | The copy's or the website's Overview, **Put this copy live**. Needs backup storage |
 | Show a change in Git before it goes live | The website's Files, **Deploy from Git**: **Previews of pull requests** |
 | Let an AI assistant read about the websites | Settings, **AI assistants**: turn it on, then make an API token for it |
 | Leave a tool out for some customers, such as Email or Cron jobs | Customers, Plans: the plan's form, **What its customers can use** |

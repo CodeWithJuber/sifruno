@@ -11,8 +11,9 @@ import { validSession } from "./sites-api";
 // request that opens them.
 
 // update: a WordPress update from a website's Overview, which backs the
-// website up first (wordpress-updates-api.ts).
-export type JobKind = "backup" | "restore" | "drill" | "update";
+// website up first (wordpress-updates-api.ts). live: a test copy that is put
+// live (put-live.ts); the copy has it too, while it is read.
+export type JobKind = "backup" | "restore" | "drill" | "update" | "live";
 export type RestoreWhat = "files" | "database" | "both";
 // What a finished restore's record says it restored: item is one file or
 // folder, the one at its path.
@@ -150,7 +151,7 @@ const date = (v: unknown): v is string => text(v) && v.length <= 64 && !Number.i
 const optionalText = (v: unknown, limit = 2000) => v === undefined || (text(v) && v.length <= limit);
 export const validAccountId = (v: unknown): v is string => text(v) && /^[a-f0-9]{32}$/.test(v);
 export const validSnapshotId = (v: unknown): v is string => text(v) && /^[a-f0-9]{64}$/.test(v);
-const kinds: readonly string[] = ["backup", "restore", "drill", "update"];
+const kinds: readonly string[] = ["backup", "restore", "drill", "update", "live"];
 const whats: readonly string[] = ["files", "database", "both"];
 const restoredWhats: readonly string[] = [...whats, "item"];
 const dbName = (v: unknown): v is string => text(v) && /^[A-Za-z0-9_]{1,64}$/.test(v);
@@ -355,7 +356,7 @@ export function emptyBackupLine(data: SiteBackups, canBackUp: boolean, host: str
 }
 
 // The API calls a restore test a drill; people read "restore test".
-export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update" };
+export const kindLabel: Record<JobKind, string> = { backup: "Backup", restore: "Restore", drill: "Restore test", update: "WordPress update", live: "Putting a test copy live" };
 export const whatLabel: Record<RestoredWhat, string> = { files: "Files", database: "Database", both: "Files and database", item: "One file or folder" };
 
 // Who started a job, in words: the panel's own sessions are recorded as
@@ -367,8 +368,8 @@ export function actorLabel(actor: string): string {
 }
 
 export function runningLine(job: RunningJob, timezone: string): string {
-  const verb = { backup: "A backup", restore: "A restore", drill: "A restore test", update: "A WordPress update, with a backup first," }[job.kind];
-  return `${verb} is running. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
+  const verb = { backup: "A backup is running", restore: "A restore is running", drill: "A restore test is running", update: "A WordPress update, with a backup first, is running", live: "A test copy is being put live" }[job.kind];
+  return `${verb}. Started by ${actorLabel(job.actor)} at ${formatWhen(job.started_at, timezone)}.`;
 }
 
 // The copies of the server's own settings as the Backups page says them:
@@ -656,7 +657,7 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "checkLock" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "checkLock" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "putBack" | "keepAsItIs" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -675,6 +676,10 @@ export const whatFailed: Record<Operation, string> = {
   files: "The backup's files could not be listed.",
   restoreFile: "The restore did not start.",
   update: "The WordPress update did not start.",
+  live: "How putting a test copy live goes could not be read.",
+  putLive: "The test copy was not put live.",
+  putBack: "The website was not put back.",
+  keepAsItIs: "Nothing was written down about the website.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -711,7 +716,9 @@ function serverTechnical(problem: ObjectValue): string {
 // next step only where the server gave none. internal: a name the words
 // leave out, for "Technical details".
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
-  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus";
+  const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
+  // Each of these refusals says what to do about it.
+  if ((operation === "putLive" || operation === "putBack" || operation === "keepAsItIs") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -984,6 +991,110 @@ export async function startRestore(accountId: string, site: Pick<SiteBackups, "d
   const checked = restoreBody(site, snapshot, what, typed, options.backupFirst);
   if ("problem" in checked) throw notSent("restore", checked.problem, "the restore form failed the panel's checks");
   return start("restore", `${siteURL(accountId)}/restore`, checked.body, options.signal);
+}
+
+// ---- Putting a test copy live ----------------------------------------------
+// The server backs the live website up, fills it from the copy, and puts it
+// back from that backup when a step fails (internal/sitebackups/put_live.go).
+// The address names the live website. What the pages say of it is put-live.ts.
+
+export type LiveWhat = "both" | "files";
+export type LivePhase = "checking" | "backup" | "filling" | "restoring";
+// How the live website is now: the copy is live, nothing was changed, it is
+// as it was again, or it could not be put back yet and is closed to visitors, or
+// may be. live with status failed: visitors see the copy or a part of it, and the
+// message says what is wrong with it. put_back: startPutBack puts it back.
+// no_way_back: it is not whole either, and nothing here can put it back.
+export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
+// The copy is "" for a reader who does not have it.
+export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
+// What is not back yet; none: nothing was replaced, and it only has to be opened.
+export type PutBackWhat = "both" | "files" | "database" | "none";
+export interface LiveResult {
+  status: "succeeded" | "failed"; website: LiveWebsite; started_at: string; finished_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat;
+  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean;
+  put_back?: boolean; put_back_what?: PutBackWhat; only_by_hand?: boolean; no_way_back?: boolean;
+}
+export interface PutLive { configured: boolean; running: LiveJob | null; last: LiveResult | null }
+
+const putBackWhats: readonly string[] = ["both", "files", "database", "none"];
+const livePhases: readonly string[] = ["checking", "backup", "filling", "restoring"];
+const liveWebsites: readonly string[] = ["live", "unchanged", "restored", "closed"];
+const liveOf = (v: ObjectValue) => date(v.started_at) && (v.copy_account_id === "" || validAccountId(v.copy_account_id)) && text(v.copy_domain) && v.copy_domain.length <= 253
+  && (v.what === "both" || v.what === "files") && (v.snapshot === undefined || validSnapshotId(v.snapshot));
+
+function parseLiveJob(v: unknown): LiveJob | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || !text(v.phase) || !livePhases.includes(v.phase)) return undefined;
+  return { phase: v.phase as LivePhase, started_at: v.started_at as string, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat, ...(v.snapshot ? { snapshot: v.snapshot as string } : {}) };
+}
+
+function parseLiveResult(v: unknown): LiveResult | null | undefined {
+  if (v === null || v === undefined) return null;
+  if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || v.status === "succeeded" && v.website !== "live" || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
+  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules) || !optionalBool(v.put_back) || !optionalBool(v.only_by_hand) || !optionalBool(v.no_way_back) || v.put_back_what !== undefined && !putBackWhats.includes(v.put_back_what as string)) return undefined;
+  return {
+    status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,
+    ...(v.snapshot ? { snapshot: v.snapshot as string } : {}), ...(v.version ? { version: v.version as string } : {}), message: v.message, ...(v.next ? { next: v.next as string } : {}), ...(v.detail ? { detail: v.detail as string } : {}),
+    ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}), ...(v.put_back ? { put_back: true } : {}),
+    ...(v.put_back_what ? { put_back_what: v.put_back_what as PutBackWhat } : {}), ...(v.only_by_hand ? { only_by_hand: true } : {}), ...(v.no_way_back ? { no_way_back: true } : {}),
+  };
+}
+
+export function parsePutLive(v: unknown): PutLive | undefined {
+  if (!object(v) || !bool(v.configured)) return undefined;
+  const running = parseLiveJob(v.running), last = parseLiveResult(v.last);
+  return running === undefined || last === undefined ? undefined : { configured: v.configured, running, last };
+}
+
+const putLiveURL = (liveId: string) => `/api/v1/websites/sites/${liveId}/put-live`;
+
+export async function getPutLive(liveId: string, options: { signal?: AbortSignal } = {}): Promise<PutLive> {
+  if (!validAccountId(liveId)) throw notAWebsite("live");
+  const value = parsePutLive(await request("live", putLiveURL(liveId), { timeoutMs: readTimeoutMs, signal: options.signal }));
+  if (!value) throw unexpected("live", `GET ${putLiveURL(liveId)}`);
+  return value;
+}
+
+// live and copy are the websites as the page loaded them: a change of either
+// since then is refused. typed is the live website's domain.
+type LiveSite = { account_id: string; domain: string; revision: number };
+export async function startPutLive(live: LiveSite, copy: LiveSite, what: LiveWhat, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  if (!validAccountId(live.account_id) || !validAccountId(copy.account_id)) throw notAWebsite("putLive");
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent("putLive", mismatch, "the typed domain is not the live website's");
+  const url = putLiveURL(live.account_id);
+  const csrf = await csrfToken("putLive", options.signal);
+  const body = { copy_account_id: copy.account_id, what, confirm_domain: live.domain, expected_revision: live.revision, expected_copy_revision: copy.revision };
+  const value = await request("putLive", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putLive", `POST ${url}`);
+  return running;
+}
+
+// live is the website as the page loaded it, and seen how the last result said it
+// was: one that opened since then has people on it, so the server refuses.
+export async function startPutBack(live: LiveSite, seen: LiveWebsite, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
+  const { value, url } = await askPutBack("putBack", live, { expected_website: seen }, typed, options);
+  const running = object(value) ? parseLiveJob(value.running) : undefined;
+  if (!running) throw unexpected("putBack", `POST ${url}`);
+  return running;
+}
+
+// Leaves an open website that was not put back as it is now, for good.
+export async function keepAsItIs(live: LiveSite, typed: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+  const { value, url } = await askPutBack("keepAsItIs", live, { expected_website: "live", keep: true }, typed, options);
+  if (!object(value) || value.running !== null) throw unexpected("keepAsItIs", `POST ${url}`);
+}
+
+async function askPutBack(operation: "putBack" | "keepAsItIs", live: LiveSite, how: { expected_website: LiveWebsite; keep?: true }, typed: string, options: { signal?: AbortSignal }): Promise<{ value: unknown; url: string }> {
+  if (!validAccountId(live.account_id)) throw notAWebsite(operation);
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent(operation, mismatch, "the typed domain is not the website's");
+  const url = `${putLiveURL(live.account_id)}-undo`;
+  const csrf = await csrfToken(operation, options.signal);
+  const body = { confirm_domain: live.domain, expected_revision: live.revision, ...how };
+  return { value: await request(operation, url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal }), url };
 }
 
 // ---- Download as a cPanel backup ------------------------------------------

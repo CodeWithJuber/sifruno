@@ -321,12 +321,17 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/sites/{account_id}/backups/files":         ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups/restore-file": ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/backups/drill":        adminOnly,
-	"GET /api/v1/websites/backup-storage":                           adminOnly,
-	"POST /api/v1/websites/backup-storage":                          adminOnly,
-	"POST /api/v1/websites/backup-storage/password":                 adminOnly,
-	"POST /api/v1/websites/backup-storage/password-saved":           adminOnly,
-	"POST /api/v1/websites/backup-storage/server-copy":              adminOnly,
-	"POST /api/v1/websites/backup-storage/lock-check":               adminOnly,
+	// A test copy over the website it was made of, which is a restore from
+	// another place. The login must have the copy too (website_put_live.go).
+	"GET /api/v1/websites/sites/{account_id}/put-live":       ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/put-live":      ownWebsite,
+	"POST /api/v1/websites/sites/{account_id}/put-live-undo": ownWebsite,
+	"GET /api/v1/websites/backup-storage":                    adminOnly,
+	"POST /api/v1/websites/backup-storage":                   adminOnly,
+	"POST /api/v1/websites/backup-storage/password":          adminOnly,
+	"POST /api/v1/websites/backup-storage/password-saved":    adminOnly,
+	"POST /api/v1/websites/backup-storage/server-copy":       adminOnly,
+	"POST /api/v1/websites/backup-storage/lock-check":        adminOnly,
 	// Backups of websites that are not on this server: other people's.
 	"POST /api/v1/websites/backup-storage/open":                 adminOnly,
 	"GET /api/v1/websites/backup-storage/old-websites":          adminOnly,

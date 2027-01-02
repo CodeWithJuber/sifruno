@@ -60,7 +60,7 @@ type backupEngine interface {
 	// side.
 	RestoreFile(ctx context.Context, t BackupTarget, r record, in RestoreFileInput, place itemPlace, l backupLeftover) (RestoreFileResult, error)
 	Drill(ctx context.Context, t BackupTarget, r record, l backupLeftover, now time.Time) (DrillResult, error)
-	Prune(ctx context.Context, t BackupTarget) (PruneResult, error)
+	Prune(ctx context.Context, t BackupTarget, keep []string) (PruneResult, error)
 	// BackupServer copies the panel's packed state and the broker's own.
 	BackupServer(ctx context.Context, t BackupTarget, state serverState) (ServerCopy, error)
 	// Cleanup drops the leftover's temporary MariaDB users, takes its
@@ -219,6 +219,7 @@ func (s *store) cleanBackupLeftovers(ctx context.Context) error {
 			kept = append(kept, l)
 		}
 	}
+	s.sweepWordPressLive()
 	if len(kept) == len(items) {
 		return nil
 	}
@@ -236,7 +237,7 @@ func (s *store) cleanBackupLeftoversAtStart(ctx context.Context) error {
 		return nil
 	}
 	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	defer s.keepBackupLockAtStart()
 	// A broker stopped mid-dump leaves up to the dump cap per database in its
 	// state, which otherwise stays until that account's next backup.
 	dumpsErr := s.backup.SweepDumps()
@@ -666,10 +667,20 @@ func (s *store) backupAccount(ctx context.Context, id string, in BackupInput, ac
 	if r.Account.State == "recovery_required" || s.native.VerifyIdentity(r) != nil {
 		return Snapshot{}, ErrConflict
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// Before it waits, for a plain answer, and again once nothing can close it.
+	if err = s.refuseClosed(ctx, r); err != nil {
+		return Snapshot{}, err
+	}
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
+	if err = s.refuseClosed(work, r); err != nil {
+		return Snapshot{}, err
+	}
 	t, err := s.configuredTarget()
 	if err != nil {
 		return Snapshot{}, err
@@ -793,57 +804,80 @@ func (s *store) restoreInto(ctx context.Context, id string, in RestoreInput, old
 	}
 	defer s.endInstall(id)
 	in.Databases = dbs
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	// A website that stopped halfway on its way to its test copy's content has
+	// the lock kept for it: this is a way back too.
+	release, err := s.takeBackupLock(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	defer release()
+	if in.Files && old == nil {
+		if in.clear, err = s.clearClosed(ctx, r); err != nil {
+			return nil, "", err
+		}
+	}
+	config, files, err := s.restoreLocked(ctx, r, names, in, old)
+	if err != nil {
+		if files {
+			s.restoredWordPressLive(ctx, r, true, nil, true)
+		}
+		return nil, "", err
+	}
+	s.restoredWordPressLive(ctx, r, in.Files, dbs, false)
+	return dbs, config, nil
+}
+
+// restoreLocked is the restore of an account that beginRestore holds, with
+// backupMu taken. in.Databases are the full names. files: they are in the home,
+// also when a database failed after them.
+func (s *store) restoreLocked(ctx context.Context, r record, names []string, in RestoreInput, old *oldBackup) (config string, files bool, err error) {
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
 	if err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	if err = s.cleanBackupLeftovers(work); err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	op, err := randomID()
 	if err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	l := backupLeftover{Op: op, Users: map[string]string{}}
-	for _, db := range dbs {
+	for _, db := range in.Databases {
 		if l.Users[db], err = restoreUserName(); err != nil {
-			return nil, "", err
+			return "", false, err
 		}
 	}
-	if len(dbs) > 0 {
+	if len(in.Databases) > 0 {
 		if l.secret, err = randomID(); err != nil {
-			return nil, "", err
+			return "", false, err
 		}
 		l.SignIn = nativePasswordHash(l.secret)
 	}
 	if err = s.recordLeftover(l); err != nil {
-		return nil, "", err
+		return "", false, err
 	}
 	defer s.finishLeftover(l)
 	stop, start := s.appAside(ctx, r)
 	in.beforeCopy = stop
-	config, err := s.backup.Restore(work, t, r, names, in, old, l)
+	in.copied = func() { files = true }
+	config, err = s.backup.Restore(work, t, r, names, in, old, l)
 	// Also when it failed: a part may have been restored by then.
 	s.emptySiteCache(ctx, "restore", r)
 	start()
-	if err != nil {
-		return nil, "", err
-	}
 	// The copy into the home gives it the staged folder's mode and, with
 	// it, that folder's ACL, which has no entry for the web server: a live
 	// site would answer 403 until its access is granted again. The grant
 	// works on held handles and checks the recorded identities.
-	if in.Files && r.Web.enabled() {
-		if err = s.native.GrantWebAccess(work, r); err != nil {
-			logFailure("restore", r.Account.ID, "grant web access", err)
-			return nil, "", &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."}
+	if files && r.Web.enabled() {
+		if failed := s.native.GrantWebAccess(work, r); failed != nil {
+			logFailure("restore", r.Account.ID, "grant web access", failed)
+			err = alsoFailed(err, &BackupError{Step: "copy", Detail: "The files were restored, but the web server's access to the site's folders could not be set again, so the site may answer 403. Change the site's PHP version and back (that sets it again), or check the Panel helper's log (journalctl -u sifruno-broker)."})
 		}
 	}
-	return dbs, config, nil
+	return config, files, err
 }
 
 // beginRestore checks the account under the broker lock, answers it with
@@ -908,8 +942,11 @@ func (s *store) drillAccount(ctx context.Context, id string, in DrillInput, acto
 	if err != nil {
 		return DrillResult{}, err
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return DrillResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	now := time.Now().UTC()
@@ -953,8 +990,11 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 	if s.backup == nil {
 		return PruneResult{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return PruneResult{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()
@@ -967,7 +1007,11 @@ func (s *store) pruneBackups(ctx context.Context, in PruneInput, actor string) (
 	if err = s.cleanBackupLeftovers(work); err != nil {
 		return PruneResult{}, err
 	}
-	return s.backup.Prune(work, t)
+	keep, err := s.wordPressLiveNeeds()
+	if err != nil {
+		return PruneResult{}, err
+	}
+	return s.backup.Prune(work, t, keep)
 }
 
 // backupServer copies the panel's and the broker's state to the storage.
@@ -978,8 +1022,11 @@ func (s *store) backupServer(ctx context.Context, in ServerCopyInput, actor stri
 	if s.backup == nil {
 		return ServerCopy{}, ErrUnavailable
 	}
-	s.backupMu.Lock()
-	defer s.backupMu.Unlock()
+	release, err := s.takeBackupLock(ctx, "")
+	if err != nil {
+		return ServerCopy{}, err
+	}
+	defer release()
 	work, cancel := backupContext(ctx, backupTimeout)
 	defer cancel()
 	t, err := s.configuredTarget()

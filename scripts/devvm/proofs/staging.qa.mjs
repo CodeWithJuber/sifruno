@@ -199,8 +199,8 @@ try {
   const same = await startCopy(source, `www.${domain}`);
   check("the form suggests a subdomain of the website's own", same.suggested === copyDomain, same.suggested);
   const facts = oneLine(await by("test-copy-form").innerText());
-  check("the form says that mail is held, what can still go out, and that there is no way to put it live yet",
-    facts.includes("Mail the website sends is held on the copy") && facts.includes("An order or a payment made on the copy can be real") && facts.includes("Putting a test copy live in place of the website is not in this version"), facts);
+  check("the form says that mail is held, what can still go out, and how it goes live",
+    facts.includes("Mail the website sends is held on the copy") && facts.includes("An order or a payment made on the copy can be real") && facts.includes("put the copy live: the website is backed up, then filled from the copy"), facts);
   await shoot("dialog");
   check("the website's own other address is refused", await same.press() === 409);
   await by("test-copy-domain-error").waitFor();

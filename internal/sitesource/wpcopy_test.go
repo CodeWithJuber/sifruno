@@ -220,3 +220,35 @@ func TestWPConfigMultisite(t *testing.T) {
 		}
 	}
 }
+
+// A website that is being filled keeps its own settings, and no visitor gets
+// past the first lines of its wp-config.php.
+func TestCloseWPConfig(t *testing.T) {
+	closed, err := CloseWPConfig([]byte(shopConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err1 := ParseWPConfig([]byte(shopConfig))
+	now, err2 := ParseWPConfig(closed)
+	if err1 != nil || err2 != nil || now != before {
+		t.Fatalf("its settings changed: %+v %v, was %+v %v", now, err2, before, err1)
+	}
+	got := string(closed)
+	if at := strings.Index(got, "http_response_code( 503 )"); at < 0 || at > strings.Index(got, "DB_NAME") {
+		t.Fatalf("it does not answer 503 first:\n%s", got)
+	}
+	if strings.Replace(got, "\n"+wpFilling, "", 1) != shopConfig {
+		t.Fatalf("it changes more than that:\n%s", got)
+	}
+	for name, bad := range map[string]string{"no PHP": "hello", "empty": "", "no plain database name": strings.Replace(shopConfig, "'DB_NAME'", "$name", 1)} {
+		if _, err := CloseWPConfig([]byte(bad)); err == nil {
+			t.Errorf("%s: closed", name)
+		}
+	}
+	if !WPConfigIsFilling(closed) || !WPConfigIsFilling(WPConfigFilling) || WPConfigIsFilling([]byte(shopConfig)) {
+		t.Error("a closed website is not told from an open one")
+	}
+	if !strings.Contains(string(WPConfigFilling), "503") || strings.Contains(string(WPConfigFilling), "DB_") {
+		t.Errorf("the one that stands in: %s", WPConfigFilling)
+	}
+}

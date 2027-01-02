@@ -67,7 +67,8 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | --- | --- | --- | --- |
 | **WordPress admin in one press.** wp-admin opens in a new tab, signed in, with no WordPress password. With several administrators the panel asks which one. | **WordPress admin**, beside the website's name | Everyone | On. A plan can leave it out |
 | **WordPress updates.** Shows which updates WordPress, its plugins and its themes have, and installs all of them after a backup. | Website, Overview, **WordPress updates** | Admin | On |
-| **Test copy.** A second website with the same pages, plugins and users, to try a change on. Search engines are asked to stay away and its mail is held. A copy cannot be put live in place of the website. [Guide](installation.md#a-test-copy-of-a-wordpress-website) | Website, Overview, **Test copy** | Admin; reseller, when an admin lets it make websites | On |
+| **Test copy.** A second website with the same pages, plugins and users, to try a change on. Search engines are asked to stay away and its mail is held. [Guide](installation.md#a-test-copy-of-a-wordpress-website) | Website, Overview, **Test copy** | Admin; reseller, when an admin lets it make websites | On |
+| **Put a test copy live.** † The website is backed up, then filled from its copy: everything, or the files only. If a step fails, it goes back by itself. [Guide](installation.md#put-a-test-copy-live) | The copy's or the website's Overview, **Put this copy live** | Admin; reseller and customer who have both websites and [backups](#backups) in their plan | Needs [backups](#backups) |
 | **Rules that plugins write in `.htaccess`.** Access rules of security and cache plugins are carried to the web server by themselves. [What is carried](../internal/hostaccounts/README.md#access-rules-from-htaccess) | Nowhere to set | | On |
 
 ## Apps and code
@@ -288,7 +289,6 @@ There is no "forgot password": a customer asks its host for a new setup link.
 
 So that nobody looks for it:
 
-- Put a test copy live in place of the website.
 - Back up mailboxes or DNS zones to the storage server.
 - Use S3 as backup storage. It is a server of yours, reached over SSH.
 - Let a customer update WordPress, change the PHP version or reset a lost password by itself.

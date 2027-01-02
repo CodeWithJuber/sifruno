@@ -2,7 +2,6 @@ package spacemail
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"golang.org/x/net/idna"
 	"sifruno/internal/alerts"
 	"sifruno/internal/hostcontact"
 	"sifruno/internal/operator"
@@ -431,31 +429,13 @@ func (s *Sender) waits(key string, now time.Time) bool {
 // send sends one letter. done: it is not to be sent again through this
 // account, because it was sent, may have been, or never will be taken.
 func (s *Sender) send(ctx context.Context, l letter) (outmail.Result, bool) {
-	to, err := plainAddress(l.owner.Email)
+	to, err := outmail.PlainAddress(l.owner.Email)
 	if err != nil {
 		return outmail.Result{Kind: outmail.KindRecipient, Reason: "Not sent: the customer's email address cannot be used. Change it on the customer's page.", Technical: err.Error()}, true
 	}
 	result := s.Mailer.Send(ctx, message(l, to, s.Panel(), s.Contact()))
 	refused := (result.Kind == outmail.KindRecipient || result.Kind == outmail.KindMessage) && !result.ForNow
 	return result, result.Delivered || result.Kind == outmail.KindUnknown || refused
-}
-
-// plainAddress is the address as mail servers take it: a domain in letters
-// other than a to z has such a form (xn--), what is before the @ has none.
-func plainAddress(address string) (string, error) {
-	local, domain, _ := strings.Cut(address, "@")
-	if strings.ContainsFunc(domain, func(r rune) bool { return r > 0x7e }) {
-		plain, err := idna.Lookup.ToASCII(domain)
-		if err != nil {
-			return "", err
-		}
-		domain = plain
-	}
-	out := local + "@" + domain
-	if !outmail.ValidAddress(out) {
-		return "", errors.New("not an address the panel can send to")
-	}
-	return out, nil
 }
 
 // message is the email, in plain text. It names the website and its disk

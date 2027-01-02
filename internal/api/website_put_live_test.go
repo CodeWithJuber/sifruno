@@ -22,6 +22,8 @@ type liveBroker struct {
 	fillEr error
 	undoEr error
 	left   bool // closed, because it was not put back
+	open   bool // or open with a part of its copy
+	kept   int  // how often it was said to stay
 	hold   chan struct{}
 }
 
@@ -49,6 +51,13 @@ func (b *liveBroker) UndoWordPressLive(context.Context, string, hostaccounts.Wor
 }
 
 func (b *liveBroker) WordPressLiveState(_ context.Context, _ string, in hostaccounts.WordPressLiveStateInput, _ string) (hostaccounts.WordPressLiveState, error) {
+	if b.open && in.Keep {
+		b.kept++
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveKept, Replaced: true}, nil
+	}
+	if b.open {
+		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, SeenOpen: true, Replaced: true, Files: true, Database: true}, nil
+	}
 	if b.left {
 		return hostaccounts.WordPressLiveState{State: hostaccounts.LiveFilling, Closed: true, Replaced: true}, nil
 	}
@@ -293,6 +302,54 @@ func TestPutWebsiteCopyLiveLeftClosed(t *testing.T) {
 	}
 	e := activityFixture{siteFixture: r.siteFixture, store: r.activity}.newest(t)
 	wantEntry(t, e, "customer:bakery", false, "put-website-back", map[string]string{"account_id": r.first, "domain": "agency.example"}, 202)
+}
+
+// An open website that was not put back can be said to stay as it is, by whoever
+// may put it back. That is on record under its own words.
+func TestKeepAWebsiteAsItIs(t *testing.T) {
+	r := newLiveRig(t)
+	r.b.fillEr, r.b.undoEr = &hostaccounts.WordPressCopyError{Reason: hostaccounts.CopyFiles}, &hostaccounts.BackupError{Step: "space", Detail: "disk full"}
+	if w := r.put(r.admin, nil); w.Code != 202 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	r.m.Wait()
+	undo := putLivePath(r.first) + "-undo"
+	keep := func(as login, seen, domain string) *httptest.ResponseRecorder {
+		return r.post(as, undo, map[string]any{"confirm_domain": domain, "expected_revision": r.live.Revision, "expected_website": seen, "keep": true})
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{"a closed one": keep(r.bakery, "closed", "agency.example"), "one that is closed by now": keep(r.bakery, "live", "agency.example")} {
+		if w.Code != 409 || !strings.Contains(w.Body.String(), "opened or closed") {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	r.b.open = true
+	if w := keep(r.bakery, "live", "test.agency.example"); w.Code != 422 {
+		t.Errorf("another domain: %d %s", w.Code, w.Body)
+	}
+	if w := keep(r.rival, "live", "agency.example"); w.Code != 404 {
+		t.Errorf("another customer: %d %s", w.Code, w.Body)
+	}
+	if r.b.kept != 0 {
+		t.Fatal("a refusal kept it")
+	}
+	if w := keep(r.bakery, "live", "agency.example"); w.Code != 202 || !strings.Contains(w.Body.String(), `"running":null`) || r.b.kept != 1 {
+		t.Fatalf("%d %s, kept %d times", w.Code, w.Body, r.b.kept)
+	}
+	e := activityFixture{siteFixture: r.siteFixture, store: r.activity}.newest(t)
+	wantEntry(t, e, "customer:bakery", false, "put-website-back", map[string]string{"account_id": r.first, "domain": "agency.example"}, 202)
+	if e.Variant != "keep" {
+		t.Errorf("variant %q", e.Variant)
+	}
+	if got := r.state(t, r.bakery).Last; got == nil || got.PutBack || got.NoWayBack || !strings.Contains(got.Message, "stays as it is now") {
+		t.Errorf("%+v", got)
+	}
+	if w := keep(r.bakery, "live", "agency.example"); w.Code != 409 || !strings.Contains(w.Body.String(), "nothing to put back") {
+		t.Errorf("a second time: %d %s", w.Code, w.Body)
+	}
+	if w := r.put(r.admin, nil); w.Code != 202 {
+		t.Errorf("another copy: %d %s", w.Code, w.Body)
+	}
+	r.m.Wait()
 }
 
 // An API token puts nothing live: it may not restore a website either.

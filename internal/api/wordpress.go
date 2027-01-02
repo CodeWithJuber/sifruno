@@ -96,7 +96,7 @@ var wizardFields = map[string][]wizardField{
 	"copy": {{name: "domain"}, {name: "expected_revision", whole: true}},
 	// A test copy over the website it was made of (website_put_live.go).
 	"put-live":      {{name: "copy_account_id"}, {name: "what"}, {name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "expected_copy_revision", whole: true}},
-	"put-live-undo": {{name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "expected_website"}},
+	"put-live-undo": {{name: "confirm_domain"}, {name: "expected_revision", whole: true}, {name: "expected_website"}, {name: "keep", flag: true, optional: true}},
 	// The site page's domains and redirects.
 	"domain-add":      {{name: "domain"}, {name: "expected_revision", whole: true}},
 	"domain-remove":   {{name: "domain"}, {name: "expected_revision", whole: true}},

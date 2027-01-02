@@ -40,6 +40,7 @@ type WebsitePutLiveUndoBody struct {
 	ConfirmDomain    string `json:"confirm_domain" maxLength:"253" doc:"The website's domain, typed by the person to confirm."`
 	ExpectedRevision uint64 `json:"expected_revision" doc:"The revision the website's entry had."`
 	ExpectedWebsite  string `json:"expected_website" enum:"closed,live" doc:"website of the last result, as the person saw it. What came to an open website is lost."`
+	Keep             bool   `json:"keep,omitempty" doc:"Instead leave an open website as it is now, for good: what could put it back is taken away, and another test copy can go live."`
 }
 type websitePutLiveUndoInput struct {
 	AccountID string `path:"account_id"`
@@ -53,6 +54,11 @@ type websitePutLiveStarted struct {
 	Running sitebackups.LiveJob `json:"running"`
 }
 type websitePutLiveStartedOutput struct{ Body websitePutLiveStarted }
+type websitePutLiveUndoOutput struct {
+	Body struct {
+		Running *sitebackups.LiveJob `json:"running" doc:"The job that puts the website back, or null when it is kept as it is."`
+	}
+}
 type websitePutLiveOutput struct{ Body WebsitePutLive }
 
 const (
@@ -64,12 +70,13 @@ const (
 	putLiveNoneYet    = "Backups are not set up on this server, so the copy was not put live: without a backup there is no way back. Ask whoever runs this server to set them up."
 	putLiveBusy       = "This website already has a backup, restore or other job running, so the copy was not put live. Wait for it to finish, then try again."
 	putLiveCopyBusy   = "The test copy has a backup, restore or other job running, so it was not put live. Wait for it to finish, then try again."
-	putLiveClosed     = "This website was not put back after an earlier test copy, so it can be closed to visitors or have parts of both. Press Put the website back on its page first. Then try again."
+	putLiveClosed     = "This website was not put back after an earlier test copy, so it can be closed to visitors or have parts of both. Press Put the website back on its page first, or Keep it as it is. Then try again."
 	putLiveOld        = "The Panel helper cannot put a test copy live, so nothing was started. It is older than the panel: run the installer again."
 	putLiveNotSaved   = "The panel could not save what it was about to do, so nothing was started. The server's disk may be full. Make room on it, then try again."
 	putLiveNotStarted = "The panel could not read whether backups are set up, so nothing was started. Try again in a minute."
 	putBackNothing    = "There is nothing to put back on this website, so nothing was started. Reload the page to see how it is now."
 	putBackChanged    = "This website opened or closed after the page loaded it, so nothing was started. Reload the page, read how it is now, then try again."
+	putBackNotKept    = "The server could not write down that this website stays as it is, so nothing was changed. Try again in a minute."
 	putBackBusy       = "This website already has a backup, restore or other job running, so it was not put back. Wait for it to finish, then try again."
 	putBackOld        = "The Panel helper cannot put this website back, so nothing was started. It is older than the panel: run the installer again."
 )
@@ -184,14 +191,19 @@ func registerWebsitePutLive(a huma.API, o Options) {
 			return &websitePutLiveStartedOutput{Body: websitePutLiveStarted{Running: started}}, nil
 		})
 	huma.Register(a, huma.Operation{OperationID: "put-website-back", Method: http.MethodPost, Path: path + "-undo", DefaultStatus: http.StatusAccepted, MaxBodyBytes: 4096, BodyReadTimeout: 5 * time.Second, SkipValidateBody: true, SkipValidateParams: true,
-		Summary: "Put a website back after a test copy", Description: "Starts putting a website back as it was before its test copy, when that did not work by itself: last.put_back of the read says so. The panel also tries again by itself while the website is closed. Its files come from the backup made just before, its database as it was when it was closed. Not for a suspended website, and not for an API token. Read how it goes with GET on put-live."},
-		func(ctx context.Context, in *websitePutLiveUndoInput) (*websitePutLiveStartedOutput, error) {
+		Summary: "Put a website back after a test copy", Description: "Starts putting a website back as it was before its test copy, when that did not work by itself: last.put_back of the read says so. The panel also tries again by itself while the website is closed and has not been open since. With keep an open website stays as it is instead. Its files come from the backup made just before, its database as it was when it was closed. Not for a suspended website, and not for an API token. Read how it goes with GET on put-live."},
+		func(ctx context.Context, in *websitePutLiveUndoInput) (*websitePutLiveUndoOutput, error) {
 			b := in.Body
 			site, live, err := backupSite(ctx, o, in.AccountID)
 			if err != nil {
 				return nil, err
 			}
-			if err = putLiveState(site, live, "it was not put back"); err != nil {
+			not := "it was not put back"
+			if b.Keep {
+				noteActivityVariant(ctx, "keep")
+				not = "nothing was changed"
+			}
+			if err = putLiveState(site, live, not); err != nil {
 				return nil, err
 			}
 			switch {
@@ -202,7 +214,15 @@ func registerWebsitePutLive(a huma.API, o Options) {
 			case b.ExpectedRevision != live.Revision:
 				return nil, huma.Error409Conflict(websiteStale)
 			}
-			started, err := o.Backups.PutBackAgain(ctx, live.ID, b.ExpectedWebsite, siteActor(ctx))
+			var started sitebackups.LiveJob
+			switch {
+			case !b.Keep:
+				started, err = o.Backups.PutBackAgain(ctx, live.ID, b.ExpectedWebsite, siteActor(ctx))
+			case b.ExpectedWebsite != sitebackups.LivePut:
+				err = sitebackups.ErrLiveChanged
+			default:
+				err = o.Backups.KeepAsItIs(ctx, live.ID)
+			}
 			switch {
 			case errors.Is(err, sitebackups.ErrBusy):
 				return nil, huma.Error409Conflict(putBackBusy)
@@ -212,12 +232,19 @@ func registerWebsitePutLive(a huma.API, o Options) {
 				return nil, huma.Error409Conflict(putBackChanged)
 			case errors.Is(err, sitebackups.ErrNoPutLive):
 				return nil, huma.Error503ServiceUnavailable(putBackOld)
+			case err != nil && b.Keep:
+				return nil, huma.Error503ServiceUnavailable(putBackNotKept, errors.New("account service: "+err.Error()))
 			case err != nil:
 				return nil, huma.Error503ServiceUnavailable(putLiveNotSaved, err)
 			}
+			out := &websitePutLiveUndoOutput{}
+			if b.Keep {
+				return out, nil
+			}
 			p, admitted := requestPrincipal(ctx)
 			may := func(id string) bool { return admitted && (!p.Restricted() || p.Owns(id)) }
-			return &websitePutLiveStartedOutput{Body: websitePutLiveStarted{Running: *liveJobFor(&started, may)}}, nil
+			out.Body.Running = liveJobFor(&started, may)
+			return out, nil
 		})
 }
 

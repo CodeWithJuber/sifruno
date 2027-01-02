@@ -203,6 +203,7 @@ var activityVariants = map[string][]string{
 	"deploy-website-git":  {"stopped"},
 	// What of a test copy goes live: all of it, or its files.
 	"put-website-copy-live": {"both", "files"},
+	"put-website-back":      {"keep"},
 	"save-ai-help":          {"on", "off"},
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},

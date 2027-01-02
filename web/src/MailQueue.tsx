@@ -248,7 +248,7 @@ function Pages({ queue, reading, onPage }: { queue: MailQueue; reading: boolean;
   const pages = pageCount(queue), page = shownPage(queue);
   if (pages <= 1) return null;
   return <nav className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground" aria-label="Pages of the mail queue" data-testid="mail-queue-pages">
-    <span className="tabular-nums">{(queue.offset + 1).toLocaleString()}–{(queue.offset + queue.messages.length).toLocaleString()} of {queue.matching.toLocaleString()}</span>
+    <span className="tabular-nums">{(queue.offset + 1).toLocaleString(globalThis.panelLocale)}–{(queue.offset + queue.messages.length).toLocaleString(globalThis.panelLocale)} of {queue.matching.toLocaleString(globalThis.panelLocale)}</span>
     <span className="flex items-center gap-2">
       <Button size="sm" variant="outline" disabled={page <= 1 || reading} focusableWhenDisabled onClick={() => onPage(page - 1)} data-testid="mail-queue-previous">Previous<span className="sr-only"> page</span></Button>
       <span className="tabular-nums">{page} / {pages}</span>

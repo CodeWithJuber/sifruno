@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"sifruno/internal/activitylog"
 	"sifruno/internal/alerts"
@@ -126,8 +127,8 @@ func adviceFixture(t *testing.T) *adviceRig {
 	address.LetsEncrypt = &panelLetsEncryptFake{status: panelcert.Status{Names: []string{"panel.example.com"}, ForFirstName: true, NotAfter: time.Now().Add(60 * 24 * time.Hour)}}
 
 	b := &adviceBroker{web: hostaccounts.Firewall{Offered: true, Ready: true, Enabled: true, Mode: "block", Revision: 1}, websiteErr: map[string]error{},
-		malwareBroker: &malwareBroker{sitesBroker: sites, scanner: hostaccounts.MalwareScanner{Installed: true, Signatures: true}, views: map[string]hostaccounts.WebsiteMalware{
-			site.AccountID: {AccountID: site.AccountID, Ready: true, Scan: &hostaccounts.MalwareScan{State: "done", Findings: []hostaccounts.MalwareFinding{{Path: "public_html/checked.php", State: "kept"}}}},
+		malwareBroker: &malwareBroker{sitesBroker: sites, scanner: hostaccounts.MalwareScanner{Installed: true, Signatures: true, SignaturesAt: time.Now().Add(-20 * time.Hour)}, views: map[string]hostaccounts.WebsiteMalware{
+			site.AccountID: {AccountID: site.AccountID, Ready: true, Scan: &hostaccounts.MalwareScan{State: "done", FinishedAt: time.Now().Add(-8 * 24 * time.Hour), Findings: []hostaccounts.MalwareFinding{{Path: "public_html/checked.php", State: "kept"}}}},
 		}}}
 	sites.change(site.AccountID, func(a *hostaccounts.Account) { a.Certificate.NotAfter = time.Now().Add(60 * 24 * time.Hour).Unix() })
 	account := sites.accounts[slices.IndexFunc(sites.accounts, func(a hostaccounts.Account) bool { return a.ID == site.AccountID })]
@@ -196,6 +197,28 @@ func TestSecurityAdviceReadsEverySource(t *testing.T) {
 	}
 	if *r.asked != 1 {
 		t.Errorf("the release feed was asked %d times: the page may not ask again", *r.asked)
+	}
+}
+
+// Storage that was found not locked needs work until a check finds it
+// locked: one that did not get through says nothing new.
+func TestSecurityAdviceKeepsNotLocked(t *testing.T) {
+	r := adviceFixture(t)
+	at := time.Now().UTC()
+	before := at.Add(-24 * time.Hour)
+	for _, c := range []struct {
+		lock hostaccounts.BackupLock
+		code string
+	}{
+		{hostaccounts.BackupLock{State: hostaccounts.NotLocked, Why: "deleted", CheckedAt: &at, NotLockedAt: &at}, "not_locked"},
+		{hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "timeout", CheckedAt: &at, NotLockedAt: &before}, "not_locked"},
+		{hostaccounts.BackupLock{State: hostaccounts.LockUnknown, Why: "timeout", CheckedAt: &at, LockedAt: &before}, "recent"},
+		{hostaccounts.BackupLock{State: hostaccounts.Locked, CheckedAt: &at, LockedAt: &at}, "recent"},
+	} {
+		r.storage.lock = &c.lock
+		if got := r.read(t).check(t, securityadvice.Backups); got.Code != c.code {
+			t.Errorf("%+v: %s, want %s", c.lock, got.Code, c.code)
+		}
 	}
 }
 
@@ -292,7 +315,7 @@ func TestSecurityAdviceMalwareWithAWebsiteUnread(t *testing.T) {
 	if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "unknown" || c.Code != "not_scanned" || c.Count != 1 {
 		t.Errorf("a website never scanned: %+v", c)
 	}
-	for name, scan := range map[string]hostaccounts.MalwareScan{"running": {State: "running"}, "failed": {State: "failed"}, "incomplete": {State: "done", Incomplete: true}} {
+	for name, scan := range map[string]hostaccounts.MalwareScan{"running": {State: "running"}, "failed": {State: "failed"}, "incomplete": {State: "done", FinishedAt: time.Now(), Incomplete: true}} {
 		r.broker.views[second] = hostaccounts.WebsiteMalware{Scan: &scan}
 		if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "unknown" || c.Code != "not_scanned" {
 			t.Errorf("a scan that is %s: %+v", name, c)
@@ -305,6 +328,100 @@ func TestSecurityAdviceMalwareWithAWebsiteUnread(t *testing.T) {
 	r.broker.views[r.site.AccountID].Scan.Findings[0].State = "found"
 	if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "bad" || c.Count != 1 || c.Websites[0].AccountID != r.site.AccountID {
 		t.Errorf("found beside one unread: %+v", c)
+	}
+}
+
+// Files the last finished scan found count while a newer scan waits, runs or
+// failed. A scan that is long past, and signatures that no longer change,
+// vouch for nothing.
+func TestSecurityAdviceMalwareKnownAndLongPast(t *testing.T) {
+	r := adviceFixture(t)
+	scan, scanner := r.broker.views[r.site.AccountID].Scan, &r.broker.scanner
+	for _, state := range []string{"queued", "running", "failed", "interrupted"} {
+		scan.State, scan.Findings[0].State = state, "found"
+		if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "bad" || c.Code != "found" || c.Count != 1 {
+			t.Errorf("a file known, the next scan %s: %+v", state, c)
+		}
+		scan.Findings[0].State = "quarantined"
+		if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "unknown" || c.Code != "not_scanned" {
+			t.Errorf("the file in quarantine, the next scan %s: %+v", state, c)
+		}
+	}
+	scan.State, scan.FinishedAt = "done", time.Now().Add(-15*24*time.Hour)
+	if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "unknown" || c.Code != "not_scanned" || c.Count != 1 {
+		t.Errorf("a clean scan of 15 days ago: %+v", c)
+	}
+	scan.Findings[0].State = "found"
+	if c := r.read(t).check(t, securityadvice.MalwareFound); c.State != "bad" {
+		t.Errorf("a file found 15 days ago: %+v", c)
+	}
+	scanner.SignaturesAt = time.Now().Add(-8 * 24 * time.Hour)
+	if c := r.read(t).check(t, securityadvice.MalwareScanner); c.State != "bad" || c.Code != "old_signatures" {
+		t.Errorf("signatures of 8 days ago: %+v", c)
+	}
+}
+
+// A website that waits for a check of its own is none of those a check can
+// speak for, so "every website" is not said.
+func TestSecurityAdviceNamesWebsitesThatNeedACheck(t *testing.T) {
+	r := adviceFixture(t)
+	id := makeSite(t, r.runner, "zweite.example", "8.3").Result.AccountID
+	r.broker.sitesBroker.change(id, func(a *hostaccounts.Account) { a.State = "recovery_required" })
+	got := r.read(t)
+	want := []SecurityAdviceWebsite{{AccountID: id, Domain: "zweite.example"}}
+	for check, code := range map[string]string{securityadvice.PHPVersions: "needs_check", securityadvice.WebsiteCertificates: "needs_check", securityadvice.Backups: "needs_check", securityadvice.MalwareFound: "not_scanned"} {
+		if c := got.check(t, check); c.State != "unknown" || c.Code != code || c.Count != 1 || c.Total != 2 || !slices.Equal(c.Websites, want) {
+			t.Errorf("%s: %+v", check, c)
+		}
+	}
+	// What is wrong on another website still shows.
+	r.broker.sitesBroker.change(r.site.AccountID, func(a *hostaccounts.Account) { a.Web.PHPVersion = "7.4" })
+	if c := r.read(t).check(t, securityadvice.PHPVersions); c.State != "bad" || c.Count != 1 || c.Total != 2 {
+		t.Errorf("beside an old PHP version: %+v", c)
+	}
+}
+
+// An alert that was handed over and never answered for may not have arrived.
+func TestSecurityAdviceAnAlertNobodyConfirmed(t *testing.T) {
+	r := adviceFixture(t)
+	emails := r.options.Alerts.Email()
+	last := func(d alerts.EmailDelivery) SecurityAdviceCheck {
+		t.Helper()
+		record, err := emails.Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.At = time.Now().UTC()
+		record.Readers[0].Last = &d
+		raw, err := json.Marshal(struct {
+			Version int `json:"version"`
+			alerts.EmailRecord
+		}{2, record})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(emails.Path(), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return r.read(t).check(t, securityadvice.Alerts)
+	}
+	if c := last(alerts.EmailDelivery{Unknown: true}); c.State != "unknown" || c.Code != "not_confirmed" {
+		t.Errorf("no answer: %+v", c)
+	}
+	if c := last(alerts.EmailDelivery{Delivered: true}); c.State != "good" || c.Code != "email" {
+		t.Errorf("delivered: %+v", c)
+	}
+	if c := last(alerts.EmailDelivery{}); c.State != "bad" || c.Code != "not_delivered" {
+		t.Errorf("refused: %+v", c)
+	}
+}
+
+// The page refuses an answer with a longer one (web/src/lib/security-advice.ts).
+func TestSecurityAdviceClipsTechnicalDetails(t *testing.T) {
+	r := adviceFixture(t)
+	r.broker.scannerErr = errors.New("a" + strings.Repeat("\u00e9", 9000))
+	if c := r.read(t).check(t, securityadvice.MalwareScanner); c.Technical == "" || len(c.Technical) > 2100 || !utf8.ValidString(c.Technical) || strings.ContainsRune(c.Technical, utf8.RuneError) {
+		t.Errorf("%d bytes", len(c.Technical))
 	}
 }
 

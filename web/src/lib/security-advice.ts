@@ -100,6 +100,9 @@ export const checkTitle = (id: CheckId): string => t(about[id].title);
 export const checkWhy = (id: CheckId): string => t(about[id].why);
 
 const noWebsites = () => t("There are no websites yet.");
+// A website in the state the Websites page calls "Needs a check": what is on
+// record about it may not be what is there.
+const needsCheck = { state: "unknown" as const, say: (c: Check) => tn(c.count, "1 website needs a check first, so this is not known for it.", "{n} websites need a check first, so this is not known for them.") };
 
 // What each finding says. Each belongs to one state, as the server has it:
 // an answer that pairs them otherwise is refused (parseAdvice), so a word
@@ -127,13 +130,14 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
     no_websites: { state: "good", say: noWebsites },
     found: { state: "bad", say: (c) => tn(c.count, "1 website has suspicious files that nobody has dealt with.", "{n} websites have suspicious files that nobody has dealt with.") },
     some_unread: { state: "unknown", say: (c) => tn(c.count, "The last scan of 1 website could not be read.", "The last scans of {n} websites could not be read.") },
-    not_scanned: { state: "unknown", say: (c) => tn(c.count, "1 website has no finished scan yet.", "{n} websites have no finished scan yet.") },
+    not_scanned: { state: "unknown", say: (c) => tn(c.count, "1 website has no full scan from the last two weeks, or its newest scan has not finished.", "{n} websites have no full scan from the last two weeks, or their newest scan has not finished.") },
   },
   php_versions: {
     supported: { state: "good", say: () => t("Every website runs a PHP version that still gets security fixes.") },
     no_websites: { state: "good", say: noWebsites },
     ended: { state: "bad", say: (c) => tn(c.count, "1 website runs a PHP version that gets no more security fixes ({versions}).", "{n} websites run a PHP version that gets no more security fixes ({versions}).", { versions: c.version ?? "" }) },
     not_known: { state: "unknown", say: (c) => tn(c.count, "1 website runs a PHP version this panel knows no end date for.", "{n} websites run a PHP version this panel knows no end date for.") },
+    needs_check: needsCheck,
   },
   updates: {
     newest: { state: "good", say: () => t("No newer release of Sifruno is known.") },
@@ -155,6 +159,7 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
     ended: { state: "bad", say: (c) => tn(c.count, "The certificate of 1 website has expired.", "The certificates of {n} websites have expired.") },
     missing: { state: "bad", say: (c) => tn(c.count, "1 website has no certificate that browsers trust.", "{n} websites have no certificate that browsers trust.") },
     ended_or_missing: { state: "bad", say: (c) => t("The certificates of {n} websites have expired or are missing.", { n: c.count }) },
+    needs_check: needsCheck,
   },
   panel_certificate: {
     trusted: { state: "good", say: () => t("The panel has a certificate that browsers trust.") },
@@ -168,14 +173,17 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
     recent_some_new: { state: "good", say: () => t("The last backups worked. New websites get their first one at night.") },
     no_websites: { state: "good", say: () => t("Storage is set up. There are no websites to back up yet.") },
     no_storage: { state: "bad", say: () => t("No storage away from this server is set up, so no backups are made.") },
+    not_locked: { state: "bad", say: () => t("This server can delete its own backups, though their storage was set up so that it cannot. So can anyone who breaks in.") },
     failed: { state: "bad", say: (c) => tn(c.count, "The last backup of 1 website failed.", "The last backups of {n} websites failed.") },
     old: { state: "bad", say: (c) => tn(c.count, "1 website has no backup from the last two days.", "{n} websites have no backup from the last two days.") },
     first_night_to_come: { state: "unknown", say: () => t("Storage is set up. The first nightly backup is still to come.") },
+    needs_check: needsCheck,
   },
   malware_scanner: {
     weekly: { state: "good", say: () => t("Every website is scanned once a week.") },
     not_installed: { state: "bad", say: () => t("No malware scanner is installed.") },
     no_signatures: { state: "bad", say: () => t("The scanner has no list of known malware yet, so it cannot scan.") },
+    old_signatures: { state: "bad", say: () => t("The list of known malware has not changed for more than a week, so a scan misses newer malware.") },
     not_weekly: { state: "bad", say: () => t("The weekly scan is off.") },
   },
   api_tokens: {
@@ -186,6 +194,7 @@ const findings: Record<CheckId, Record<string, { state: CheckState; say: (c: Che
   alerts: {
     email: { state: "good", say: () => t("The panel emails you when something goes wrong.") },
     webhook: { state: "good", say: () => t("The panel tells your webhook when something goes wrong.") },
+    not_confirmed: { state: "unknown", say: () => t("Alerts are set up, but nobody confirmed that the last one arrived.") },
     not_delivered: { state: "bad", say: () => t("Alerts are set up, but the last one could not be delivered.") },
     off: { state: "bad", say: () => t("No alert email or webhook is set up.") },
   },

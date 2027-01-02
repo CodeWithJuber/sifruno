@@ -10,9 +10,12 @@ import (
 )
 
 // The largest logo, in bytes and in pixels on a side, and the smallest side.
-// The panel draws it at most 40 pixels high.
+// The panel draws it at most 40 pixels high. maxKept is the largest once the
+// panel has written the picture anew: that can take more bytes than the file
+// had, which another program packed in its own way.
 const (
 	MaxLogo     = 128 << 10
+	maxKept     = 2 * MaxLogo
 	MaxLogoSide = 1024
 	minLogoSide = 16
 )
@@ -22,9 +25,6 @@ var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 // checkLogo reads a PNG's header only: that it is one, and its size.
 func checkLogo(raw []byte) error {
 	no := func(why string) error { return &FieldError{"logo", why} }
-	if len(raw) > MaxLogo {
-		return no(fmt.Sprintf("The logo is larger than %d KB. Save a smaller one.", MaxLogo>>10))
-	}
 	if !bytes.HasPrefix(raw, pngSignature) {
 		return no("The logo is not a PNG picture. Choose a PNG or WebP file in the panel, which sends it as PNG.")
 	}
@@ -47,6 +47,9 @@ func checkLogo(raw []byte) error {
 // library reads no WebP, so the panel's page turns one into PNG before it
 // sends it (web/src/lib/brand.ts). An SVG can carry script and is never taken.
 func cleanLogo(raw []byte) ([]byte, error) {
+	if len(raw) > MaxLogo {
+		return nil, &FieldError{"logo", fmt.Sprintf("The logo is larger than %d KB. Save a smaller one.", MaxLogo>>10)}
+	}
 	if err := checkLogo(raw); err != nil {
 		return nil, err
 	}
@@ -58,7 +61,10 @@ func cleanLogo(raw []byte) ([]byte, error) {
 	if err := (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&out, picture); err != nil {
 		return nil, err
 	}
-	return out.Bytes(), checkLogo(out.Bytes())
+	if out.Len() > maxKept {
+		return nil, &FieldError{"logo", "The logo is too detailed. Choose a simpler picture."}
+	}
+	return out.Bytes(), nil
 }
 
 // surfaces are the panel's own, from assets/design-tokens.json: white, paper,

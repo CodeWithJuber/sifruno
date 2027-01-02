@@ -106,7 +106,7 @@ export function checkReply(draft: AutomaticReply, today: string): ReplyProblems 
 
 // "12 January", with the year when it is not the reader's own.
 export function dayWords(day: string, now = new Date(), locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC", ...(Number(day.slice(0, 4)) === now.getFullYear() ? {} : { year: "numeric" }) }).format(new Date(`${day}T00:00:00Z`));
+  return (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { day: "numeric", month: "long", timeZone: "UTC", ...(Number(day.slice(0, 4)) === now.getFullYear() ? {} : { year: "numeric" }) }).format(new Date(`${day}T00:00:00Z`)));
 }
 
 // The line under a mailbox in the list, and after a change.

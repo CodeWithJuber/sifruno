@@ -33,7 +33,7 @@ export function Trail({ report }: { report: TrailReport }) {
           <h3 className="text-sm font-medium wrap-anywhere">{item.reason}</h3>
           {item.state !== "applied" && <Badge variant="outline">{item.state}</Badge>}
         </div>
-        <div className="text-xs text-muted-foreground"><span translate="no">{item.actor}</span> · {dateLabel(item.created)} · {item.files.toLocaleString()} {item.files === 1 ? "file" : "files"}</div>
+        <div className="text-xs text-muted-foreground"><span translate="no">{item.actor}</span> · {dateLabel(item.created)} · {item.files.toLocaleString(globalThis.panelLocale)} {item.files === 1 ? "file" : "files"}</div>
         <TechnicalDetails>{`Change ${item.id}\nParent ${item.parent || "none (first checkpoint)"}`}</TechnicalDetails>
       </li>)}
     </ul>

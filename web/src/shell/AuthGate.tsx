@@ -176,7 +176,7 @@ function CopyText({ text, label, testId, primary = false, children }: { text: st
 }
 
 function Command({ text }: { text: string }) {
-  return <code className="block rounded-lg border border-border bg-muted px-3 py-2 font-mono text-xs wrap-anywhere text-foreground" translate="no">{text}</code>;
+  return <code dir="ltr" className="block rounded-lg border border-border bg-muted px-3 py-2 font-mono text-xs wrap-anywhere text-foreground" translate="no">{text}</code>;
 }
 
 function KeyForm({ intro, submit: label, onSession }: { intro: ReactNode; submit: string; onSession: (s: AuthSession) => void }) {

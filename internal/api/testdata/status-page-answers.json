@@ -1,0 +1,266 @@
+{
+  "public, a problem": {
+    "status": 200,
+    "body": {
+      "checked_at": "2027-01-01T11:00:00Z",
+      "groups": [
+        {
+          "id": "websites",
+          "state": "works"
+        },
+        {
+          "id": "email",
+          "state": "problem",
+          "since": "2027-01-01T11:00:00Z"
+        },
+        {
+          "id": "databases",
+          "state": "works"
+        },
+        {
+          "id": "dns",
+          "state": "works"
+        },
+        {
+          "id": "panel",
+          "state": "works"
+        }
+      ],
+      "messages": [
+        {
+          "kind": "problem",
+          "state": "open",
+          "texts": [
+            {
+              "at": "2027-01-01T11:00:00Z",
+              "text": "Email is slow.\n\u003cb\u003eWe are on it.\u003c/b\u003e"
+            }
+          ]
+        },
+        {
+          "kind": "maintenance",
+          "state": "planned",
+          "starts": "2027-01-02T11:00:00Z",
+          "ends": "2027-01-02T13:00:00Z",
+          "texts": [
+            {
+              "at": "2027-01-01T11:00:00Z",
+              "text": "New disks."
+            }
+          ]
+        },
+        {
+          "kind": "problem",
+          "state": "closed",
+          "closed_at": "2027-01-01T10:00:00Z",
+          "texts": [
+            {
+              "at": "2027-01-01T10:00:00Z",
+              "text": "Old."
+            },
+            {
+              "at": "2027-01-01T10:00:00Z",
+              "text": "Fixed."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "public, all works": {
+    "status": 200,
+    "body": {
+      "checked_at": "2027-01-01T10:00:00Z",
+      "groups": [
+        {
+          "id": "websites",
+          "state": "works"
+        },
+        {
+          "id": "email",
+          "state": "works"
+        },
+        {
+          "id": "databases",
+          "state": "works"
+        },
+        {
+          "id": "dns",
+          "state": "works"
+        },
+        {
+          "id": "panel",
+          "state": "works"
+        }
+      ],
+      "messages": []
+    }
+  },
+  "public, before the first look": {
+    "status": 200,
+    "body": {
+      "groups": [
+        {
+          "id": "websites",
+          "state": "unknown"
+        },
+        {
+          "id": "email",
+          "state": "unknown"
+        },
+        {
+          "id": "databases",
+          "state": "unknown"
+        },
+        {
+          "id": "dns",
+          "state": "unknown"
+        },
+        {
+          "id": "panel",
+          "state": "unknown"
+        }
+      ],
+      "messages": []
+    }
+  },
+  "public, off": {
+    "status": 401,
+    "body": {
+      "type": "about:blank",
+      "title": "Unauthorized",
+      "status": 401,
+      "detail": "Sign in to the panel to continue. Your session has ended or was never started.",
+      "error": "unauthorized",
+      "authenticated": false
+    }
+  },
+  "public, too many": {
+    "status": 429,
+    "body": {
+      "type": "about:blank",
+      "title": "Too Many Requests",
+      "status": 429,
+      "detail": "Your network asked for the status page too often in a short time, so this answer was left out. Wait a minute, then reload the page.",
+      "error": "too_many_requests",
+      "authenticated": false
+    }
+  },
+  "refused, a field": {
+    "status": 422,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Unprocessable Entity",
+      "status": 422,
+      "detail": "The maintenance would end before it starts. Choose a later end. Nothing changed.",
+      "errors": [
+        {
+          "message": "statuspage: ends",
+          "location": "body.ends"
+        }
+      ]
+    }
+  },
+  "refused, gone": {
+    "status": 404,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Not Found",
+      "status": 404,
+      "detail": "This message is no longer on the status page: another admin removed it, or it was closed more than 7 days ago. Nothing changed. Load what is saved now."
+    }
+  },
+  "refused, stale": {
+    "status": 409,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/ErrorModel.json",
+      "title": "Conflict",
+      "status": 409,
+      "detail": "Another admin changed the status page after this page loaded it, so your change was not saved. Load what is saved now, then make your change again."
+    }
+  },
+  "settings, a problem": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/StatusPageSettings.json",
+      "enabled": true,
+      "revision": 5,
+      "checked_at": "2027-01-01T11:00:00Z",
+      "groups": [
+        {
+          "id": "websites",
+          "state": "works"
+        },
+        {
+          "id": "email",
+          "state": "problem",
+          "since": "2027-01-01T11:00:00Z"
+        },
+        {
+          "id": "databases",
+          "state": "works"
+        },
+        {
+          "id": "dns",
+          "state": "works"
+        },
+        {
+          "id": "panel",
+          "state": "works"
+        }
+      ],
+      "messages": [
+        {
+          "id": "message-1",
+          "kind": "problem",
+          "state": "open",
+          "texts": [
+            {
+              "at": "2027-01-01T11:00:00Z",
+              "text": "Email is slow.\n\u003cb\u003eWe are on it.\u003c/b\u003e"
+            }
+          ]
+        },
+        {
+          "id": "message-2",
+          "kind": "maintenance",
+          "state": "planned",
+          "starts": "2027-01-02T11:00:00Z",
+          "ends": "2027-01-02T13:00:00Z",
+          "texts": [
+            {
+              "at": "2027-01-01T11:00:00Z",
+              "text": "New disks."
+            }
+          ]
+        },
+        {
+          "id": "message-3",
+          "kind": "problem",
+          "state": "closed",
+          "closed_at": "2027-01-01T10:00:00Z",
+          "texts": [
+            {
+              "at": "2027-01-01T10:00:00Z",
+              "text": "Old."
+            },
+            {
+              "at": "2027-01-01T10:00:00Z",
+              "text": "Fixed."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "settings, never saved": {
+    "status": 200,
+    "body": {
+      "$schema": "http://127.0.0.1:8080/StatusPageSettings.json",
+      "enabled": false,
+      "revision": 0,
+      "groups": [],
+      "messages": []
+    }
+  }
+}

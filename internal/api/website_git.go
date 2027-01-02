@@ -20,9 +20,10 @@ import (
 // from one branch of a Git repository. The work is the file helper's
 // (internal/sitefiles/git.go), as the website's own user in its home; the
 // panel checks the form and explains the answer. It keeps only which websites
-// deploy new commits by themselves (internal/gitauto). The
-// routes sit under /api/v1/websites/, so the wizard's admission applies. An
-// API token uses none of them (tokenRefusedSiteGit): a deploy puts code on
+// deploy new commits by themselves (internal/gitauto), and the previews of
+// pull requests (internal/gitpreviews, website_git_previews.go). The routes
+// sit under /api/v1/websites/, so the wizard's admission applies. An API
+// token uses none of them (tokenRefusedSiteGit): a deploy puts code on
 // a website, which a billing system never needs.
 
 // WebsiteGit is a website's Git settings and its last deploy.
@@ -33,6 +34,8 @@ type WebsiteGit struct {
 	HostKey   string            `json:"host_key" doc:"The fingerprint of the Git server's SSH key, once it is known; empty for https and before the first deploy from a server this version does not know."`
 	Last      *WebsiteGitDeploy `json:"last,omitempty" doc:"The last deploy that finished."`
 	Automatic WebsiteGitAuto    `json:"automatic"`
+	// Previews are in website_git_previews.go.
+	Previews WebsiteGitPreviews `json:"previews"`
 }
 
 // WebsiteGitAuto says whether new commits are deployed without anyone
@@ -256,7 +259,7 @@ func websiteGitError(err error, write bool) error {
 
 const gitBase = "/api/v1/websites/sites/{account_id}/git"
 
-var gitPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/git(/(connect|deploy|automatic|disconnect))?$`)
+var gitPath = regexp.MustCompile(`^/api/v1/websites/sites/[a-f0-9]{32}/git(/(connect|deploy|automatic|previews|disconnect))?$`)
 
 // gitRoutes are the Git POSTs by their last path element, with their
 // fields.
@@ -264,10 +267,11 @@ var gitRoutes = map[string][]wizardField{
 	"connect":    {{name: "url"}, {name: "branch"}, {name: "folder"}, {name: "into"}},
 	"deploy":     {{name: "replace"}},
 	"automatic":  {{name: "on", flag: true}},
+	"previews":   {{name: "on", flag: true}},
 	"disconnect": {},
 }
 
-// gitRoute names a Git POST: "connect", "deploy", "automatic",
+// gitRoute names a Git POST: "connect", "deploy", "automatic", "previews",
 // "disconnect", or "".
 func gitRoute(r *http.Request) string {
 	if r.Method != http.MethodPost {
@@ -350,8 +354,9 @@ func RecordAutomaticDeploy(store *activitylog.Store) func(id, domain string, pla
 	}
 }
 
-func webGit(o Options, id string, s hostaccounts.GitStatus) WebsiteGit {
-	out := WebsiteGit{Connected: s.Connected, Source: webGitSource(s.Source), PublicKey: s.PublicKey, HostKey: s.HostKey, Automatic: webGitAuto(o, id, s.Connected)}
+func webGit(ctx context.Context, o Options, id string, s hostaccounts.GitStatus) WebsiteGit {
+	out := WebsiteGit{Connected: s.Connected, Source: webGitSource(s.Source), PublicKey: s.PublicKey, HostKey: s.HostKey, Automatic: webGitAuto(o, id, s.Connected), Previews: webGitPreviews(o, id, s.Connected)}
+	out.Previews.Unknown = unknownPreviews(ctx, o)
 	if d := s.Last; d != nil {
 		out.Last = &WebsiteGitDeploy{
 			Commit: d.Commit, Subject: d.Subject, Author: d.Author, Committed: d.Committed, Deployed: d.Deployed, Files: d.Files,
@@ -404,7 +409,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, gitSettingsError(err, false)
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("connect-website-git", "connect"), func(ctx context.Context, in *websiteGitConnectInput) (*websiteGitOutput, error) {
 		source, err := checkGitSource(in.Body)
@@ -424,7 +429,8 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if o.GitAuto != nil {
 			o.GitAuto.Changed(account.ID, deployedCommit(s))
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		lookAtPreviews(o, account.ID)
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 	huma.Register(a, change("deploy-website-git", "deploy"), func(ctx context.Context, in *websiteGitDeployInput) (*websiteGitDeployedOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -447,7 +453,7 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if o.GitAuto != nil {
 			o.GitAuto.Deployed(account.ID, *r)
 		}
-		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(o, account.ID, s), Run: WebsiteGitRun{
+		return &websiteGitDeployedOutput{Body: WebsiteGitDeployed{Git: webGit(ctx, o, account.ID, s), Run: WebsiteGitRun{
 			Placed: r.Placed, Added: r.Added, Changed: r.Changed, Removed: r.Removed, Restored: r.Restored, Question: r.Question,
 			Taken: r.Taken, TakenNames: namesOrNone(r.TakenNames), Edited: r.Edited, EditedNames: namesOrNone(r.EditedNames),
 			Submodules: r.Submodules, LFS: r.LFS,
@@ -480,7 +486,14 @@ func registerWebsiteGit(a huma.API, o Options) {
 		if err != nil {
 			return nil, huma.Error500InternalServerError(gitAutoSave, err)
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
+	})
+	huma.Register(a, change("set-website-git-previews", "previews"), func(ctx context.Context, in *websiteGitPreviewsInput) (*websiteGitOutput, error) {
+		files, account, err := find(ctx, in.AccountID)
+		if err != nil {
+			return nil, err
+		}
+		return setWebsiteGitPreviews(ctx, o, files, account, in.Body.On)
 	})
 	huma.Register(a, change("disconnect-website-git", "disconnect"), func(ctx context.Context, in *websiteGitDisconnectInput) (*websiteGitOutput, error) {
 		files, account, err := find(ctx, in.AccountID)
@@ -498,7 +511,8 @@ func registerWebsiteGit(a huma.API, o Options) {
 			// next look, which finds no settings.
 			_ = o.GitAuto.TurnOff(account.ID)
 		}
-		return &websiteGitOutput{Body: webGit(o, account.ID, s)}, nil
+		lookAtPreviews(o, account.ID)
+		return &websiteGitOutput{Body: webGit(ctx, o, account.ID, s)}, nil
 	})
 }
 

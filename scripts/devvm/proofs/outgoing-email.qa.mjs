@@ -242,6 +242,36 @@ async function emailedLink() {
   check("and holds neither the link nor the address", !activity.includes(link.split("#")[1]) && !activity.includes(recipient));
   return link.split("#")[1];
 }
+// The website is almost full at the standard limit of 80%. With a limit of 95%
+// it is no alert any more, and its customer hears nothing of the change.
+async function alertLimits(domain, state) {
+  const near = page.locator("[data-testid=alerts-finding][data-kind=website-disk]").filter({ hasText: domain });
+  const list = page.getByTestId("alerts-checked");
+  const save = async (percent) => {
+    await page.getByTestId("change-alert-limits").click();
+    await page.getByTestId("alert-limit-website_disk").fill(String(percent));
+    await page.getByTestId("alert-limits-save").click();
+  };
+  check("at 80% the almost full website is an alert", await near.count() === 1, `${await near.count()}`);
+  await save(40);
+  check("a limit below 50 is refused beside its field", /from 50 to 99/.test(await page.getByTestId("alert-limit-website_disk-error").innerText()));
+  await shot("390-alert-limits", 390);
+  await page.getByTestId("cancel-alert-limits").click();
+  for (const [percent, alerts] of [[95, 0], [80, 1]]) {
+    await save(percent);
+    await page.getByTestId("alert-limits-status").filter({ hasText: "Saved" }).waitFor();
+    execFileSync("bash", ["-c", restart], { stdio: "ignore" });
+    for (let i = 0; i < 60; i++) { try { if ((await fetch(origin)).ok) break; } catch {} await sleep(1000); }
+    await sleep(60_000); // the first check after a start
+    await alertsPage();
+    await state.waitFor();
+    await list.locator("summary").click();
+    check(`the limit of ${percent}% is kept over a restart`, (await list.innerText()).includes(`A website has used ${percent}% or more of its disk space.`), await list.innerText());
+    check(`with it the website is ${alerts ? "an alert again" : "no alert"}`, await near.count() === alerts, `${await near.count()}`);
+    check("and its customer got no further email", await page.getByTestId("customer-emails-sent").locator("li").count() === 1);
+  }
+}
+
 // The customer with the website that the panel made is emailed when its disk
 // is almost full, and once more when it is full.
 async function diskEmails() {
@@ -269,6 +299,7 @@ async function diskEmails() {
   };
   await told(1, "a website almost full: its customer is emailed once");
   await shot("390-customer-emails", 390);
+  await alertLimits(domain, state);
   execFileSync("bash", ["-c", `${fill} 200`], { stdio: "ignore" }); // more than is left
   await told(2, "the website is full: its customer is emailed once more");
   // Longer than one more check after a start, which finds it full again.

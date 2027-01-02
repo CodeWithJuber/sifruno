@@ -186,7 +186,7 @@ export function MoveFromServer({ onBack, resumeId, onSource }: { onBack: () => v
           <Field data-invalid={touched && Boolean(secretProblem)}>
             <FieldLabel htmlFor={secretId}>Private key</FieldLabel>
             <FieldDescription id="move-secret-help">The whole key, from its -----BEGIN line to its -----END line. Sent once to {source.host}, never stored.</FieldDescription>
-            <Textarea id={secretId} name="root-private-key" rows={6} className="font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)}
+            <Textarea id={secretId} name="root-private-key" dir="ltr" translate="no" rows={6} className="font-mono text-xs" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)}
               autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
               aria-invalid={touched && Boolean(secretProblem)} aria-describedby={touched && secretProblem ? "move-secret-help move-secret-error" : "move-secret-help"} data-testid="move-root-key" />
             {touched && secretProblem && <FieldError id="move-secret-error">{secretProblem}</FieldError>}

@@ -228,7 +228,7 @@ function WebsiteHeader({ site, facts, customers, headingRef }: { site: WebsiteDe
         <dt className="sr-only">{fact.id === "state" ? "Status" : fact.id === "https" ? "Certificate" : "Backup"}</dt>
         <dd data-testid={fact.id === "state" ? "website-status" : fact.id === "https" ? "website-https" : "website-backup"} data-state={fact.id === "state" ? site.state : undefined}><StatusLight fact={fact} /></dd>
       </div>)}
-      {!partly && <div className="flex min-w-0 gap-1">
+      {!partly && <div className="flex min-w-0 gap-1" dir="ltr">
         <dt className="text-muted-foreground">PHP</dt>
         <dd className="text-foreground tabular-nums" data-testid="site-header-php">{site.php_version || "—"}</dd>
       </div>}

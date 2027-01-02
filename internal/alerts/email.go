@@ -241,8 +241,10 @@ func (s *EmailStore) read() (EmailRecord, error) {
 }
 
 // write replaces the file atomically, as Store.write does.
-func (s *EmailStore) write(raw []byte) error {
-	path := s.Path()
+func (s *EmailStore) write(raw []byte) error { return replaceFile(s.dir, s.Path(), raw) }
+
+// replaceFile writes a new 0600 file in dir, synced, and renames it over path.
+func replaceFile(dir, path string, raw []byte) error {
 	if err := securestate.CheckPath(path); err != nil {
 		return err
 	}
@@ -272,7 +274,7 @@ func (s *EmailStore) write(raw []byte) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	syncDir(s.dir)
+	syncDir(dir)
 	return nil
 }
 

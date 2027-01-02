@@ -260,8 +260,11 @@ func (n *linuxSystem) openLogAt(dir *os.File, name string) (*os.File, unix.Stat_
 
 func (n *linuxSystem) TailLog(ctx context.Context, site, kind string) (LogTail, error) {
 	name := logFileNames[kind]
-	if ctx == nil || ctx.Err() != nil || name == "" {
+	if ctx == nil || name == "" {
 		return LogTail{}, ErrInvalid
+	}
+	if ctx.Err() != nil {
+		return LogTail{}, ErrUnavailable
 	}
 	missing := LogTail{Kind: kind, Lines: []string{}, Missing: true}
 	dir, e := n.openSiteLogDir(site)

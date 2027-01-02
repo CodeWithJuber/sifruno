@@ -159,7 +159,7 @@ func (f *fakeTools) run(_ context.Context, c backupCommand) ([]byte, int, error)
 }
 
 func (f *fakeTools) restic(c backupCommand) ([]byte, int, error) {
-	args := c.args[8:] // after --repo, --option, --cache-dir and --retry-lock
+	args := c.args[slices.Index(c.args, "--retry-lock")+2:] // after what every run starts with
 	switch args[0] {
 	case "cat":
 		return []byte("Fatal: repository does not exist"), f.catConfig, nil
@@ -329,7 +329,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools.catConfig = 12
-	_, err := e.SetTarget(ctx, target)
+	_, _, err := e.SetTarget(ctx, target)
 	var failed *BackupError
 	if !errors.As(err, &failed) || failed.Step != "password" {
 		t.Fatalf("a repository the password does not open: %v", err)
@@ -338,7 +338,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		t.Fatal("a refused target wrote its host keys")
 	}
 	tools.catConfig = 10
-	initialized, err := e.SetTarget(ctx, target)
+	initialized, _, err := e.SetTarget(ctx, target)
 	if err != nil || !initialized {
 		t.Fatalf("a new repository: %v %v", initialized, err)
 	}
@@ -356,7 +356,7 @@ func TestSetTargetKeepsTheOldHostKeysUntilConfirmed(t *testing.T) {
 		}
 	}
 	tools.catConfig = 0
-	if initialized, err = e.SetTarget(ctx, target); err != nil || initialized {
+	if initialized, _, err = e.SetTarget(ctx, target); err != nil || initialized {
 		t.Fatalf("an existing repository: %v %v", initialized, err)
 	}
 }
@@ -371,12 +371,12 @@ func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
 	}
 	own, _ := e.Password()
 	typed := strings.Repeat("A", 43)
-	if err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
+	if _, err := e.OpenTarget(ctx, engineTarget(t), typed+"\n"); !errors.Is(err, ErrInvalid) || len(tools.ran) != 0 {
 		t.Fatalf("a password of another form: %v", err)
 	}
 	for code, step := range map[int]string{12: "password", 10: "repository", 1: "connect"} {
 		tools.catConfig = code
-		err := e.OpenTarget(ctx, engineTarget(t), typed)
+		_, err := e.OpenTarget(ctx, engineTarget(t), typed)
 		var failed *BackupError
 		if !errors.As(err, &failed) || failed.Step != step || strings.Contains(failed.Detail, typed) {
 			t.Fatalf("exit %d: %v", code, err)
@@ -391,7 +391,7 @@ func TestOpenTargetProvesThePasswordFirst(t *testing.T) {
 		b, _ := os.ReadFile(filepath.Join(e.dir, "password.next"))
 		tried = string(b)
 	}
-	if err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
+	if _, err := e.OpenTarget(ctx, engineTarget(t), typed); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := e.Password(); got != typed || tried != typed {

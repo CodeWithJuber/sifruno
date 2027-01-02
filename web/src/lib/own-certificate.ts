@@ -49,7 +49,7 @@ export function fileTooLarge(size: number): boolean {
 export function ownEnds(notAfter: string, now: Date, locale?: string): { day: string; ended: boolean; daysLeft: number } | undefined {
   const until = new Date(notAfter);
   if (!notAfter || Number.isNaN(until.getTime())) return undefined;
-  const day = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(until);
+  const day = (globalThis.panelDate ?? String)(new Intl.DateTimeFormat(locale ?? globalThis.panelLocale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(until));
   const left = until.getTime() - now.getTime();
   return { day, ended: left <= 0, daysLeft: Math.ceil(left / 86_400_000) };
 }

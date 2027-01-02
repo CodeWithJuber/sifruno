@@ -99,7 +99,7 @@ func (m *Manager) RestoreOld(ctx context.Context, a hostaccounts.Account, from h
 		result.FinishedAt = m.now().UTC()
 		if err != nil {
 			result.Status = "failed"
-			result.Message, result.Step, result.Detail = Explain(err, "restore")
+			result.Message, result.Step, result.Detail = Explain(err, m.kindThere("restore"))
 		} else {
 			result.Status = "succeeded"
 			result.Message = restoredOldMessage(what, got.Config)

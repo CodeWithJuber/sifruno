@@ -76,11 +76,15 @@ type FileCopy = sitefiles.CopyResult
 
 // GitSource is where a website's files come from and where they go;
 // GitStatus is a website's Git settings, its public key and its last deploy
-// (sitefiles.GitStatus).
+// (sitefiles.GitStatus). GitPulls are the pull requests of its repository's own
+// branches, and GitPack is one of those branches, packed.
 type (
 	GitSource = sitefiles.GitSource
 	GitStatus = sitefiles.GitStatus
 	GitRun    = sitefiles.GitRun
+	GitPull   = sitefiles.GitPull
+	GitPulls  = sitefiles.GitPulls
+	GitPack   = sitefiles.GitPack
 )
 
 // GitDeployInput answers with Replace the question a deploy stopped with
@@ -214,12 +218,25 @@ type FilesService interface {
 	DisconnectGit(ctx context.Context, id, actor string) (GitStatus, error)
 }
 
+// GitPreviewService is what previews of pull requests need of the website
+// whose repository they come from (sitefiles/git_preview.go). Both run as
+// that website's user and change none of its files. It is implemented by the
+// client.
+type GitPreviewService interface {
+	// GitPulls asks the Git host for the pull requests of the repository's
+	// own branches.
+	GitPulls(ctx context.Context, id, actor string) (GitStatus, error)
+	// PackGit fetches the branch and packs its files at
+	// sitefiles.GitPackFile.
+	PackGit(ctx context.Context, id, branch, actor string) (GitStatus, error)
+}
+
 // fileWrites are the operations that change the tenant's files: refused
 // for a suspended account and while a WordPress install or restore runs.
 func fileWrites(op string) bool {
 	switch op {
 	case sitefiles.OpWrite, sitefiles.OpUpload, sitefiles.OpMkdir, sitefiles.OpRename, sitefiles.OpDelete, sitefiles.OpMode, sitefiles.OpExtract, sitefiles.OpCompress, sitefiles.OpCopy,
-		sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect:
+		sitefiles.OpGitConnect, sitefiles.OpGitDeploy, sitefiles.OpGitDisconnect, sitefiles.OpGitPulls, sitefiles.OpGitPack:
 		return true
 	}
 	return false
@@ -227,7 +244,7 @@ func fileWrites(op string) bool {
 
 // fileLimit is the operation's own time limit.
 func fileLimit(op string) time.Duration {
-	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress || op == sitefiles.OpCopy || op == sitefiles.OpGitDeploy {
+	if op == sitefiles.OpUpload || op == sitefiles.OpDownload || op == sitefiles.OpExtract || op == sitefiles.OpCompress || op == sitefiles.OpCopy || op == sitefiles.OpGitDeploy || op == sitefiles.OpGitPack {
 		return fileTransferTimeout
 	}
 	return fileTimeout

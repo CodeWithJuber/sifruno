@@ -174,6 +174,7 @@ func registerAccounts(a huma.API, o Options) {
 		case beforeErr != nil:
 			log.Printf("certificates: account %s is active; its certificate was not asked for now because the account list could not be read before the change (%v); the renewal check asks for it when it is due", in.ID, beforeErr)
 		}
+		lookAtPreviews(o, in.ID)
 		noteActivityID(ctx, "domain", v.Domain)
 		// This older screen takes no reason for the customer. Whatever
 		// reason the website's page kept belongs to a suspension that this
@@ -270,6 +271,7 @@ func forgetWebsite(o Options, accountID string) {
 	forgetMailCopy(o, accountID)
 	forgetNote(o, accountID)
 	forgetOwnCertificate(o, accountID)
+	lookAtPreviews(o, accountID)
 	if o.Operator == nil {
 		return
 	}

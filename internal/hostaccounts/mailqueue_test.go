@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -237,6 +238,54 @@ func TestMailQueueReadsALongQueueInPart(t *testing.T) {
 	if err != nil || got.Matching != 30 || len(got.Messages) != 10 || got.Total != maxQueueRead+31 {
 		t.Fatalf("%+v %v", got.Matching, err)
 	}
+}
+
+// However many admins read the queue, which can take long, one of the slots
+// for reads of email stays free for the websites' Email pages.
+func TestMailQueueLeavesASlotForEmail(t *testing.T) {
+	s, _, q, c, a := mailQueueFixture(t)
+	q.messages = []map[string]any{queued("a1", "info@"+a.Domain, 1, nil, map[string]any{"b@gone.example": queuedTo(waitsForConnection, 1, nil)})}
+	begun, hold := make(chan struct{}, 4), make(chan struct{})
+	s.mail = &slowQueue{mailSystem: s.mail, begun: begun, hold: hold}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var lists sync.WaitGroup
+	for range 3 {
+		lists.Go(func() { _, _ = c.MailQueue(ctx, MailQueueInput{Limit: 10}) })
+	}
+	<-begun
+	select {
+	case <-begun:
+		t.Error("two lists of the queue were read at once")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if n := len(s.emailReads); n != 1 {
+		t.Errorf("the lists hold %d of the %d slots for email", n, maxEmailReads)
+	}
+	// One that gives up while it waits holds nothing.
+	gone, leave := context.WithCancel(ctx)
+	leave()
+	if _, err := s.mailQueue(gone, MailQueueInput{Limit: 10}); err != ErrUnavailable {
+		t.Error(err)
+	}
+	close(hold)
+	lists.Wait()
+	if len(s.emailReads) != 0 {
+		t.Error("a slot was not given back")
+	}
+}
+
+// slowQueue answers a list of the queue only once hold is closed.
+type slowQueue struct {
+	mailSystem
+	begun chan<- struct{}
+	hold  <-chan struct{}
+}
+
+func (q *slowQueue) Queued(ctx context.Context, sender string, limit int) ([]stalwartQueued, int, error) {
+	q.begun <- struct{}{}
+	<-q.hold
+	return q.mailSystem.Queued(ctx, sender, limit)
 }
 
 func TestMailQueueRetryAndRemove(t *testing.T) {

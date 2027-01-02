@@ -208,14 +208,14 @@ func CheckPanelCertificate(serves string, ends, now time.Time) Check {
 	return good(PanelCertificate, "trusted")
 }
 
-// AlertWay is one way alerts leave the server. Unread: its setting could not
-// be read.
-type AlertWay struct{ On, Failed, Unread bool }
+// AlertWay is one way alerts leave the server. Unsure: the last one was handed
+// over and nobody said that it arrived. Unread: its setting could not be read.
+type AlertWay struct{ On, Failed, Unsure, Unread bool }
 
 // CheckAlerts: one way that works is enough. Otherwise a way that could not
-// be read might be the one that works.
+// be read, or whose last alert may have arrived, might be the one that works.
 func CheckAlerts(email, webhook AlertWay) Check {
-	works := func(w AlertWay) bool { return w.On && !w.Failed && !w.Unread }
+	works := func(w AlertWay) bool { return w.On && !w.Failed && !w.Unsure && !w.Unread }
 	switch {
 	case works(email):
 		return good(Alerts, "email")
@@ -223,6 +223,8 @@ func CheckAlerts(email, webhook AlertWay) Check {
 		return good(Alerts, "webhook")
 	case email.Unread || webhook.Unread:
 		return CouldNotRead(Alerts, "the saved alert settings could not be read")
+	case email.On && email.Unsure || webhook.On && webhook.Unsure:
+		return unknown(Alerts, "not_confirmed")
 	case email.On || webhook.On:
 		return bad(Alerts, "not_delivered")
 	}
@@ -231,34 +233,48 @@ func CheckAlerts(email, webhook AlertWay) Check {
 
 // ---- The websites ---------------------------------------------------------------
 
-// CheckScanner: ClamAV is there with its signatures, and every website is
-// scanned each week.
-func CheckScanner(installed, signatures, weekly bool) Check {
+// signaturesFresh is how long the scanner's list of known malware may go
+// without a change. Freshclam's timer looks for a new one every day and ClamAV
+// brings one out nearly every day, so a week without is no gap between two:
+// the downloads have stopped, and a scan misses what is new.
+const signaturesFresh = 7 * 24 * time.Hour
+
+// CheckScanner: ClamAV is there with its signatures, which changed last at
+// changed, and every website is scanned each week.
+func CheckScanner(installed, signatures, weekly bool, changed, now time.Time) Check {
 	switch {
 	case !installed:
 		return bad(MalwareScanner, "not_installed")
 	case !signatures:
 		return bad(MalwareScanner, "no_signatures")
+	case now.Sub(changed) > signaturesFresh:
+		return bad(MalwareScanner, "old_signatures")
 	case !weekly:
 		return bad(MalwareScanner, "not_weekly")
 	}
 	return good(MalwareScanner, "weekly")
 }
 
-// ScannedWebsite is a website's last scan. Open is how many files it found
+// scanRecent is how long a scan that found nothing vouches for a website: two
+// rounds of the weekly scan (malwareweekly.Week). So one round that failed for
+// a website, or waited long in the queue, does not take its answer away.
+const scanRecent = 14 * 24 * time.Hour
+
+// ScannedWebsite is a website's last scan. Open is how many files are known
 // that are still where they were and that nobody marked as checked. Scanned
-// is false before a first scan that ended; Unread when the website's answer
-// did not come.
+// says that the last scan ended and read every file, and At when; Unread that
+// the website's answer did not come.
 type ScannedWebsite struct {
 	Website
 	Scanned, Unread bool
+	At              time.Time
 	Open            int
 }
 
-// CheckMalwareFound: a file that was found counts even when other websites
-// could not be read. Nothing found is good only when every website was
-// scanned.
-func CheckMalwareFound(sites []ScannedWebsite) Check {
+// CheckMalwareFound: a file that was found counts however long ago that was,
+// and when other websites could not be read. Nothing found is good only when
+// every website was scanned not long ago.
+func CheckMalwareFound(sites []ScannedWebsite, now time.Time) Check {
 	var found, unread, unscanned []Website
 	for _, s := range sites {
 		switch {
@@ -266,7 +282,7 @@ func CheckMalwareFound(sites []ScannedWebsite) Check {
 			found = append(found, s.Website)
 		case s.Unread:
 			unread = append(unread, s.Website)
-		case !s.Scanned:
+		case !s.Scanned || now.Sub(s.At) > scanRecent:
 			unscanned = append(unscanned, s.Website)
 		}
 	}
@@ -285,6 +301,12 @@ func CheckMalwareFound(sites []ScannedWebsite) Check {
 	return good(MalwareFound, "nothing_found").counting(len(sites), len(sites))
 }
 
+// The three checks below take the websites they can speak for, and apart from them
+// those that wait for a check of their own (recovery_required): a change to
+// one did not finish, so what is on record about it may not be what is there.
+// What is wrong elsewhere still shows; without that, the check is not known,
+// since it would say "every website".
+
 // CertifiedWebsite is an active website and when its certificate ends; zero:
 // it has none that browsers trust.
 type CertifiedWebsite struct {
@@ -292,7 +314,8 @@ type CertifiedWebsite struct {
 	Ends time.Time
 }
 
-func CheckWebsiteCertificates(sites []CertifiedWebsite, now time.Time) Check {
+func CheckWebsiteCertificates(sites []CertifiedWebsite, now time.Time, waiting ...Website) Check {
+	total := len(sites) + len(waiting)
 	var missing, ended []Website
 	for _, s := range sites {
 		switch {
@@ -303,14 +326,16 @@ func CheckWebsiteCertificates(sites []CertifiedWebsite, now time.Time) Check {
 		}
 	}
 	switch {
-	case len(sites) == 0:
+	case total == 0:
 		return good(WebsiteCertificates, "no_websites")
 	case len(ended) > 0 && len(missing) > 0:
-		return bad(WebsiteCertificates, "ended_or_missing").about(append(ended, missing...), len(sites))
+		return bad(WebsiteCertificates, "ended_or_missing").about(append(ended, missing...), total)
 	case len(ended) > 0:
-		return bad(WebsiteCertificates, "ended").about(ended, len(sites))
+		return bad(WebsiteCertificates, "ended").about(ended, total)
 	case len(missing) > 0:
-		return bad(WebsiteCertificates, "missing").about(missing, len(sites))
+		return bad(WebsiteCertificates, "missing").about(missing, total)
+	case len(waiting) > 0:
+		return unknown(WebsiteCertificates, "needs_check").about(waiting, total)
 	}
 	return good(WebsiteCertificates, "in_place").counting(len(sites), len(sites))
 }
@@ -345,7 +370,8 @@ type PHPWebsite struct {
 	Version string
 }
 
-func CheckPHPVersions(sites []PHPWebsite, now time.Time) Check {
+func CheckPHPVersions(sites []PHPWebsite, now time.Time, waiting ...Website) Check {
+	total := len(sites) + len(waiting)
 	var ended, unlisted []Website
 	var versions []string
 	for _, s := range sites {
@@ -357,15 +383,17 @@ func CheckPHPVersions(sites []PHPWebsite, now time.Time) Check {
 		}
 	}
 	switch {
-	case len(sites) == 0:
+	case total == 0:
 		return good(PHPVersions, "no_websites")
 	case len(ended) > 0:
-		c := bad(PHPVersions, "ended").about(ended, len(sites))
+		c := bad(PHPVersions, "ended").about(ended, total)
 		slices.SortFunc(versions, comparePHP)
 		c.Version = strings.Join(slices.Compact(versions), ", ")
 		return c
 	case len(unlisted) > 0:
-		return unknown(PHPVersions, "not_known").about(unlisted, len(sites))
+		return unknown(PHPVersions, "not_known").about(unlisted, total)
+	case len(waiting) > 0:
+		return unknown(PHPVersions, "needs_check").about(waiting, total)
 	}
 	return good(PHPVersions, "supported").counting(len(sites), len(sites))
 }
@@ -397,7 +425,11 @@ type BackedUpWebsite struct {
 
 // CheckBackups: storage away from this server is set up, which starts the
 // nightly backups, and every website's last one worked and is recent.
-func CheckBackups(storage bool, sites []BackedUpWebsite, now time.Time) Check {
+// notLocked: the storage should only take new backups, and the last check
+// found that this server can delete there. Ordinary storage is not held
+// against the server: the panel does not say there that it is locked.
+func CheckBackups(storage, notLocked bool, sites []BackedUpWebsite, now time.Time, waiting ...Website) Check {
+	total := len(sites) + len(waiting)
 	if !storage {
 		return bad(Backups, "no_storage")
 	}
@@ -413,12 +445,16 @@ func CheckBackups(storage bool, sites []BackedUpWebsite, now time.Time) Check {
 		}
 	}
 	switch {
-	case len(sites) == 0:
+	case notLocked && len(failed) == 0 && len(old) == 0:
+		return bad(Backups, "not_locked")
+	case total == 0:
 		return good(Backups, "no_websites")
 	case len(failed) > 0:
-		return bad(Backups, "failed").about(failed, len(sites))
+		return bad(Backups, "failed").about(failed, total)
 	case len(old) > 0:
-		return bad(Backups, "old").about(old, len(sites))
+		return bad(Backups, "old").about(old, total)
+	case len(waiting) > 0:
+		return unknown(Backups, "needs_check").about(waiting, total)
 	case len(waits) == len(sites):
 		return unknown(Backups, "first_night_to_come")
 	case len(waits) > 0:

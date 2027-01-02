@@ -77,7 +77,8 @@ const (
 
 // lookTokenRoutes are the only requests a look token may make. Its answer
 // (internal/api/look.go) holds no secret, no customer, no path and no log
-// line. A route added here leaves this server with every look token.
+// line. A route added here leaves this server with every look token. An AI
+// assistant may read it too (assistantTokenRoutes).
 var lookTokenRoutes = []struct{ method, path string }{
 	{http.MethodGet, "/api/v1/look"},
 }
@@ -106,6 +107,15 @@ var signInTokenRoutes = []struct{ method, path string }{
 	{http.MethodPost, "/api/v1/websites/sites/{id}/customer-login"},
 }
 
+// assistantTokenRoutes is where an AI assistant connects (internal/mcp), while
+// an admin has that turned on; a token of any scope may. It opens nothing by
+// itself: each thing an assistant asks there is a request of its own, a GET of
+// one of the routes above or another of the API, made with the same token
+// through this same check.
+var assistantTokenRoutes = []struct{ method, path string }{
+	{http.MethodPost, "/mcp"},
+}
+
 // websitesTokenAllowed reports whether a websites token may make the request.
 func websitesTokenAllowed(method, path string) bool {
 	return routeListed(websitesTokenRoutes, method, path)
@@ -129,11 +139,11 @@ func scopeAllows(scope, method, path string) bool {
 	case scopeAdmin:
 		return true
 	case scopeLook:
-		return routeListed(lookTokenRoutes, method, path)
+		return routeListed(lookTokenRoutes, method, path) || routeListed(assistantTokenRoutes, method, path)
 	case scopeWebsites:
-		return websitesTokenAllowed(method, path)
+		return websitesTokenAllowed(method, path) || routeListed(assistantTokenRoutes, method, path)
 	case scopeWebsitesSignIn:
-		return websitesTokenAllowed(method, path) || routeListed(signInTokenRoutes, method, path)
+		return websitesTokenAllowed(method, path) || routeListed(signInTokenRoutes, method, path) || routeListed(assistantTokenRoutes, method, path)
 	}
 	return false
 }
@@ -405,7 +415,7 @@ func (m *Manager) authorizeToken(w http.ResponseWriter, r *http.Request) (Princi
 			WriteError(w, 403, "token_scope", "This API token cannot use this part of the panel API: its access is "+scopeWords[token.scope()]+". If the program needs more, create a token with other access under Security › API tokens: Full admin access, or Websites and client sign-in.")
 			return Principal{}, false
 		}
-		return Principal{Actor: "local-operator", TokenID: token.ID, TokenName: token.Name, LookToken: token.scope() == scopeLook}, true
+		return Principal{Actor: "local-operator", TokenID: token.ID, TokenName: token.Name, LookToken: token.scope() == scopeLook, scope: token.scope()}, true
 	}
 	global, peer := m.bearerLimiters(r)
 	if (peer != nil && peer.Tokens() < 1) || global.Tokens() < 1 {

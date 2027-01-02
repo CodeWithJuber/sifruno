@@ -24,8 +24,8 @@ import (
 //     a sitefiles.CompressResult for compress, a sitefiles.CopyResult for
 //     copy, a FileEntry for the rest). Only compress's and copy's bodies
 //     may be over MaxRequestBytes: their names.
-//   - git_status, git_connect, git_deploy, git_disconnect: the same; each
-//     answers a sitefiles.GitStatus.
+//   - git_status, git_connect, git_deploy, git_disconnect, git_pulls,
+//     git_pack: the same; each answers a sitefiles.GitStatus.
 //   - read, download: the same JSON body; the answer is
 //     application/octet-stream: the FileEntry as one JSON line, then
 //     exactly its size in bytes.
@@ -36,7 +36,7 @@ import (
 // A refusal from the helper answers 422 {"error": "file_failed",
 // "reason": "<code>"}, and for a Git operation what git said as "detail";
 // everything else answers as the other routes do.
-var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress|copy|git_status|git_connect|git_deploy|git_disconnect)$`)
+var fileRoutePattern = regexp.MustCompile(`^/v1/accounts/([a-f0-9]{32})/files/(list|read|download|write|upload|mkdir|rename|delete|mode|extract|compress|copy|git_status|git_connect|git_deploy|git_disconnect|git_pulls|git_pack)$`)
 
 // fileInputKeys are each operation's input keys, all required.
 var fileInputKeys = map[string][]string{
@@ -57,6 +57,8 @@ var fileInputKeys = map[string][]string{
 	sitefiles.OpGitConnect:    {"url", "branch", "folder", "into"},
 	sitefiles.OpGitDeploy:     {"replace", "unless"},
 	sitefiles.OpGitDisconnect: {},
+	sitefiles.OpGitPulls:      {},
+	sitefiles.OpGitPack:       {"branch"},
 }
 
 // maxCompressRequestBytes bounds a compress's body: up to
@@ -76,7 +78,7 @@ type fileInput struct {
 	Overwrite       bool     `json:"overwrite"`
 	ExpectedVersion string   `json:"expected_version"`
 	Names           []string `json:"names"`
-	// A Git connection's settings.
+	// A Git connection's settings. Branch is also a pack's.
 	URL    string `json:"url"`
 	Branch string `json:"branch"`
 	Folder string `json:"folder"`
@@ -91,7 +93,7 @@ func (in fileInput) request(op string) sitefiles.Request {
 	if op == sitefiles.OpGitConnect {
 		return sitefiles.Request{Op: op, Git: &sitefiles.GitSource{URL: in.URL, Branch: in.Branch, Folder: in.Folder, Into: in.Into}}
 	}
-	return sitefiles.Request{Op: op, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names, Replace: in.Replace, Unless: in.Unless}
+	return sitefiles.Request{Op: op, Branch: in.Branch, Path: in.Path, To: in.To, Mode: in.Mode, Size: in.Size, Overwrite: in.Overwrite, ExpectedVersion: in.ExpectedVersion, Names: in.Names, Replace: in.Replace, Unless: in.Unless}
 }
 
 func serveFiles(w http.ResponseWriter, r *http.Request, s *store) {

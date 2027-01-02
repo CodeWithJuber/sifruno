@@ -19,7 +19,7 @@ import { capNotice, copiedText, prepareRequest, utcTime } from "@/lib/restore-re
 import { formatBytes } from "@/lib/format";
 import { websiteBackupState } from "@/lib/backup-status";
 import { backupAnchor, beforeCopy, shortBackup } from "@/lib/put-live";
-import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, listFailure, restoreEffect, retention, runningLine, whatLabel } from "@/lib/site-backups-api";
+import { backedUpFirst, checkConfirmDomain, emptyBackupLine, formatWhen, jobFailure, keptLine, listFailure, restoreEffect, runningLine, whatLabel } from "@/lib/site-backups-api";
 import type { JobResult, RestoreWhat, SiteBackups as Backups, Snapshot } from "@/lib/site-backups-api";
 import { hostLabel, nextStepFor, onlyYourHostCan, serverWordsForCustomer } from "@/lib/your-host";
 import { usePageTitle } from "@/hooks/use-product-name";
@@ -91,7 +91,7 @@ function RestoreDialog({ data, snapshot, only, first, onClose, busy, problem, on
           </AlertDescription>
         </Alert>
         <Field data-invalid={error ? true : undefined}>
-          <FieldLabel htmlFor="restore-confirm">Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</FieldLabel>
+          <FieldLabel htmlFor="restore-confirm"><span>Type <span className="font-mono wrap-anywhere" translate="no">{data.domain}</span> to confirm</span></FieldLabel>
           <Input ref={inputRef} id="restore-confirm" name="confirm_domain" className="font-mono" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} translate="no" required
             aria-invalid={error ? true : undefined} aria-describedby={error ? "restore-confirm-error" : undefined}
             value={typed} onChange={(e) => { setTyped(e.target.value); if (error) setError(checkConfirmDomain(data.domain, e.target.value)); }}
@@ -331,7 +331,7 @@ export function SiteBackups({ accountId }: { accountId: string }) {
                 <StatusLight tone={state.tone} label={state.line} className="text-base font-medium" />
               </h2>
               <div className="text-sm text-muted-foreground tabular-nums" data-testid="snapshots-count">
-                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}Kept: {retention}.
+                {nightly && `Backed up nightly at ${data.nightly_at} (${data.timezone || "server time"}). `}{keptLine(data)}
               </div>
             </div>
             {/* wrap-reverse: where the two do not fit a line, "Back up now" is the upper one. */}

@@ -37,7 +37,9 @@ import (
 // accepted it, so an entry still names a website that was deleted since;
 // "account_id" for the account a create made; "name" and "user" for the
 // database or database user a create made; "wordpress_user" and
-// "wordpress_user_id" for who a website's WordPress was opened as. Never a body, query string,
+// "wordpress_user_id" for who a website's WordPress was opened as; "server" and
+// "server_domain" for another server of the Servers page and the website
+// changed there. Never a body, query string,
 // header, cookie or CSRF value; so never a password, setup link, webhook
 // address, file content or a file's path inside a website.
 
@@ -205,13 +207,17 @@ var activityVariants = map[string][]string{
 	"put-website-copy-live": {"both", "files"},
 	"put-website-back":      {"keep"},
 	"save-ai-help":          {"on", "off"},
+	"save-mcp":              {"on", "off"},
 	// Emails to customers about disk space.
 	"save-customer-emails": {"on", "off"},
 	"send-ai-help":         {"not-answered"},
+	"save-status-page":     {"on", "off"},
+	"write-status-message": {"problem", "maintenance"},
 	// The weekly malware scan of every website.
 	"change-malware-weekly": {"on", "off"},
 
 	"set-website-git-automatic": {"on", "off"},
+	"set-website-git-previews":  {"on", "off"},
 	// "stopped" and "raised" are AI help's own (ai_help_auto.go).
 	"set-website-ai-help-automatic": {"on", "off", "stopped"},
 	"set-website-php-settings":      {"raised"},
@@ -220,6 +226,9 @@ var activityVariants = map[string][]string{
 	"open-website-wordpress":    {"choice"},
 	"change-website-protection": {"protect-folder", "add-user", "set-password", "remove-user", "unprotect-folder", "block-address", "unblock-address"},
 	"close-website-terminal":    terminalEndWords(),
+	// On another server; unknown: its answer was lost.
+	"set-server-website-state": {"suspended", "active", "suspended-unknown", "active-unknown"},
+	"create-server-website":    {"unknown"},
 }
 
 // noteActivityID adds to the change's entry an id its address does not

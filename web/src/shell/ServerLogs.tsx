@@ -17,7 +17,6 @@ import { useRead } from "@/websites/state";
 // panel (SiteTools.tsx). Lines hold what visitors and other servers sent, so
 // they are shown as text only.
 
-const clock = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 const levelWords = { "": "", warning: "Warning", error: "Error" } as const;
 
 interface Props { service: string; setService: (id: string) => void; problems: boolean; setProblems: (only: boolean) => void }
@@ -59,6 +58,8 @@ function LogLines({ load, name, programs }: { load: (signal: AbortSignal) => Pro
   const [query, setQuery] = useState("");
   const [copied, setCopied] = useState("");
   const lines = useMemo(() => findLines(data?.lines ?? [], query), [data, query]);
+  // A log line runs from left to right in every language, and so does its time.
+  const clock = useMemo(() => new Intl.DateTimeFormat(globalThis.panelDate ? "en-CA-u-hc-h23" : globalThis.panelLocale, { dateStyle: "short", timeStyle: "medium" }), []);
   const scroller = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -82,13 +83,13 @@ function LogLines({ load, name, programs }: { load: (signal: AbortSignal) => Pro
         <Button variant="outline" size="sm" onClick={() => void copy()} disabled={!lines.length} data-testid="server-logs-copy"><Copy data-icon="inline-start" aria-hidden="true" />Copy</Button>
         <Button variant="outline" size="sm" onClick={() => void retry()} disabled={loading} focusableWhenDisabled data-testid="server-logs-refresh"><RefreshCw data-icon="inline-start" aria-hidden="true" />Refresh</Button>
       </div>
-      <div className="basis-full text-sm text-muted-foreground tabular-nums" data-testid="server-logs-summary"><span role="status">{data ? logWords(data, lines.length, query) : ""}</span>{copied && <span role="status" className="ms-2 text-foreground">{copied}</span>}</div>
+      <div className="basis-full text-sm text-muted-foreground tabular-nums" data-testid="server-logs-summary"><span role="status">{data ? logWords(data, lines.length, query) : ""}</span>{copied && <span role="status" className="mx-2 text-foreground">{copied}</span>}</div>
     </div>
     {problem && <div className="px-4 pb-4 md:px-6"><ProblemAlert problem={problem} onRetry={retry} testId="server-log-problem" /></div>}
     {!data && loading && <div className="px-4 pb-4 md:px-6" aria-busy="true"><span className="sr-only">Loading the log</span><Skeleton className="h-64 w-full" /></div>}
     {lines.length > 0 && <div ref={scroller} className="max-h-[max(20rem,65dvh)] overflow-auto border-t border-border bg-muted" role="region" aria-label={`${name}, ${lines.length} log lines`} tabIndex={0} data-testid="server-log-lines">
       <ol dir="ltr" translate="no" className="m-0 flex list-none flex-col px-4 py-3 text-start font-mono text-xs leading-relaxed text-foreground md:px-6">
-        {lines.map((line, index) => <LogLine key={index} line={line} program={programs} />)}
+        {lines.map((line, index) => <LogLine key={index} line={line} clock={clock} program={programs} />)}
       </ol>
     </div>}
   </>;
@@ -96,7 +97,7 @@ function LogLines({ load, name, programs }: { load: (signal: AbortSignal) => Pro
 
 // A long line wraps under itself, set in, so the next one stands out. The
 // level is a word, not a colour alone.
-function LogLine({ line, program }: { line: ServiceLogLine; program: boolean }) {
+function LogLine({ line, clock, program }: { line: ServiceLogLine; clock: Intl.DateTimeFormat; program: boolean }) {
   return <li className="ps-6 -indent-6 wrap-anywhere whitespace-pre-wrap" data-level={line.level || undefined}>
     {line.at && <time dateTime={line.at} className="text-muted-foreground">{clock.format(new Date(line.at))} </time>}
     {line.level && <span className={line.level === "error" ? "font-semibold text-destructive" : "font-semibold text-warning"}>{levelWords[line.level]} </span>}

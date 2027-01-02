@@ -40,11 +40,33 @@ export const websiteTrafficPercent = 80;
 export const certificateDays = 14;
 export const checkMinutes = 5;
 
-// The fixed list, in the words Settings shows.
-export const whatIsChecked: readonly string[] = [
-  `A disk volume is ${diskFullPercent}% full or more.`,
-  `A website has used ${websiteDiskPercent}% or more of its disk space.`,
-  `A website has used ${websiteTrafficPercent}% or more of the traffic its plan names for a month.`,
+// From which percent on an alert starts. An admin sets them (GET and POST
+// /api/v1/alerts/limits); standard is what they are until then.
+export interface Limits { disk: number; website_disk: number; website_traffic: number }
+export type LimitField = keyof Limits;
+export interface SavedLimits extends Limits { standard: Limits; revision: number }
+export const standardLimits: Limits = { disk: diskFullPercent, website_disk: websiteDiskPercent, website_traffic: websiteTrafficPercent };
+export const minLimit = 50;
+export const maxLimit = 99;
+export const limitFields: readonly { field: LimitField; label: string }[] = [
+  { field: "disk", label: "The server's disk is full to" },
+  { field: "website_disk", label: "A website has used, of its disk space" },
+  { field: "website_traffic", label: "A website has used, of its plan's traffic for the month" },
+];
+export const limitsHelp = `From ${minLimit} to ${maxLimit}%. A website that is full, or that used all its traffic, is an alert at any limit. Nothing changes for customers: a website's own page warns at ${websiteDiskPercent}%, and so does the email to its customer, where you turned that on.`;
+
+// What is typed, as a limit; undefined when it is not one.
+export function limitOf(typed: string): number | undefined {
+  const value = /^\d{1,3}$/.test(typed.trim()) ? Number(typed.trim()) : NaN;
+  return value >= minLimit && value <= maxLimit ? value : undefined;
+}
+export const limitProblem = (typed: string): string => limitOf(typed) === undefined ? `Enter a whole number from ${minLimit} to ${maxLimit}.` : "";
+
+// The list, in the words Settings shows.
+export const whatIsChecked = (limits: Limits): readonly string[] => [
+  `A disk volume is ${limits.disk}% full or more.`,
+  `A website has used ${limits.website_disk}% or more of its disk space.`,
+  `A website has used ${limits.website_traffic}% or more of the traffic its plan names for a month.`,
   `A website's certificate ends within ${certificateDays} days, or has ended.`,
   "A website's last backup failed, or the last copy of the server's own settings did.",
   "A hosting account needs a check, which holds up every change to every hosting account.",
@@ -190,7 +212,7 @@ export function when(iso: string, locale?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "an unknown time";
   // The panel's one style for a date with its time (formatDateTime in format.ts).
-  return d.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  return (globalThis.panelDate ?? String)(d.toLocaleString(locale ?? globalThis.panelLocale, { dateStyle: "medium", timeStyle: "short" }));
 }
 
 // How long ago, in minutes, hours or days; "just now" under a minute.
@@ -302,24 +324,27 @@ export function parseAlerts(v: unknown): AlertsState | undefined {
 
 // ---- Errors -------------------------------------------------------------------
 
-export type Operation = "read" | "save" | "test";
+export type Operation = "read" | "save" | "test" | "read-limits" | "save-limits";
 export const whatFailed: Record<Operation, string> = {
   read: "Alerts could not be loaded",
   save: "The alert settings were not saved",
   test: "The test alert was not sent",
+  "read-limits": "The limits for alerts could not be loaded",
+  "save-limits": "The limits were not saved",
 };
 
 // message is what happened; why and next are shown under it; technical
 // goes under "Technical details". stale: someone saved after the page
-// loaded the settings. field: the server refused the webhook address.
+// loaded the settings. field: the server refused the webhook address, or the
+// limit of that name.
 export class AlertsError extends Error {
   readonly status: number;
   readonly why: string;
   readonly next: string;
   readonly technical: string;
   readonly stale: boolean;
-  readonly field?: "webhook";
-  constructor(status: number, what: string, why: string, next: string, technical: string, field?: "webhook") {
+  readonly field?: "webhook" | LimitField;
+  constructor(status: number, what: string, why: string, next: string, technical: string, field?: "webhook" | LimitField) {
     super(what);
     this.name = "AlertsError";
     this.status = status; this.why = why; this.next = next; this.technical = technical;
@@ -333,14 +358,14 @@ function serverText(v: unknown, limit: number): string {
 }
 
 export function explain(operation: Operation, status: number, code: string, detail: string): { why: string; next: string } {
-  const sent = operation !== "read";
+  const sent = operation !== "read" && operation !== "read-limits";
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: sent ? "Sign in again, then try again." : "Sign in again." };
     case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
       ? { why: "Only an admin of this server can see and change alerts.", next: "Sign in as an admin." }
       : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
     case 409: return { why: "Someone saved the alert settings after this page loaded them, so nothing was changed.", next: "Load what is saved now, check it, then make your change again." };
-    case 413: case 422: return { why: detail || "The server did not accept the request.", next: operation === "test" ? "Save a webhook address first, then send a test." : "Correct the address, then save again." };
+    case 413: case 422: return { why: detail || "The server did not accept the request.", next: operation === "test" ? "Save a webhook address first, then send a test." : operation === "save-limits" ? "Correct it, then save again." : "Correct the address, then save again." };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return { why: detail || "The panel cannot keep alert settings right now.", next: "Try again in a minute. If it keeps failing, check the Sifruno service log." };
     default: return { why: detail || `The server answered with an error (HTTP ${status}).`, next: "Try again. If it keeps failing, check the Sifruno service log." };
@@ -352,7 +377,7 @@ export function explain(operation: Operation, status: number, code: string, deta
 // A test waits up to 10 seconds for the receiver.
 export const timeoutMs = 25000;
 
-async function request(operation: Operation, options: { url: string; method: "GET" | "POST"; body?: unknown; csrf?: string; signal?: AbortSignal }): Promise<AlertsState> {
+async function request<T>(operation: Operation, parse: (v: unknown) => T | undefined, options: { url: string; method: "GET" | "POST"; body?: unknown; csrf?: string; signal?: AbortSignal }): Promise<T> {
   const where = `${options.method} ${options.url}`;
   const controller = new AbortController();
   let timedOut = false;
@@ -371,7 +396,7 @@ async function request(operation: Operation, options: { url: string; method: "GE
     } catch {
       const seconds = Math.round(timeoutMs / 1000);
       const sent = options.method === "POST";
-      const what = operation === "save" ? "The panel could not confirm that the alert settings were saved" : operation === "test" ? "The panel could not confirm whether the test alert was sent" : whatFailed.read;
+      const what = operation === "save" ? "The panel could not confirm that the alert settings were saved" : operation === "test" ? "The panel could not confirm whether the test alert was sent" : operation === "save-limits" ? "The panel could not confirm that the limits were saved" : whatFailed[operation];
       const next = sent ? "Reload the page to see what is saved and the last result." : "Check that Sifruno is running and this computer is online, then try again.";
       if (timedOut) throw new AlertsError(0, what, `The server did not answer within ${seconds} seconds.`, next, `${where}: no answer within ${seconds} s`);
       const cancelled = Boolean(options.signal?.aborted);
@@ -384,11 +409,11 @@ async function request(operation: Operation, options: { url: string; method: "GE
       const first = Array.isArray(problem.errors) && object(problem.errors[0]) ? problem.errors[0] : {};
       const technicalDetail = serverText(first.message, 600);
       const { why, next } = explain(operation, response.status, code, serverText(problem.detail, 900));
-      const field = first.location === "body.webhook" ? "webhook" as const : undefined;
+      const field = first.location === "body.webhook" ? "webhook" as const : limitFields.find((f) => first.location === `body.${f.field}`)?.field;
       throw new AlertsError(response.status, whatFailed[operation], why, next,
         `${where} returned HTTP ${response.status}${code ? ` (${code})` : ""}${technicalDetail ? `; ${technicalDetail}` : ""}`, field);
     }
-    const state = parseAlerts(value);
+    const state = parse(value);
     if (!state) throw new AlertsError(0, whatFailed[operation], "The server's answer was not in the form the panel expects.", "Reload the page. If it happens again, the panel and the server may be different versions.", `${where}: response did not match the alerts contract`);
     return state;
   } finally {
@@ -397,7 +422,7 @@ async function request(operation: Operation, options: { url: string; method: "GE
   }
 }
 
-export const getAlerts = (options: { signal?: AbortSignal } = {}) => request("read", { url: alertsURL, method: "GET", signal: options.signal });
+export const getAlerts = (options: { signal?: AbortSignal } = {}) => request("read", parseAlerts, { url: alertsURL, method: "GET", signal: options.signal });
 
 // Saves on/off and, when webhook is a string, the address ("" removes
 // it). Nothing is sent when the new address fails the check or there is
@@ -408,12 +433,33 @@ export async function saveAlerts(enabled: boolean, webhook: string | undefined, 
     if (why) throw new AlertsError(422, whatFailed.save, why, "Correct it, then save again.", "not sent: the address failed the panel's check", "webhook");
   }
   if (!csrf) throw new AlertsError(401, whatFailed.save, "Your sign-in has ended.", "Sign in again, then save again.", "not sent: no session");
-  return request("save", { url: alertsURL, method: "POST", body: saveBody(enabled, webhook, expectedRevision), csrf, signal: options.signal });
+  return request("save", parseAlerts, { url: alertsURL, method: "POST", body: saveBody(enabled, webhook, expectedRevision), csrf, signal: options.signal });
 }
 
 // Sends a test to the saved address; the answer carries its result as the
 // last delivery.
 export async function sendTestAlert(csrf: string, options: { signal?: AbortSignal } = {}): Promise<AlertsState> {
   if (!csrf) throw new AlertsError(401, whatFailed.test, "Your sign-in has ended.", "Sign in again, then send a test again.", "not sent: no session");
-  return request("test", { url: testURL, method: "POST", body: {}, csrf, signal: options.signal });
+  return request("test", parseAlerts, { url: testURL, method: "POST", body: {}, csrf, signal: options.signal });
+}
+
+export const limitsURL = "/api/v1/alerts/limits";
+export const readLimitsRoute = "GET /api/v1/alerts/limits";
+export const saveLimitsRoute = "POST /api/v1/alerts/limits";
+
+const limitsKeys = limitFields.map((f) => f.field);
+const areLimits = (v: ObjectValue) => limitsKeys.every((key) => Number.isSafeInteger(v[key]) && (v[key] as number) >= 1 && (v[key] as number) <= 100);
+const limitsIn = (v: ObjectValue): Limits => ({ disk: v.disk as number, website_disk: v.website_disk as number, website_traffic: v.website_traffic as number });
+export function parseLimits(v: unknown): SavedLimits | undefined {
+  if (!object(v) || !keysWithin(v, [...limitsKeys, "standard", "revision"]) || !areLimits(v) || !count(v.revision)) return undefined;
+  if (!object(v.standard) || !keysWithin(v.standard, limitsKeys) || !areLimits(v.standard)) return undefined;
+  return { ...limitsIn(v), standard: limitsIn(v.standard), revision: v.revision as number };
+}
+
+export const getLimits = (options: { signal?: AbortSignal } = {}) => request("read-limits", parseLimits, { url: limitsURL, method: "GET", signal: options.signal });
+
+// The next check, within five minutes, goes by them.
+export async function saveLimits(limits: Limits, expectedRevision: number, csrf: string, options: { signal?: AbortSignal } = {}): Promise<SavedLimits> {
+  if (!csrf) throw new AlertsError(401, whatFailed["save-limits"], "Your sign-in has ended.", "Sign in again, then save again.", "not sent: no session");
+  return request("save-limits", parseLimits, { url: limitsURL, method: "POST", body: { ...limits, expected_revision: expectedRevision }, csrf, signal: options.signal });
 }

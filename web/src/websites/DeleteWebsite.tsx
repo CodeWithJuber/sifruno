@@ -161,7 +161,7 @@ export function DeleteWebsite({ site, s, confirmRef }: { site: WebsiteDetail; s:
         </>}
 
         <Field>
-          <FieldLabel htmlFor={`${ids}-confirm`} className="flex-wrap gap-x-1">Type <span className="font-mono wrap-anywhere">{site.domain}</span> to confirm</FieldLabel>
+          <FieldLabel htmlFor={`${ids}-confirm`}><span>Type <span className="font-mono wrap-anywhere">{site.domain}</span> to confirm</span></FieldLabel>
           <Input id={`${ids}-confirm`} ref={confirmRef} type="text" inputMode="url" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={253}
             aria-describedby={`${ids}-confirm-hint`} value={s.typed} readOnly={s.busy === "delete"} onChange={(event) => s.setTyped(event.target.value.trim().toLowerCase())} data-testid="confirm-domain" />
           <FieldDescription id={`${ids}-confirm-hint`}>Delete works once the domain matches.</FieldDescription>

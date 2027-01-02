@@ -44,7 +44,7 @@ export function ProblemAlert({ problem, retryLabel = msg("Try again"), testId, c
     <AlertDescription className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-1">
         <div>{brandWords(problem.why)}</div>
-        {problem.next && <div><span className="font-medium">{t("Next step:")}</span> {brandWords(problem.next)}</div>}
+        {problem.next && <div className="bidi-page"><span className="font-medium">{t("Next step:")}</span> <bdi>{brandWords(problem.next)}</bdi></div>}
       </div>
       {problem.technical && <Disclosure label={t("Technical details")} technical bodyClassName="bg-card">{problem.technical}</Disclosure>}
       {(onRetry || onReload || children) && <div className="flex flex-wrap gap-2">

@@ -2,6 +2,8 @@ package brand
 
 import (
 	"bytes"
+	"compress/zlib"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"hash/crc32"
@@ -9,9 +11,11 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -339,5 +343,59 @@ func TestContact(t *testing.T) {
 	}
 	if got := (Brand{Name: "North", Support: "mailto:a@b.test"}).Contact(); got != (hostcontact.Contact{Name: "North", Email: "a@b.test"}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+// grayNoise is a PNG of random grey pixels, two bytes each with the alpha.
+// Go writes such a picture anew with four, so it comes out larger than it was.
+func grayNoise(t *testing.T, side int) []byte {
+	t.Helper()
+	var rows bytes.Buffer
+	z := zlib.NewWriter(&rows)
+	random := rand.New(rand.NewPCG(1, 2))
+	for range side {
+		line := []byte{0}
+		for range side {
+			line = append(line, byte(random.Uint32()), 255)
+		}
+		if _, err := z.Write(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	size := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, uint32(side)), uint32(side))
+	header := append(size, 8, 4, 0, 0, 0) // 8 bits, grey with alpha
+	return slices.Concat(pngSignature, chunk("IHDR", header), chunk("IDAT", rows.Bytes()), chunk("IEND", nil))
+}
+
+// A logo within the limit is taken also when it is larger once the panel has
+// written it anew, and it reads back.
+func TestALogoThatGrowsWhenItIsWrittenAnew(t *testing.T) {
+	s := openStore(t)
+	raw := grayNoise(t, 300)
+	if len(raw) > MaxLogo {
+		t.Fatalf("the picture has %d bytes, over the limit itself", len(raw))
+	}
+	kept, err := cleanLogo(raw)
+	if err != nil || len(kept) <= MaxLogo {
+		t.Fatalf("%d bytes became %d: %v", len(raw), len(kept), err)
+	}
+	if _, err := s.Save(Owner{}, Change{Name: "North Hosting", Logo: &raw}, 0); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := again.Read(Owner{}); err != nil || !bytes.Equal(got.Logo, kept) {
+		t.Fatalf("read back: %v", err)
+	}
+	// What is over the limit itself, or far over it once written, is not.
+	for _, side := range []int{400, 360} {
+		if _, err := cleanLogo(grayNoise(t, side)); field(err) != "logo" {
+			t.Errorf("%d pixels: %v", side, err)
+		}
 	}
 }

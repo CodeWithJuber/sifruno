@@ -47,6 +47,17 @@ import (
 //   - A path whose name starts with a dot cannot be protected, so the
 //     certificate challenge path never asks for a password.
 //
+// A whole website can ask for a password too (WholeSite), as the previews of
+// pull requests do. Its context is the plain one of "/", not a regex: a regex
+// context would take every address and run no .htaccess, and the document root
+// is always there when the config loads. A plain context keeps the vhost's
+// rewriting, and the contexts below it, a folder's PHP settings and the
+// certificate challenge among them, take its password over
+// (HttpContext::inherit). A regex context does not, so each of those asks for
+// it itself, as in a protected folder (renderFolders). The challenge path is
+// the one address that stays open: OpenLiteSpeed asks nobody for a password
+// there (HttpSession::processContextAuth, isChallenge).
+//
 // Blocked addresses are the first rewrite rule of the vhost, in the form
 // every suspended site's 403 has. OpenLiteSpeed's own list for a whole vhost
 // (accessControl) is asked before it knows what is requested
@@ -63,11 +74,14 @@ import (
 // own, or the visitor's that a trusted proxy such as Cloudflare names.
 
 // ProtectedFolder is one folder that asks for a password: Path as a
-// Folder's, never the site root. UserFile is OwnRealmFile of its users.
+// Folder's, or WholeSite, and then the only one. UserFile is OwnRealmFile of its users.
 type ProtectedFolder struct {
 	Path     string `json:"path"`
 	UserFile string `json:"user_file"`
 }
+
+// WholeSite is the Path of a website that asks for a password everywhere.
+const WholeSite = "/"
 
 const (
 	// MaxBlockedNetworks bounds a site's blocked addresses and networks.
@@ -76,6 +90,8 @@ const (
 	MinBlockedBits = 8
 	// ProtectedRealmName is what the browser is told it asks a password for.
 	ProtectedRealmName = "Protected folder"
+	// WholeSiteRealmName is the same for a whole website.
+	WholeSiteRealmName = "Protected website"
 )
 
 var ownRealmFile = regexp.MustCompile(`^own-[0-9a-f]{32}[.]htpasswd$`)
@@ -116,7 +132,7 @@ func checkProtected(field, name string, folders []Folder, protected []ProtectedF
 	files := map[string]bool{}
 	for i, p := range protected {
 		fp := fmt.Sprintf("%s.protected[%d]", field, i)
-		if !ValidFolderPath(p.Path) {
+		if p.Path != WholeSite && !ValidFolderPath(p.Path) {
 			return fieldErr(fp+".path", "must be / then folder names of letters, digits and . _ @ ~ -, none starting with a dot, each ending in /")
 		}
 		if i > 0 && protected[i-1].Path >= p.Path {
@@ -189,6 +205,15 @@ func ownRealm(i int) string { return fmt.Sprintf("%sown%d", NamePrefix, i+1) }
 // closed to everyone stays closed.
 func renderProtected(b *bytes.Buffer, v site) {
 	for i, p := range v.Protected {
+		if p.Path == WholeSite {
+			b.WriteString("\ncontext / {\n")
+			kv(b, "allowBrowse", "1")
+			kv(b, "realm", ownRealm(i))
+			kv(b, "authName", WholeSiteRealmName)
+			kv(b, "required", "valid-user")
+			b.WriteString("}\n")
+			continue
+		}
 		f := Folder{Path: p.Path, Hosts: HostsAll}
 		if c, ok := coveringFolder(v.Folders, p.Path); ok {
 			f.Hosts, f.Networks = c.Hosts, c.Networks

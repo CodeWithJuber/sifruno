@@ -45,7 +45,7 @@ function CheckWords({ check }: { check: Check }) {
     <p className="max-w-prose text-sm text-foreground wrap-anywhere" data-testid="advice-found">{checkFound(check)}</p>
     {check.state !== "good" && <p className="max-w-prose text-sm text-muted-foreground">{checkWhy(check.id)}</p>}
     {check.state !== "good" && (others.named.length > 0 || others.more > 0) && <p className="text-sm text-muted-foreground wrap-anywhere" data-testid="advice-others">
-      {t("Also:")} {others.named.map((site, index) => <span key={site.account_id}>{index > 0 && ", "}<Link {...websitePlace(check.id, site.account_id)} className="text-foreground underline underline-offset-4 hover:text-primary"><bdi translate="no">{site.domain}</bdi></Link></span>)}
+      {t("Also:")} {others.named.map((site, index) => <span key={site.account_id} className="bidi-page">{index > 0 && ", "}<Link {...websitePlace(check.id, site.account_id)} className="text-foreground underline underline-offset-4 hover:text-primary"><bdi translate="no">{site.domain}</bdi></Link></span>)}
       {others.more > 0 && <> {tn(others.more, "and 1 more", "and {n} more")}</>}
     </p>}
     {check.technical && <Disclosure label={t("Technical details")} technical>{check.technical}</Disclosure>}

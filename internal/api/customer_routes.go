@@ -146,6 +146,15 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/servers":             adminOnly,
 	"POST /api/v1/servers/{id}":        adminOnly,
 	"POST /api/v1/servers/{id}/remove": adminOnly,
+	// A second token, and websites on that server with it (servers_manage.go).
+	"POST /api/v1/servers/{id}/manage":                      adminOnly,
+	"POST /api/v1/servers/{id}/manage/remove":               adminOnly,
+	"GET /api/v1/servers/{id}/websites":                     adminOnly,
+	"POST /api/v1/servers/{id}/websites":                    adminOnly,
+	"GET /api/v1/servers/{id}/websites/{website_id}":        adminOnly,
+	"POST /api/v1/servers/{id}/websites/{website_id}/state": adminOnly,
+	"GET /api/v1/servers/{id}/jobs/{job_id}":                adminOnly,
+	"POST /api/v1/servers/{id}/changes/{change_id}/dismiss": adminOnly,
 
 	// The panel's own management: admins only. A customer's name and
 	// contact email (profile) are the admin's records: the customer neither
@@ -284,7 +293,9 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/sites/{account_id}/git/connect":          ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/deploy":           ownWebsite,
 	"POST /api/v1/websites/sites/{account_id}/git/automatic":        ownWebsite,
-	"POST /api/v1/websites/sites/{account_id}/git/disconnect":       ownWebsite,
+	// A preview is a hosting account of its own, beyond the website's plan.
+	"POST /api/v1/websites/sites/{account_id}/git/previews":   adminOnly,
+	"POST /api/v1/websites/sites/{account_id}/git/disconnect": ownWebsite,
 	// An app in a container: its customer sees whether it runs and what it
 	// wrote, and only an admin sets it up or changes it.
 	"GET /api/v1/websites/sites/{account_id}/container":         ownWebsite,
@@ -320,6 +331,7 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/websites/backup-storage/password":          adminOnly,
 	"POST /api/v1/websites/backup-storage/password-saved":    adminOnly,
 	"POST /api/v1/websites/backup-storage/server-copy":       adminOnly,
+	"POST /api/v1/websites/backup-storage/lock-check":        adminOnly,
 	// Backups of websites that are not on this server: other people's.
 	"POST /api/v1/websites/backup-storage/open":                 adminOnly,
 	"GET /api/v1/websites/backup-storage/old-websites":          adminOnly,
@@ -420,12 +432,24 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/customer-notice":  customerOpen,
 	"POST /api/v1/customer-notice": adminOnly,
 
+	// The status page's settings (status_page.go). The page itself is for
+	// everyone and is not in this table: the gate answers it before it asks
+	// who is there, and only while the page is on.
+	"GET /api/v1/status-page/settings":         adminOnly,
+	"POST /api/v1/status-page/settings":        adminOnly,
+	"POST /api/v1/status-page/messages":        adminOnly,
+	"POST /api/v1/status-page/messages/update": adminOnly,
+	"POST /api/v1/status-page/messages/close":  adminOnly,
+	"POST /api/v1/status-page/messages/remove": adminOnly,
+
 	// Alerts (alerts.go): what needs attention names every website on the
 	// server, and the settings hold the webhook address, a secret. Admin
 	// only, reading included.
-	"GET /api/v1/alerts":       adminOnly,
-	"POST /api/v1/alerts":      adminOnly,
-	"POST /api/v1/alerts/test": adminOnly,
+	"GET /api/v1/alerts":         adminOnly,
+	"POST /api/v1/alerts":        adminOnly,
+	"POST /api/v1/alerts/test":   adminOnly,
+	"GET /api/v1/alerts/limits":  adminOnly,
+	"POST /api/v1/alerts/limits": adminOnly,
 
 	// Outgoing email and alerts by email (outgoing_email.go): the account
 	// holds a password. Admin only, reading included.
@@ -443,8 +467,11 @@ var customerRoutes = map[string]customerAccess{
 	"POST /api/v1/ai-help/websites/{account_id}/send":      adminOnly,
 	"GET /api/v1/ai-help/websites/{account_id}/automatic":  adminOnly,
 	"POST /api/v1/ai-help/websites/{account_id}/automatic": adminOnly,
-	"GET /api/v1/alerts/email":                             adminOnly,
-	"POST /api/v1/alerts/email":                            adminOnly,
+	// AI assistants (mcp.go): whether one may connect at /mcp.
+	"GET /api/v1/mcp":           adminOnly,
+	"POST /api/v1/mcp":          adminOnly,
+	"GET /api/v1/alerts/email":  adminOnly,
+	"POST /api/v1/alerts/email": adminOnly,
 	// Emails to customers about disk space (space_mail.go): the answer names
 	// customers' addresses.
 	"GET /api/v1/alerts/customers":  adminOnly,

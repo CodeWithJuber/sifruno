@@ -1077,8 +1077,15 @@ copy of the files from a backup instead.
   signatures did not load, `failed` for the rest. A scan a signal ended
   fails with `killed` (most likely the website's memory limit); one out of
   time with `time`. At most 500 findings are kept.
+- Until a new scan is `done`, its record has the findings of the last one
+  that was, with what became of each file since: a scan that waits, runs,
+  failed or was interrupted says nothing about them, and the panel's
+  security score counts those still `found`. Keep and quarantine take them
+  after a failed or interrupted scan, and not while one waits or runs. A
+  file that is gone when it is to be moved or kept leaves the list. 0.9.7
+  reads such a record, and shows the findings of a `done` scan only.
 - `POST /v1/malware/{id}/quarantine` (`path`, actor) takes only a path of
-  the last finished scan's findings, of an active account. The item is
+  the findings on record, of an active account. The item is
   journaled as `moving` first. The file helper, as the account's user,
   renames the file to a hidden name in its own folder (never over a name
   that is there), so the website stops serving it at once; reads it (a
@@ -1111,8 +1118,8 @@ copy of the files from a backup instead.
   makes ends by then, whether or not the panel still waits (the last
   minute is kept for putting back what a failed step changed). A change of
   a finding re-reads the scan's record under the queue's lock and changes
-  only that finding, and only while it is still the scan it came from, so
-  a scan asked for meanwhile keeps its record.
+  only that finding, so a scan asked for meanwhile keeps its record; one
+  that is `done` by then read the files itself and is left as it is.
 - The keeper runs at start and every hour: it deletes what has been in
   quarantine for 30 days, finishes a move whose copy is whole and undoes
   one whose copy is not, makes a restore in the middle `held` again,
@@ -1621,6 +1628,14 @@ broker's. What a person types becomes a path or a network in
 takes only what they return. The path is refused, not repaired, when it
 holds `..`, `.`, `//`, `%`, `\`, a space or a name that starts with a dot.
 How OpenLiteSpeed matches a request against it is in `olsweb/protect.go`.
+
+`WholeWebsite` (`/`) is the one folder nobody can type: the panel asks for it
+when it makes a preview of a pull request (`internal/gitpreviews`), and its
+own Protection route refuses it. The whole website then asks for the
+password, PHP and the folders with rules of their own included, and no other
+folder can be protected beside it. Only `/.well-known/acme-challenge/` stays
+open, which OpenLiteSpeed never asks a password for, so the certificate can
+be made and renewed.
 
 The folder must be there: the site helper looks as the website's own user
 and goes through no link. An address that a program only makes up, such as
@@ -2484,7 +2499,7 @@ send text or a path.
 
 `POST /v1/accounts/{id}/files/{op}` works on files in an account's home:
 `list`, `read`, `write`, `upload`, `download`, `mkdir`, `rename`, `delete`,
-`mode`, `extract`, `compress` and `copy`, and the four of Deploy from Git
+`mode`, `extract`, `compress` and `copy`, and the six of Deploy from Git
 (below). Root never opens a path inside the home for it.
 
 - Every operation runs `/usr/local/lib/sifruno/bin/sifruno-files`
@@ -2627,6 +2642,29 @@ and reads nothing that a repository holds. Proof on the dev VM:
   written is only the beginning of what the commit has, as one is that the
   owner cut short: an automatic deploy asks about it, and one by hand does
   when there are several.
+- `git_pulls` and `git_pack` are for previews of pull requests
+  (`internal/gitpreviews`), and change nothing of the website's. `git_pulls`
+  asks the Git server for its branches and its pull requests
+  (`git ls-remote`: `refs/heads/*`, `refs/pull/N/head` and
+  `refs/merge-requests/N/head`) and answers with the pull requests whose commit
+  is the newest of a branch there, at most 200, each with up to 16 branches at
+  that commit. A fork's commit is on no such branch. The website's own branch,
+  and one at the same commit, are left out. A list without the website's own
+  branch is refused (`git_own_branch`), and so is one over 40 MiB
+  (`git_too_many_refs`).
+- `git_pack` fetches one branch by its name, `refs/heads/NAME` and nothing else,
+  and leaves its files as `.sifruno-git/preview.zip`, at most 512 MiB of files
+  and 64 MiB packed. It fetches into a repository of its own that borrows the
+  website's (`.sifruno-git/preview.git`), so only the difference to the last
+  deploy arrives, at most 512 MiB, and deletes that repository when the archive
+  is made. The panel downloads it, puts it into the preview's account
+  with the operations for files above, and deletes it. So the key that opens the
+  repository never leaves the website, and there is no operation that puts one
+  account's files into another's. Needs a helper of the same release.
+
+A preview's account is made with the operations any website's is made with:
+create, plan, web, a password for the whole website (`/`, under Protected
+folders), files, and delete.
 
 ## Terminal
 
@@ -2714,7 +2752,8 @@ Each operation is fixed and typed; nothing goes through a shell.
 | Route | Operation |
 | --- | --- |
 | `GET /v1/backup` | The broker's public key, whether restic is ready, the target, whether the admin confirmed saving the password (`password_saved`). The first call makes the key pair and the repository password. |
-| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/target` | `host`, `port`, `user`, `path`, `known_hosts`, `append_only`, `reason`. Opens the repository there with the broker's password, or makes one. |
+| `POST /v1/backup/lock-check` | `reason`. Asks an append-only target again for what it must refuse, and answers the status with the `lock` it found. |
 | `POST /v1/backup/open` | The target's fields, `password`, `replace`, `reason`. Opens a repository made with another password: this server's before it was rebuilt. |
 | `POST /v1/backup/password` | `reason`. The repository password, only while a target is set and the password is not confirmed saved (409 after). |
 | `POST /v1/backup/password-saved` | `reason`. Records that the admin saved the password. |
@@ -2724,7 +2763,7 @@ Each operation is fixed and typed; nothing goes through a shell.
 | `POST /v1/accounts/{id}/drill` | `reason`. A restore drill of the latest snapshot. |
 | `GET /v1/backup/old-websites` | The backups in the storage of websites whose account is not on this server. |
 | `POST /v1/accounts/{id}/restore-old` | `expected_revision`, `account_id`, `snapshot`, `databases` (`from`, `to`), `reason`. One of those, into this account. |
-| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies, and the one that a website still goes back to after a test copy. |
+| `POST /v1/backup/prune` | `reason`. Keeps every snapshot of the last 7 days, 7 daily and 4 weekly, per site and of each server's own copies, and the one that a website still goes back to after a test copy. Refused (`locked`) on an append-only target. |
 | `POST /v1/backup/server` | `reason`. A copy of the panel's and the broker's own state. |
 
 One backup operation runs at a time, outside the broker lock, so a long
@@ -2736,7 +2775,7 @@ refused (409) rather than queued.
 A failed step answers 422 `backup_failed` with the step (`target`,
 `in_use`, `connect`, `password`, `repository`, `database`, `space`, `dump`,
 `state`, `backup`, `snapshot`, `restore`, `copy`, `import`, `objects`, `config`, `compare`,
-`check`, `prune`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
+`check`, `prune`, and for an append-only target `locked`, `not_locked`, `plain`) and the end of its output (printable ASCII, secrets removed, at most 512 bytes).
 
 Secrets stay with the broker, in `<state>/backup/` (root, 0700):
 
@@ -2772,6 +2811,43 @@ and starts `/usr/bin/ssh` directly with `-F /dev/null`, `BatchMode`,
 `StrictHostKeyChecking=yes`, only the broker's key and known_hosts, no agent,
 no password prompt and no forwarding. Every word is checked to hold no space,
 quote or backslash, so the split gives back exactly that argument list.
+
+An append-only target (`append_only`, `backup_lock.go`) is one where this
+server can add backups and not delete them. The same ssh command goes to
+restic as `-o rclone.program=`, without the SFTP service; the key's own line
+on the storage server (`restrict,command="/usr/bin/rclone serve restic
+--stdio --append-only <path>"`) starts rclone, which answers restic's REST
+protocol over the ssh connection. The broker never asks rclone for
+`--append-only` itself: the limit must come from the other side, and the
+check must be able to see that it is missing.
+
+rclone lets the key add a file under any name in the folder, so the folder
+may be no home, hold none, and be none that the system or a web server reads.
+`addOnlyFolder` refuses such a folder by its name, and root as its user, before
+anything is asked (`not_locked`, with `folder:` or `root:`); a stored target
+that has one is `not_locked` whatever the last check said. The panel's form
+decides the same (`checkAddOnlyFolder`), from one table of names,
+`testdata/add-only-folders.json`.
+
+The check, at set-up and on `POST /v1/backup/lock-check`, asks with the same
+key for SFTP and for a command of its own, and both must be answered by
+rclone. Then, over the same protocol restic speaks, it looks with `HEAD` for the
+user's sign-in files at the top of the folder and where a parent of homes has
+them (`home`; nothing was written by then), writes a file of its
+own (`sifruno-lock-check/file`), and tries to delete it, to write over it,
+and to delete made-up names under `snapshots`, `data`, `index` and `keys`.
+It never names a real file of the repository. All refused is `locked`; one
+that was not is `not_locked`; a failure, a timeout or any other answer is
+`unknown`, and so is an answer older than 72 hours. A target that is
+`not_locked` is refused at set-up; one that is `unknown` after its
+repository opened is saved. `not_locked_at` is the last time it was
+`not_locked`, kept until a check finds it `locked`. A new target is saved as
+soon as it has opened, since its host keys are in place then; how much it
+holds is read after. The check does not wait for a running backup.
+It also runs `restic unlock` (append-only storage lets locks go) and reads
+the number, age and size of the backups, which nothing on this server makes
+smaller. A backup that meets a dead lock (restic's exit status 11) unlocks
+and tries once more, on such a target only.
 
 Backup: the databases must carry the account's `<username>_` prefix, pass
 dbhost's identifier rule and not fall inside another account's prefix. Each
@@ -3454,7 +3530,8 @@ Each is a POST, the list too, because no route here has a query.
   2,000 messages, those due first, 50 to a request, and counts those. `total`
   is how many wait and `read` how many it looked at. With more than that, a
   list for one sender asks Stalwart for that sender's own. It holds one of the
-  two slots for reads of email.
+  two slots for reads of email, one list at a time, so the other slot is
+  left for the websites' Email pages.
 - Whose a message is: a mailbox is named only when a mailbox signed in and
   sent it, since Stalwart then lets it write as itself alone. For mail from
   outside that a forwarder passed on, Stalwart notes the forwarder's address

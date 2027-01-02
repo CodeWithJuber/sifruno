@@ -387,8 +387,9 @@ var customerRoutes = map[string]customerAccess{
 	"GET /api/v1/websites/allowance":                                         resellerMakes,
 
 	// Updating Sifruno on the server (updates.go).
-	"GET /api/v1/updates":  adminOnly,
-	"POST /api/v1/updates": adminOnly,
+	"GET /api/v1/updates":         adminOnly,
+	"POST /api/v1/updates":        adminOnly,
+	"POST /api/v1/updates/helper": adminOnly,
 
 	// The services websites run on, their logs and a restart
 	// (hosting_services.go): the whole server's.

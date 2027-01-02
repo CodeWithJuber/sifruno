@@ -134,6 +134,12 @@ type Options struct {
 	// the Updates page (updates.go). Nil: the page says it cannot tell, and
 	// no update starts.
 	Releases *updates.Feed
+	// RestartPanel stops this panel so that systemd starts it again, and a
+	// stopped Panel helper with it (updates.go). It returns at once. Nil: the
+	// panel does not run as the installer's service.
+	RestartPanel func()
+	// Started is when this panel started.
+	Started time.Time
 	// HostContact keeps the host's name and support contact, which
 	// customers see (host_contact.go). Nil answers 503 on its routes.
 	HostContact *hostcontact.Store
@@ -701,7 +707,11 @@ func build(o Options) (http.Handler, *routeMux) {
 				return
 			}
 			if mutation {
-				if !prepareStrictJSON(w, r, []wizardField{{name: "tag"}, {name: "replace_development_build", flag: true}}) {
+				fields := []wizardField{{name: "tag"}, {name: "replace_development_build", flag: true}}
+				if r.URL.Path == updatesHelperPath {
+					fields = nil
+				}
+				if !prepareStrictJSON(w, r, fields) {
 					return
 				}
 				if r, ok = admit(w, r, true); !ok {

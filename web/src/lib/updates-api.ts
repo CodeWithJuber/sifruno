@@ -12,7 +12,7 @@ export type RunState = "running" | "succeeded" | "failed" | "interrupted";
 export interface Installed { version: string; release: boolean; commit?: string }
 export interface LatestRelease { state: LatestState; tag?: string; published_at?: string; notes_url?: string; installable: boolean; checked_at: string; detail?: string }
 export interface UpdateRun { state: RunState; tag: string; started_at?: string; finished_at?: string; exit_status?: number; log?: string }
-export interface UpdatesReport { installed: Installed; latest: LatestRelease | null; update_available: boolean; release_installable: boolean; can_update: boolean; run: UpdateRun | null; run_problem?: string }
+export interface UpdatesReport { installed: Installed; latest: LatestRelease | null; update_available: boolean; release_installable: boolean; can_update: boolean; run: UpdateRun | null; can_start_helper?: boolean; run_problem?: string }
 
 export const readTimeoutMs = 25000;
 export const startTimeoutMs = 60000;
@@ -95,20 +95,21 @@ function parseRun(v: unknown): UpdateRun | null | undefined {
 }
 
 export function parseUpdatesReport(v: unknown): UpdatesReport | undefined {
-  if (!object(v) || !keysWithin(v, ["installed", "latest", "update_available", "release_installable", "can_update", "run", "run_problem"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["installed", "latest", "update_available", "release_installable", "can_update", "run", "can_start_helper", "run_problem"])) return undefined;
   if (!Object.hasOwn(v, "latest") || !Object.hasOwn(v, "run")) return undefined;
   const installed = parseInstalled(v.installed);
   const latest = parseLatest(v.latest);
   const run = parseRun(v.run);
   if (!installed || latest === undefined || run === undefined || !flag(v.update_available) || !flag(v.release_installable) || !flag(v.can_update)) return undefined;
   if (v.run_problem !== undefined && !printable(v.run_problem, 600)) return undefined;
+  if (v.can_start_helper !== undefined && !flag(v.can_start_helper)) return undefined;
   // Only a found, installable release can be an update.
   if (v.update_available && !(latest?.state === "found" && latest.installable)) return undefined;
   // A development build is never told a release is an update; a release can
   // replace it, as a separate action, and a release install has no such action.
   if (v.update_available && !installed.release) return undefined;
   if (v.release_installable && !(latest?.state === "found" && latest.installable && !installed.release && !v.update_available)) return undefined;
-  return { installed, latest, update_available: v.update_available, release_installable: v.release_installable, can_update: v.can_update, run, ...(v.run_problem !== undefined ? { run_problem: v.run_problem as string } : {}) };
+  return { installed, latest, update_available: v.update_available, release_installable: v.release_installable, can_update: v.can_update, run, ...(v.can_start_helper ? { can_start_helper: true } : {}), ...(v.run_problem !== undefined ? { run_problem: v.run_problem as string } : {}) };
 }
 
 // ---- What the page says -----------------------------------------------------
@@ -252,18 +253,26 @@ export function helperProblem(report: UpdatesReport, since: Date): Problem {
   return {
     what: updating ? "The Panel helper has not answered for 10 minutes" : "The Panel helper does not answer",
     why: updating ? "The update restarted it, and it has not come back, so the panel cannot tell how the update went." : "The panel needs it to update the server and to tell whether an update is running.",
-    next: updating ? `On the server, look at the Panel helper with the command under Technical details and read ${updateLogPath}, then press Ask again.` : "Start it again on the server with the command below, then press Ask again.",
+    next: updating ? `On the server, look at the Panel helper with the command under Technical details and read ${updateLogPath}, then press Ask again.` : "Start it again as said below.",
     technical: `systemctl status sifruno-broker\nGET ${updatesURL}: no answer from the Panel helper since ${since.toISOString()}`, status: 0,
   };
 }
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "read" | "start";
+export type Operation = "read" | "start" | "helper";
 
 export const whatFailed: Record<Operation, string> = {
   read: "The update information could not be loaded",
   start: "The update did not start",
+  helper: "The Panel helper was not started",
+};
+
+// A change that was sent, but whose answer never came.
+const unconfirmed: Record<Operation, string> = {
+  read: whatFailed.read,
+  start: "The panel could not confirm that the update started",
+  helper: "The panel could not confirm that it starts the Panel helper",
 };
 
 // message is what happened; why and next are shown under it; technical goes
@@ -300,7 +309,7 @@ function explain(operation: Operation, status: number, code: string, detail: str
     case 403: return code === "customer_not_allowed" || code === "token_not_allowed"
       ? { why: "Only the server's admins can see and start updates.", next: "Sign in as an admin of this server." }
       : { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
-    case 409: return { why: detail || "The update could not start now.", next: lookAgain };
+    case 409: return { why: detail || "The update could not start now.", next: operation === "helper" ? "Reload the page to see how it is now." : lookAgain };
     case 422: return { why: detail || "The server did not accept the release to install.", next: start ? `${lookAgain} If it happens again, update from the command line (${updateDocs}).` : lookAgain };
     case 429: return { why: "Too many requests in a short time.", next: "Wait a minute, then try again." };
     case 503: return { why: detail || "A part of the server that this needs is not available right now.", ...(detail ? {} : { internal: "no detail from the server; HTTP 503 here usually means the account service is not running" }), next: start ? lookAgain : "Try again in a minute. If it keeps failing, check the Sifruno services on this server." };
@@ -337,7 +346,7 @@ async function request(operation: Operation, url: string, options: RequestOption
       });
     } catch {
       const seconds = Math.round(options.timeoutMs / 1000);
-      const what = sent ? "The panel could not confirm that the update started" : whatFailed[operation];
+      const what = sent ? unconfirmed[operation] : whatFailed[operation];
       if (timedOut) throw new UpdatesApiError(0, what, `The server did not answer within ${seconds} seconds.`, sent ? lookAgain : "Try again. If it keeps happening, check the server's load.", `${where}: no answer within ${seconds} s`);
       const cancelled = Boolean(options.signal?.aborted);
       throw new UpdatesApiError(0, what, cancelled ? "The request was cancelled." : "The panel could not reach its server.", sent ? lookAgain : "Check that Sifruno is running and this computer is online, then try again.", `${where}: ${cancelled ? "cancelled" : "network error"}`);
@@ -368,6 +377,20 @@ export async function getUpdates(options: { refresh?: boolean; signal?: AbortSig
   return report;
 }
 
+// The session's CSRF token, read before a change is sent.
+async function sessionToken(operation: Operation, next: string, signal?: AbortSignal): Promise<string> {
+  const ended = (technical: string) => new UpdatesApiError(401, whatFailed[operation], "Your sign-in has ended.", next, technical);
+  let session: unknown;
+  try {
+    session = await request(operation, "/api/v1/session", { timeoutMs: readTimeoutMs, signal });
+  } catch (error) {
+    if (error instanceof UpdatesApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401; nothing was sent");
+    throw error;
+  }
+  if (!validSession(session) || !session.authenticated) throw ended("GET /api/v1/session: not signed in; nothing was sent");
+  return session.csrf_token;
+}
+
 // Starts the update to tag, which must be the latest release the page
 // showed. replaceDevelopmentBuild says, as its own explicit choice, that the
 // release replaces a development build and may be older than it; the server
@@ -375,16 +398,19 @@ export async function getUpdates(options: { refresh?: boolean; signal?: AbortSig
 // or the session check fails.
 export async function startUpdate(tag: string, options: { signal?: AbortSignal; replaceDevelopmentBuild?: boolean } = {}): Promise<UpdatesReport> {
   if (!isReleaseTag(tag)) throw new UpdatesApiError(422, whatFailed.start, "The release to install is not a version number such as v1.2.3.", lookAgain, "not sent: the tag failed the panel's check");
-  const ended = (technical: string) => new UpdatesApiError(401, whatFailed.start, "Your sign-in has ended.", "Sign in again, then press Update now again.", technical);
-  let session: unknown;
-  try {
-    session = await request("start", "/api/v1/session", { timeoutMs: readTimeoutMs, signal: options.signal });
-  } catch (error) {
-    if (error instanceof UpdatesApiError && error.status === 401) throw ended("GET /api/v1/session returned HTTP 401; nothing was sent");
-    throw error;
-  }
-  if (!validSession(session) || !session.authenticated) throw ended("GET /api/v1/session: not signed in; nothing was sent");
-  const report = parseUpdatesReport(await request("start", updatesURL, { method: "POST", body: options.replaceDevelopmentBuild ? { tag, replace_development_build: true } : { tag }, csrf: session.csrf_token, timeoutMs: startTimeoutMs, signal: options.signal }));
+  const csrf = await sessionToken("start", "Sign in again, then press Update now again.", options.signal);
+  const report = parseUpdatesReport(await request("start", updatesURL, { method: "POST", body: options.replaceDevelopmentBuild ? { tag, replace_development_build: true } : { tag }, csrf, timeoutMs: startTimeoutMs, signal: options.signal }));
   if (!report) throw unexpected("start", `POST ${updatesURL}`);
   return report;
+}
+
+export const helperURL = `${updatesURL}/helper`;
+
+// Restarts the panel, and with it a Panel helper that is stopped. The panel
+// has no root rights, so it cannot start the helper alone: it stops itself,
+// and systemd starts both.
+export async function startHelper(options: { signal?: AbortSignal } = {}): Promise<void> {
+  const csrf = await sessionToken("helper", "Sign in again, then press Start the Panel helper again.", options.signal);
+  const answer = await request("helper", helperURL, { method: "POST", body: {}, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  if (!object(answer) || answer.restarting !== true) throw unexpected("helper", `POST ${helperURL}`);
 }

@@ -233,6 +233,7 @@
   "POST /api/v1/status-page/messages/update": "adminOnly",
   "POST /api/v1/status-page/settings": "adminOnly",
   "POST /api/v1/updates": "adminOnly",
+  "POST /api/v1/updates/helper": "adminOnly",
   "POST /api/v1/websites/apps": "resellerMakes",
   "POST /api/v1/websites/backup-storage": "adminOnly",
   "POST /api/v1/websites/backup-storage/lock-check": "adminOnly",

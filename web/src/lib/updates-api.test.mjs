@@ -186,12 +186,29 @@ test("a page that waited long enough for the Panel helper says what to do", () =
   const silent = api.parseUpdatesReport(report({ run_problem: "The Panel helper did not answer." }));
   const problem = api.helperProblem(silent, since);
   assert.equal(problem.what, "The Panel helper does not answer");
-  assert.match(problem.next, /on the server with the command below, then press Ask again/);
+  assert.equal(problem.next, "Start it again as said below.");
   assert.match(api.helperCommands.restart, /^systemctl reset-failed sifruno-broker; systemctl restart sifruno-broker$/, "a unit that failed too often starts only after reset-failed");
   assert.match(problem.technical, /^systemctl status sifruno-broker\nGET \/api\/v1\/updates: .*2026-12-09T09:00:00/);
   const updating = api.helperProblem({ ...silent, run: { state: "running", tag: "v1.3.0" } }, since);
   assert.equal(updating.what, "The Panel helper has not answered for 10 minutes");
   assert.match(updating.next, /update\.log, then press Ask again/);
+});
+
+test("Start the Panel helper sends an empty object with the session's CSRF token", async () => {
+  const { calls, mock } = server(() => json({ restarting: true }, 202));
+  await withFetch(mock, async () => { await api.startHelper(); });
+  assert.deepEqual(calls.map((c) => [c.method, c.url, c.body, c.headers["X-CSRF-Token"]]), [["POST", "/api/v1/updates/helper", {}, session.csrf_token]]);
+  await withFetch(server(() => json({ status: 409, detail: "The Panel helper answers again, so nothing was restarted. Reload the page." }, 409)).mock, async () => {
+    await assert.rejects(api.startHelper(), (e) => e.status === 409 && e.message === "The Panel helper was not started" && /answers again/.test(e.why));
+  });
+  await withFetch(server(() => json({})).mock, async () => {
+    await assert.rejects(api.startHelper(), (e) => e instanceof api.UpdatesApiError);
+  });
+  // The report says whether the button can be there.
+  const silent = (change) => api.parseUpdatesReport(report({ run_problem: "The Panel helper did not answer.", ...change }));
+  assert.equal(silent({ can_start_helper: true }).can_start_helper, true);
+  assert.equal(silent({}).can_start_helper, undefined);
+  assert.equal(silent({ can_start_helper: "yes" }), undefined);
 });
 
 test("reading asks the updates route, again on Check again", async () => {

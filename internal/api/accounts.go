@@ -171,6 +171,7 @@ func registerAccounts(a huma.API, o Options) {
 		}
 		v, err := service.SetState(ctx, in.ID, hostaccounts.StateInput(in.Body), siteActor(ctx))
 		if err != nil {
+			noteStateTook(ctx, o, service, was, in.Body.State)
 			return nil, accountError(err)
 		}
 		if was.State == v.State {

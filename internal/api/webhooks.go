@@ -48,7 +48,7 @@ type Webhook struct {
 	Events         []string   `json:"events"`
 	On             bool       `json:"on"`
 	SecretAt       time.Time  `json:"secret_at" doc:"When the secret was made."`
-	OldSecretUntil *time.Time `json:"old_secret_until" doc:"Until when messages are signed with the replaced secret too; null when none is."`
+	OldSecretUntil *time.Time `json:"old_secret_until" doc:"Until when messages are signed with the replaced secret too; null when none is. Of several replaced in 24 hours, when the first ends."`
 	Waiting        int        `json:"waiting" doc:"How many events wait to be sent or sent again."`
 	FailingSince   *time.Time `json:"failing_since" doc:"The first failed try since a message last arrived; null when the last one did or none was sent."`
 	Dropped        uint64     `json:"dropped" doc:"How many waiting events were thrown away because too many waited, since the address was last changed."`
@@ -232,7 +232,7 @@ func registerWebhooks(a huma.API, o Options) {
 		})
 
 	huma.Register(a, post("replace-webhook-secret", webhookOnePath+"/secret", "Make a new signing secret for a program",
-		"Answers the list with the new secret, which no later answer holds. For 24 hours each message is signed with both, so that the program can be given the new one meanwhile."+stale),
+		"Answers the list with the new secret, which no later answer holds. For 24 hours each message is signed with the one before too, so that the program can be given the new one meanwhile."+stale),
 		func(ctx context.Context, in *webhookRevisionInput) (*webhooksOutput, error) {
 			if err := allowed(ctx); err != nil {
 				return nil, err

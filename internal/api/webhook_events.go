@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"sifruno/internal/hostaccounts"
 	"sifruno/internal/operator"
@@ -57,7 +58,11 @@ var eventTable = map[string][]eventRule{
 type eventNote struct {
 	// unchanged: the request asked for what was so already.
 	unchanged bool
-	plan      string
+	// despite is an event that happened although the request is answered with
+	// an error (noteStateTook, noteSuspendedForDelete).
+	despite string
+	plan    string
+	domain  string
 }
 
 func noteForEvent(ctx context.Context, set func(*eventNote)) {
@@ -74,6 +79,46 @@ func noteUnchanged(ctx context.Context) { noteForEvent(ctx, func(n *eventNote) {
 // notePlan names the plan a website is on now; "" when it is on none.
 func notePlan(ctx context.Context, name string) {
 	noteForEvent(ctx, func(n *eventNote) { n.plan = name })
+}
+
+// noteStateTook looks, after a change of a website's state was answered with
+// an error, whether the state changed all the same: a suspension stands when
+// processes outlive it, and an answer may be lost. was is the account before.
+func noteStateTook(ctx context.Context, o Options, accounts hostaccounts.Service, was hostaccounts.Account, state string) {
+	if event := stateEvent(state); event != "" && o.Webhooks.Wanted(event) {
+		if now, took := stateTook(ctx, accounts, was, state); took {
+			noteActivityID(ctx, "domain", now.Domain)
+			noteForEvent(ctx, func(n *eventNote) { n.despite = event })
+		}
+	}
+}
+
+// noteSuspendedForDelete says that a delete that did not go through left the
+// website suspended.
+func noteSuspendedForDelete(ctx context.Context) {
+	noteForEvent(ctx, func(n *eventNote) { n.despite = webhooks.WebsiteSuspended })
+}
+
+func stateEvent(state string) string {
+	for _, rule := range stateEvents {
+		if rule.when == state {
+			return rule.event
+		}
+	}
+	return ""
+}
+
+// stateTook says whether the account has the state now and had another
+// before, one change ago. It asks on a limit of its own, for the request's may
+// be what ended.
+func stateTook(ctx context.Context, accounts hostaccounts.Service, was hostaccounts.Account, state string) (hostaccounts.Account, bool) {
+	if was.ID == "" || was.State == state {
+		return hostaccounts.Account{}, false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	now := accountNow(ctx, accounts, was.ID)
+	return now, now.State == state && now.Revision == was.Revision+1
 }
 
 // eventSource turns the gate's changes into events.
@@ -116,17 +161,20 @@ func eventWebsiteID(ids map[string]string) string {
 
 // after records the event of a change that was answered, if it has one.
 func (s eventSource) after(operation string, ids map[string]string, variant string, status int, by string, note eventNote, before eventBefore) {
-	if status < 200 || status > 299 || note.unchanged || !s.wants(operation) {
+	rules := eventTable[operation]
+	if note.despite != "" {
+		rules = []eventRule{{variant, note.despite}}
+	} else if status < 200 || status > 299 || note.unchanged || !s.wants(operation) {
 		return
 	}
-	for _, rule := range eventTable[operation] {
+	for _, rule := range rules {
 		if website := strings.HasPrefix(rule.event, "website."); website && rule.when == variant {
 			id := eventWebsiteID(ids)
 			customers := before.customers
 			if customers == nil { // one that was made just now
 				customers = s.logins.WebsiteCustomers(id)
 			}
-			data := webhooks.Data{Website: &webhooks.Website{ID: id, Domain: ids["domain"]}, Customers: customers, Plan: note.plan, By: by}
+			data := webhooks.Data{Website: &webhooks.Website{ID: id, Domain: note.domain}, Customers: customers, Plan: note.plan, By: by}
 			if rule.event == webhooks.WebsiteCreated {
 				data.Kind = "account"
 			}
@@ -246,12 +294,12 @@ func (s eventAccounts) Create(ctx context.Context, in hostaccounts.CreateInput, 
 func (s eventAccounts) SetState(ctx context.Context, id string, in hostaccounts.StateInput, actor string) (hostaccounts.Account, error) {
 	was := s.at(ctx, id, webhooks.WebsiteSuspended, webhooks.WebsiteResumed)
 	a, err := s.Service.SetState(ctx, id, in, actor)
-	if err == nil && was.State != in.State {
-		for _, rule := range stateEvents {
-			if rule.when == in.State {
-				s.tell(rule.event, a, s.logins.WebsiteCustomers(id), "", "")
-			}
-		}
+	now, changed := a, was.State != in.State
+	if err != nil {
+		now, changed = stateTook(ctx, s.Service, was, in.State)
+	}
+	if event := stateEvent(in.State); changed && event != "" {
+		s.tell(event, now, s.logins.WebsiteCustomers(id), "", "")
 	}
 	return a, err
 }

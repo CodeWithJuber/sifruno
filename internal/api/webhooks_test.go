@@ -509,6 +509,59 @@ func TestWebsiteEvents(t *testing.T) {
 	wantTold(t, r.told(t), "website.deleted {"+site+`,"by":"admin"}`)
 }
 
+// A suspension that took although its answer was an error is told, once, and
+// one that did not take is not.
+func TestSuspensionThatStandsIsTold(t *testing.T) {
+	r := newEventRig(t)
+	id := makeSite(t, r.runner, "busy.example", "8.3").Result.AccountID
+	r.told(t)
+	site := fmt.Sprintf(`"website":{"id":%q,"domain":"busy.example"}`, id)
+	told := "website.suspended {" + site + `,"by":"admin"}`
+	path := "/api/v1/websites/sites/" + id
+	refused := func(path string, body map[string]any) {
+		t.Helper()
+		body["expected_revision"] = r.revision(t, id)
+		if w := r.post(r.admin, path, body); w.Code/100 == 2 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	for _, path := range []string{path + "/state", "/api/v1/accounts/" + id + "/state"} {
+		suspend := func() map[string]any { return map[string]any{"state": "suspended", "reason": "billing"} }
+		if strings.Contains(path, "websites") {
+			suspend = func() map[string]any { return map[string]any{"state": "suspended"} }
+		}
+		r.broker.changeErr = hostaccounts.ErrUnavailable
+		refused(path, suspend())
+		r.broker.changeErr = nil
+		wantTold(t, r.told(t))
+		r.broker.stateStands = true
+		refused(path, suspend())
+		refused(path, suspend())
+		r.broker.stateStands = false
+		wantTold(t, r.told(t), told)
+		r.broker.change(id, func(a *hostaccounts.Account) { a.State = "active" })
+	}
+
+	// A delete that is refused twice as busy leaves the website suspended.
+	r.broker.busyDeletes = 2
+	refused(path+"/delete", map[string]any{"confirm_domain": "busy.example"})
+	wantTold(t, r.told(t), told)
+	r.broker.busyDeletes = 1
+	refused(path+"/delete", map[string]any{"confirm_domain": "busy.example"})
+	wantTold(t, r.told(t))
+}
+
+// The record of changes keeps no value longer than 128 bytes; a domain may be.
+func TestEventOfALongDomain(t *testing.T) {
+	r := newEventRig(t)
+	id := makeSite(t, r.runner, "long.example", "8.3").Result.AccountID
+	r.told(t)
+	domain := strings.Repeat(strings.Repeat("a", 50)+".", 4) + "example"
+	r.broker.change(id, func(a *hostaccounts.Account) { a.Domain = domain })
+	r.must(t, r.admin, "/api/v1/accounts/"+id+"/state", map[string]any{"state": "suspended", "expected_revision": r.revision(t, id), "reason": "billing"})
+	wantTold(t, r.told(t), fmt.Sprintf(`website.suspended {"website":{"id":%q,"domain":%q},"by":"admin"}`, id, domain))
+}
+
 // A customer's events, from an admin, a reseller and a token; the people a
 // customer added are not customers.
 func TestCustomerEvents(t *testing.T) {
@@ -624,12 +677,23 @@ func TestEventsOfTheWHMAPI(t *testing.T) {
 	}
 	do(s.Delete(ctx, a.ID, hostaccounts.DeleteInput{ExpectedRevision: a.Revision}, "whm-api"))
 	named := fmt.Sprintf(`"website":{"id":%q,"domain":"shop.example"}`, a.ID)
+	b, err := s.Create(ctx, hostaccounts.CreateInput{Username: "busy", Domain: "busy.example"}, "whm-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker.stateStands = true
+	if _, err := s.SetState(ctx, b.ID, hostaccounts.StateInput{State: "suspended", ExpectedRevision: b.Revision}, "whm-api"); err == nil {
+		t.Fatal("the answer was no error")
+	}
+	busy := fmt.Sprintf(`"website":{"id":%q,"domain":"busy.example"}`, b.ID)
 	wantTold(t, toldBy(t, hooks, program),
 		"website.created {"+named+`,"kind":"account","by":"api_token"}`,
 		"website.suspended {"+named+`,"by":"api_token"}`,
 		"website.resumed {"+named+`,"by":"api_token"}`,
 		"website.plan_changed {"+named+`,"plan":"gold","by":"api_token"}`,
-		"website.deleted {"+named+`,"by":"api_token"}`)
+		"website.deleted {"+named+`,"by":"api_token"}`,
+		"website.created {"+busy+`,"kind":"account","by":"api_token"}`,
+		"website.suspended {"+busy+`,"by":"api_token"}`)
 }
 
 // Who did it, in one of four kinds.

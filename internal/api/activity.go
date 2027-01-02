@@ -342,6 +342,10 @@ var activityVariants = map[string][]string{
 // under a name of 1 to 32 letters, digits or '_'; an id the address holds
 // under the same name wins. Outside a recorded change it does nothing.
 func noteActivityID(ctx context.Context, name, value string) {
+	if name == "domain" {
+		// The record keeps no value this long; a domain may be longer.
+		noteForEvent(ctx, func(n *eventNote) { n.domain = value })
+	}
 	n, _ := ctx.Value(activityNoteKey{}).(*activityNote)
 	v := activitylog.CleanID(value)
 	if n == nil || v == "" || !activitylog.CleanIDName(name) {

@@ -44,13 +44,15 @@ type Removal struct {
 // English for the person and ends with what was removed and what is still on
 // the server, or, for a delete refused because the account's processes kept
 // running, says nothing was removed and what to do next; Technical is the
-// error text for "Technical details".
+// error text for "Technical details". Suspended: the panel suspended the site
+// for the delete, and the hosting account did not go.
 type RemoveFailure struct {
 	Reason    error
 	Why       string
 	Technical string
 	Removed   []string
 	Left      []string
+	Suspended bool
 }
 
 func (e *RemoveFailure) Error() string { return e.Why }
@@ -251,7 +253,7 @@ func (r *Runner) RemoveSite(ctx context.Context, accountID, confirmDomain string
 			accountGone = accountGone || step.account
 			continue
 		}
-		f := &RemoveFailure{Removed: out.Removed, Technical: scrub(err.Error())}
+		f := &RemoveFailure{Removed: out.Removed, Technical: scrub(err.Error()), Suspended: step.account && suspendedFirst}
 		// The account goes first, so a busy refusal comes before anything
 		// was removed, and its message already says so and ends with what
 		// to do next.

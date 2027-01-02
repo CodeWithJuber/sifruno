@@ -43,6 +43,8 @@ type sitesBroker struct {
 	changes     []string
 	changeErr   error
 	busyDeletes int
+	// stateStands: a change of state takes, and is answered as unavailable.
+	stateStands bool
 	// hold, when set before the first request, keeps Create waiting until it
 	// is closed.
 	hold chan struct{}
@@ -125,7 +127,11 @@ func (b *sitesBroker) Capability(context.Context) (hostaccounts.Capability, erro
 	return hostaccounts.Capability{Available: true}, nil
 }
 func (b *sitesBroker) SetState(_ context.Context, id string, in hostaccounts.StateInput, actor string) (hostaccounts.Account, error) {
-	return b.changed(fmt.Sprintf("state %s %s rev=%d reason=%q actor=%s", id, in.State, in.ExpectedRevision, in.Reason, actor), id, in.ExpectedRevision, func(a *hostaccounts.Account) { a.State = in.State })
+	a, err := b.changed(fmt.Sprintf("state %s %s rev=%d reason=%q actor=%s", id, in.State, in.ExpectedRevision, in.Reason, actor), id, in.ExpectedRevision, func(a *hostaccounts.Account) { a.State = in.State })
+	if err == nil && b.stateStands {
+		return hostaccounts.Account{}, hostaccounts.ErrUnavailable
+	}
+	return a, err
 }
 func (b *sitesBroker) SetPlan(context.Context, string, hostaccounts.PlanInput, string) (hostaccounts.Account, error) {
 	return hostaccounts.Account{}, errors.New("not used")

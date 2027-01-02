@@ -498,6 +498,7 @@ func registerWebsites(a huma.API, o Options) {
 		defer cancel()
 		changed, err := o.Accounts.SetState(ctx, account.ID, hostaccounts.StateInput{State: in.Body.State, ExpectedRevision: in.Body.ExpectedRevision, Reason: reason}, siteActor(ctx))
 		if err != nil {
+			noteStateTook(ctx, o, o.Accounts, account, in.Body.State)
 			return nil, websiteChangeError(err, rejected)
 		}
 		site.State, site.Revision = changed.State, changed.Revision
@@ -571,6 +572,10 @@ func registerWebsites(a huma.API, o Options) {
 		}
 		done, err := o.Wizard.RemoveSite(ctx, in.AccountID, in.Body.ConfirmDomain, in.Body.ExpectedRevision, siteActor(ctx))
 		if err != nil {
+			var failed *wizard.RemoveFailure
+			if errors.As(err, &failed) && failed.Suspended {
+				noteSuspendedForDelete(ctx)
+			}
 			return nil, websiteRemoveError(err)
 		}
 		noteActivityID(ctx, "domain", done.Domain)

@@ -284,17 +284,20 @@ try {
   check("the VM's checks of the temporary user pass", guestStep(`check ${guestDir} ${a.user} ${b.user}`));
 
   console.log("## At most 3 open sign-ins per website and person");
+  // The first sign-in may have ended by now (2 minutes in the proof build):
+  // then a third click opens too, and the one after three open ones is refused.
   const opens = await page.evaluate(async (url) => {
     const out = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4 && out.at(-1)?.status !== 429; i++) {
       const session = await (await fetch("/api/v1/session")).json();
       const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: "{}" });
       out.push({ status: r.status, detail: (await r.json()).detail ?? "" });
     }
     return out;
   }, `/api/v1/websites/sites/${a.id}/databases/phpmyadmin`);
-  console.log(`  three more clicks answered ${opens.map((o) => o.status).join(", ")}`);
-  check("the second and third sign-in open, the fourth is refused with 429 and says why", opens[0].status === 201 && opens[1].status === 201 && opens[2].status === 429 && opens[2].detail.includes("already have 3 phpMyAdmin sign-ins open for this website"), JSON.stringify(opens));
+  console.log(`  more clicks answered ${opens.map((o) => o.status).join(", ")}`);
+  const over = opens.at(-1), within = opens.slice(0, -1);
+  check("the second and third sign-in open, one more than three is refused with 429 and says why", within.length >= 2 && within.every((o) => o.status === 201) && over.status === 429 && over.detail.includes("already have 3 phpMyAdmin sign-ins open for this website"), JSON.stringify(opens));
   const other = await page.evaluate(async (url) => {
     const session = await (await fetch("/api/v1/session")).json();
     return (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": session.csrf_token }, body: "{}" })).status;

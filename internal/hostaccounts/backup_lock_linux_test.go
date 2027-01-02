@@ -247,6 +247,20 @@ func TestCheckLockLooksForLoginFiles(t *testing.T) {
 	}
 }
 
+// The check has one connection to the storage, and every request goes over
+// it, however fast one follows the other. A client that asks for a second one
+// would call a storage that answers "not reached", about once in 400 checks.
+func TestCheckLockStaysOnItsConnection(t *testing.T) {
+	e, _, _ := testEngine(t)
+	for n := range 500 {
+		f := lockedStorage()
+		e.ssh = f.ssh
+		if got := e.CheckLock(context.Background(), lockedTarget(t)); got.State != Locked {
+			t.Fatalf("check %d: %+v", n, got)
+		}
+	}
+}
+
 // A storage where only one kind of file can be deleted is not locked, and
 // the check finds it with names that belong to nothing.
 func TestCheckLockAsksForEveryKindOfFile(t *testing.T) {

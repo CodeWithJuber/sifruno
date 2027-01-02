@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleArrowUp, CircleCheck, ExternalLink, Info, LoaderCircle, RefreshCw, RotateCw, TriangleAlert } from "lucide-react";
+import { CommandLine } from "@/components/command-line";
 import { Disclosure } from "@/components/disclosure";
 import { ProblemAlert } from "@/components/problem-alert";
 import { SettingRow, SettingRows } from "@/components/setting-row";
@@ -9,7 +10,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDateTime, formatRelative } from "@/lib/format";
-import { alreadyRunning, followed, followProblem, getUpdates, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
+import { alreadyRunning, followed, followProblem, getUpdates, helperCommands, helperPatienceMs, helperProblem, helperSilent, installedSentence, keepRun, pollIntervalMs, problemFrom, releaseView, restartPatienceMs, runView, startUpdate, updateDocs, updateLogPath, UpdatesApiError, watching } from "@/lib/updates-api";
 import type { Problem, UpdatesReport } from "@/lib/updates-api";
 import { useShell } from "@/shell/context";
 
@@ -227,9 +228,10 @@ export function Updates() {
       {asking && <Alert variant="info" role="status" data-testid="update-helper-waiting">
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
         <AlertTitle>Waiting for the Panel helper</AlertTitle>
-        <AlertDescription>It does not answer yet, so the panel cannot tell whether an update is running. It may still be starting. This page asks again by itself, and you can update once it answers.</AlertDescription>
+        <AlertDescription>It does not answer yet, so the panel cannot tell whether an update is running. It may still be starting. This page asks again by itself, and you can update once it answers. If it does not answer within 3 minutes, this page says what to run on the server.</AlertDescription>
       </Alert>}
       {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
+      {unsure && model.gaveUp && !running && <HelperCommands />}
 
       {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} tookBack={tookBack} />}
       {model.startProblem && !running && run.kind !== "succeeded" && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
@@ -362,6 +364,17 @@ function ReleaseAction({ report, release, checking, canStart, tookBack, onCheck,
     case "problem":
       return <ProblemAlert problem={release.problem} onRetry={onCheck} retryLabel="Check again" retrying={checking} testId="updates-release-problem" />;
   }
+}
+
+// The panel has no root rights, so it cannot start its own helper: this is the
+// one thing here that has to be done on the server.
+function HelperCommands() {
+  return <div className="flex min-w-0 flex-col gap-3 text-sm" data-testid="update-helper-commands">
+    <div>The panel cannot start the Panel helper itself, because only the helper has root rights. Sign in to the server as root, with SSH or with the console on your hosting company's website, and run this. If an update was started on the server, let it end first. Websites keep running.</div>
+    <CommandLine command={helperCommands.restart} testId="update-helper-restart" />
+    <div>If it still does not answer after a minute, this shows why:</div>
+    <CommandLine command={helperCommands.log} testId="update-helper-log" />
+  </div>;
 }
 
 // An update on its way: the steps this page can see. The server does not

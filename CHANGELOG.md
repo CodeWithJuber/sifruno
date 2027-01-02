@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Updates says what to run when the Panel helper does not answer.** The panel
+  cannot start its helper itself. After 3 minutes the page now shows the command
+  that starts it again on the server, with a button that copies it, and the one
+  that shows why it does not start.
+
 ## [0.9.10] - 2027-01-02
 
 Customers can do more by themselves, and ask you for the rest from inside the

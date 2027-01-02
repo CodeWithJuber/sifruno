@@ -238,13 +238,21 @@ export function followProblem(since: Date): Problem {
   };
 }
 
+// What an admin runs as root when the helper stays silent and no update is on
+// the page. reset-failed first: systemd refuses to start a unit that failed
+// too often, which is how a helper that cannot start ends.
+export const helperCommands = {
+  restart: "systemctl reset-failed sifruno-broker; systemctl restart sifruno-broker",
+  log: "journalctl -u sifruno-broker -n 20 --no-pager",
+} as const;
+
 // What the page says once it has waited long enough for the helper.
 export function helperProblem(report: UpdatesReport, since: Date): Problem {
   const updating = report.run?.state === "running";
   return {
     what: updating ? "The Panel helper has not answered for 10 minutes" : "The Panel helper does not answer",
     why: updating ? "The update restarted it, and it has not come back, so the panel cannot tell how the update went." : "The panel needs it to update the server and to tell whether an update is running.",
-    next: updating ? `On the server, look at the Panel helper with the command under Technical details and read ${updateLogPath}, then press Ask again.` : "On the server, look at the Panel helper with the command under Technical details, then press Ask again.",
+    next: updating ? `On the server, look at the Panel helper with the command under Technical details and read ${updateLogPath}, then press Ask again.` : "Start it again on the server with the command below, then press Ask again.",
     technical: `systemctl status sifruno-broker\nGET ${updatesURL}: no answer from the Panel helper since ${since.toISOString()}`, status: 0,
   };
 }

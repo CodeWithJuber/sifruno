@@ -186,7 +186,8 @@ test("a page that waited long enough for the Panel helper says what to do", () =
   const silent = api.parseUpdatesReport(report({ run_problem: "The Panel helper did not answer." }));
   const problem = api.helperProblem(silent, since);
   assert.equal(problem.what, "The Panel helper does not answer");
-  assert.match(problem.next, /command under Technical details, then press Ask again/);
+  assert.match(problem.next, /on the server with the command below, then press Ask again/);
+  assert.match(api.helperCommands.restart, /^systemctl reset-failed sifruno-broker; systemctl restart sifruno-broker$/, "a unit that failed too often starts only after reset-failed");
   assert.match(problem.technical, /^systemctl status sifruno-broker\nGET \/api\/v1\/updates: .*2026-12-09T09:00:00/);
   const updating = api.helperProblem({ ...silent, run: { state: "running", tag: "v1.3.0" } }, since);
   assert.equal(updating.what, "The Panel helper has not answered for 10 minutes");

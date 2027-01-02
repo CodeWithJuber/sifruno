@@ -665,11 +665,11 @@ On **Customers**, a customer's username opens that customer's own page, at `/cus
 
 **Recent activity** has the last ten changes about the customer, in the words of **Activity**. **All activity** opens that page for this customer alone, changes and sign-ins; the address keeps the customer, and **Show everyone** goes back to the whole list. A customer's part is:
 
-- what its own login and its people changed, and what an admin did while viewing the panel as one of them;
+- what its own login and its people changed, and what an admin did while viewing the panel as the customer;
 - what an admin, a reseller, an API token or the panel itself changed on those logins;
 - what anyone changed on a website the customer has now, also from before it was this customer's.
 
-Changes on a website it no longer has are not in it. Neither are making the login, making a website for it and starting to view the panel as it: the record keeps those without the customer's name. An earlier login of the same username that was removed is not mixed in. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
+Changes on a website it no longer has are not in it. Neither is a change that the record keeps without the customer's name, such as making the login, making a website for it or starting to view the panel as it. If an earlier login with the same username was removed, what it did is left out, except on a website the customer has now. The whole list has all of these. As before, only an admin's own session can read it; a customer, a reseller, an admin who views the panel as a customer, and an API token are refused.
 
 ### More domains on a website
 

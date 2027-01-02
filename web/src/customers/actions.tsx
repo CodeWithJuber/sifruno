@@ -70,7 +70,10 @@ export function useLoginActions(model: CustomersModel, { mine, home, actionsButt
   const [dialog, setDialog] = useState<DialogState>();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [round, setRound] = useState(0);
-  const open = (next: DialogState) => { setDialog(next); setRound((value) => value + 1); setDialogOpen(true); };
+  // One customer's page: the login was removed, so its menu is gone. A Cancel
+  // gives the focus back to the menu as ever.
+  const [removed, setRemoved] = useState(false);
+  const open = (next: DialogState) => { setRemoved(false); setDialog(next); setRound((value) => value + 1); setDialogOpen(true); };
   const [emailing, setEmailing] = useState(false);
   const close = () => setDialogOpen(false);
   // Also when the dialog was closed while the answer was on its way: the link
@@ -113,7 +116,6 @@ export function useLoginActions(model: CustomersModel, { mine, home, actionsButt
   const openPeople = (login: CustomerLogin) => { setPeopleOf(login.username); setPeopleOpen(true); };
   // The setup link shows once; leaving while it is on screen loses it.
   useLeaveGuard(dialogOpen && dialog?.view === "link", "Leave this page? The setup link is shown only once.");
-  const removing = Boolean(onePage) && dialog?.view === "change" && dialog.change.kind === "remove";
 
   // What the row's menu, and View as customer beside it, offer.
   const offered = {
@@ -144,11 +146,11 @@ export function useLoginActions(model: CustomersModel, { mine, home, actionsButt
     {/* The link view keeps the dialog open against a stray click outside, and
         a reseller's against Escape too. */}
     <Dialog open={dialogOpen} disablePointerDismissal={dialog?.view === "link"} onOpenChange={(next) => { if (!next && !emailing && !(mine && dialog?.view === "link")) close(); }} onOpenChangeComplete={(next) => { if (!next) setDialog(undefined); }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-dialog" finalFocus={() => dialog?.view === "link" || removing ? home.current ?? true : true}>
+      <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="customer-dialog" finalFocus={() => dialog?.view === "link" || removed ? home.current ?? true : true}>
         {(dialog?.view === "new" || dialog?.view === "give") && <Fragment key={round}>{listDialog?.(dialog, { open, close, showLink })}</Fragment>}
         {dialog?.view === "change" && <ChangeForm key={round} change={dialog.change} logins={logins ?? []} sites={sites} apply={model.apply} onCancel={close}
           info={loginWebsites(dialog.change.login.websites, model.siteOf)} sitesRead={sitesRead} unowned={model.unownedAfter(dialog.change.login)}
-          onDone={(result) => { if ("setup_link" in result) showLink(result); else close(); }} />}
+          onDone={(result) => { if ("setup_link" in result) { showLink(result); return; } setRemoved(Boolean(onePage) && dialog.change.kind === "remove"); close(); }} />}
         {dialog?.view === "profile" && <ProfileForm key={round} login={dialog.login} save={model.saveProfile} onDone={close} onCancel={close} />}
         {dialog?.view === "reseller" && list && <ResellerForm key={round} login={dialog.login} under={underOf(dialog.login)} capacity={list.capacity} save={model.saveReseller} onDone={close} onCancel={close} />}
         {dialog?.view === "reseller-stays" && <ResellerStays username={dialog.login.username} under={underOf(dialog.login)} onShow={() => { onShowCustomers(dialog.login.username); close(); }} onClose={close} />}

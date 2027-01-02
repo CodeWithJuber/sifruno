@@ -109,6 +109,15 @@ async function context(viewport = { width: 1440, height: 900 }) {
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   // Refusals are what this proof checks; the browser logs each one.
   page.on("console", (m) => { if (m.type() === "error" && !/\b(401|403|404|409|422|429)\b/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  // A page asks again by itself after these, so the transcript says why it waited.
+  page.on("response", async (r) => {
+    if (r.request().method() !== "GET") return;
+    const files = /\/files$/.test(new URL(r.url()).pathname);
+    if (r.status() !== 409 && r.status() < (files ? 400 : 500)) return;
+    const why = await r.json().then((v) => v.detail, () => "");
+    console.log(`  the panel answered ${r.status()} to GET ${new URL(r.url()).pathname}: ${String(why ?? "").slice(0, 200)}`);
+  });
+  page.on("requestfailed", (r) => { if (/\/files$/.test(new URL(r.url()).pathname)) console.log(`  the browser gave up on GET ${new URL(r.url()).pathname}: ${r.failure()?.errorText}`); });
   return { ctx, page };
 }
 
@@ -452,8 +461,25 @@ try {
     const row = await choose("hello.html");
     check("the backup opens at the website's folder", (await cust.getByTestId("backup-files-current").innerText()).trim() === "public_html");
     await cust.screenshot({ path: join(outDir, "1440-customer-browse-backup.png") });
+    // The website's folder is refused once, in the browser only: the dialog
+    // says why, and Look again reads it from the server.
+    const listing = (url) => url.pathname === files && url.searchParams.get("path") === "public_html";
+    await cust.route(listing, (r) => r.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ title: "Forbidden", status: 403, detail: "Refused once by the proof." }) }));
     await row.getByTestId("backup-file-choose").click();
-    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 });
+    const unread = cust.getByTestId("restore-item-unread");
+    await unread.waitFor({ timeout: 60_000 });
+    check("a website that cannot be looked at says why", (await unread.innerText()).includes("Refused once by the proof."), (await unread.innerText()).slice(0, 300));
+    await cust.screenshot({ path: join(outDir, "1440-customer-restore-unread.png") });
+    await cust.unroute(listing);
+    await unread.getByRole("button", { name: "Look again" }).click();
+    await cust.locator('[data-testid="restore-item-now"][data-state="there"]').waitFor({ timeout: 60_000 }).catch(async (error) => {
+      console.log(`  the dialog says: ${(await unread.innerText().catch(() => "no reason")).slice(0, 600)}`);
+      // What the page was given: a listing it cannot use has no status to show.
+      const got = await call(cust, "GET", `${files}?path=public_html`);
+      console.log(`  the website's folder, asked for again: HTTP ${got.status} ${got.text.slice(0, 1500)}`);
+      throw error;
+    });
+    check("Look again shows it, and the reason is gone", (await unread.count()) === 0);
     // The panel keeps a size on one line with a no-break space.
     const both = `${await cust.getByTestId("restore-item-then").innerText()} | ${await cust.getByTestId("restore-item-now").innerText()}`.replaceAll("\u00a0", " ");
     check("the preview shows the backup's file beside the website's", both.startsWith("14 B, changed ") && both.includes("| 8 B, changed "), both);

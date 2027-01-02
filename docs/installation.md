@@ -897,7 +897,7 @@ A website has either an app or its PHP pages. If you delete `.sifruno-container`
 
 ### Update Sifruno
 
-An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
+An update installs a newer release over this one, the way an install does: get.sh downloads the release from GitHub, checks the tarball's SHA-256 and every file against its `SHA256SUMS`, and only then runs the release's `install.sh`. Websites, databases, accounts and the panel's settings stay. The broker and the panel restart, so the panel may not answer for a minute or two; websites keep running. On a server that hosts email, an update that changes the mail server or its settings, as the one to 0.9.8 does, stops it once: about ten seconds for settings on a small server. Other mail servers send again what they could not deliver meanwhile. `/usr/local/lib/sifruno/bin/sifruno --version` prints the release this server runs.
 
 #### From the panel
 

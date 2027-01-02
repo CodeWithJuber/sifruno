@@ -5,9 +5,9 @@
 # quota, a link to /etc/shadow in the home cannot be read through it, an
 # edit of index.php changes what the site serves, and a delete of a folder
 # with links inside leaves the links' targets alone. A folder is packed into
-# a .zip, unpacked and copied; what is deleted into the
-# trash is put back, never over a name that is there, and emptied; and archives made to climb out of their
-# folder, to go through a link or to fill the disk get nowhere. Prints
+# a .zip, unpacked and copied. What is deleted into the trash is put back,
+# never over a name that is there, and emptied. Archives made to climb out of
+# their folder, to go through a link or to fill the disk get nowhere. Prints
 # PASS/FAIL per check.
 # shellcheck disable=SC2317 # the helpers are called through check
 set -uo pipefail
@@ -111,9 +111,8 @@ echo
 echo "## 3. The helper runs as the site's user, in its slice, with no new privileges"
 mkfifo "$work/slow"
 chown sifpanel "$work/slow"
-# The upload's bytes arrive after a pause, so the helper waits for them and
-# can be looked at while it runs.
-(sleep 8; head -c 1048576 /dev/urandom) > "$work/slow" &
+# The upload's bytes arrive once the helper was looked at, or after 30 seconds.
+(for _ in $(seq 1 150); do [ -e "$work/seen" ] && break; sleep 0.2; done; head -c 1048576 /dev/urandom) > "$work/slow" &
 writer=$!
 drive files-upload --id "$id" --file-path slow.bin --from "$work/slow" --size 1048576 > "$work/slow.json" 2>&1 &
 upload=$!
@@ -139,6 +138,7 @@ if [ -n "$pid" ]; then
 else
   fail "the helper was seen running"
 fi
+touch "$work/seen"
 wait "$writer"
 wait "$upload"
 check "the paused upload finished" bash -c "grep -q '\"name\": \"slow.bin\"' $work/slow.json"

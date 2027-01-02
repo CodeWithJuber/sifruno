@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -241,10 +242,13 @@ func TestTrashHostileContents(t *testing.T) {
 	os.Symlink(outside, filepath.Join(trash, "1700000000-00000000000000aa"))
 	write(t, filepath.Join(trash, "junk"), "x", 0o644)
 	// A record whose data is a link: the link is put back, not followed.
+	// A folder's size is the record's word: one no browser can read exactly
+	// is not listed, as it would keep the panel from showing the others.
+	huge := item(31, `{"path":"huge","type":"folder","size":9007199254740992}`, func(p string) error { return os.Mkdir(p, 0o755) })
 	link := item(30, rec("back"), func(p string) error { return os.Symlink(outside, p) })
 
 	list := listTrash(t, home)
-	if len(list.Items) != 2 || list.Skipped != len(bad)+4 {
+	if len(list.Items) != 2 || list.Skipped != len(bad)+5 || slices.ContainsFunc(list.Items, func(i TrashItem) bool { return i.ID == huge }) {
 		t.Fatalf("list %+v", list)
 	}
 	for _, i := range list.Items {

@@ -238,7 +238,7 @@ func removeAny(parent int, name string, b *budget) string {
 func sizeOf(parent int, name string, st *unix.Stat_t) (int64, bool) {
 	switch st.Mode & unix.S_IFMT {
 	case unix.S_IFREG:
-		return st.Size, false
+		return min(st.Size, maxTrashSize), false
 	case unix.S_IFDIR:
 	default:
 		return 0, false
@@ -405,7 +405,7 @@ func readItem(trash int, id string) (int, TrashItem, bool) {
 	switch held.Mode & unix.S_IFMT {
 	case unix.S_IFDIR:
 	case unix.S_IFREG:
-		i.Size, i.Partial = held.Size, false
+		i.Size, i.Partial = min(held.Size, maxTrashSize), false
 	default:
 		i.Size, i.Partial = 0, false
 	}

@@ -49,7 +49,9 @@ const (
 	trashData    = "data"
 	trashInfo    = "info.json"
 	maxTrashInfo = 8 << 10
-	maxTrashSize = 1 << 62
+	// maxTrashSize is the largest whole number a browser reads exactly; one
+	// item over it would keep the panel from showing the whole list.
+	maxTrashSize = 1<<53 - 1
 )
 
 // TrashItem is one thing in the trash. Path is where it was, relative to

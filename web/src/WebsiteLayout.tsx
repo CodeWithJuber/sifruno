@@ -16,7 +16,7 @@ import { copyWebsiteRoute, makesWebsites } from "@/lib/auth-api";
 import { formatNumber } from "@/lib/format";
 import { phpSettingsRoutes } from "@/lib/php-settings-api";
 import { containerRoutes } from "@/lib/website-container";
-import { wordPressUpdateRoute, wordPressUpdatesRoute } from "@/lib/wordpress-updates-api";
+import { canCheckWordPress, wordPressUpdateRoute } from "@/lib/wordpress-updates-api";
 import { afterDeleteBackups, afterDeleteTechnical } from "@/lib/delete-website";
 import { emailViewFor } from "@/lib/email-page";
 import { wordpressEmailNote } from "@/lib/website-email";
@@ -388,8 +388,8 @@ export function WebsiteOverviewTab() {
   const attention = needsAttention(healthChecklist(site, { data: usage, failed: usageFailed }, { data: backups, failed: backupsFailed }, undefined, viewer.restricted, canFiles, !toolsOff.includes("backups")));
   const canResources = !partly && viewer.can("GET /api/v1/websites/sites/{account_id}/resource-use");
   const resources = useResourceUse(site.account_id, canResources);
-  // The update check runs WP-CLI as the website's user: an admin's, on a live WordPress website.
-  const canCheckUpdates = site.kind === "wordpress" && site.state === "active" && !viewer.restricted && viewer.can(wordPressUpdatesRoute);
+  // The update check runs WP-CLI as the website's user, on a live WordPress website.
+  const canCheckUpdates = canCheckWordPress(site, viewer, toolsOff);
   // A copy says what is held on it to everybody who has it.
   const makes = makesWebsites(viewer.session) && viewer.can(copyWebsiteRoute);
   const canHaveCopy = site.kind === "wordpress" && site.state === "active";

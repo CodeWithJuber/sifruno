@@ -106,7 +106,7 @@ test("numbers, times and lines read plainly", () => {
   assert.match(api.runningLine({ kind: "backup", started_at: "2026-11-23T22:30:00Z", actor: "scheduler" }, "UTC"), /^A backup is running\. Started by the nightly schedule/);
   // The panel's own sessions are recorded as local-operator, which names no person.
   assert.match(api.runningLine({ kind: "drill", started_at: "2026-11-23T22:30:00Z", actor: "local-operator" }, "UTC"), /^A restore test is running\. Started by an admin at /);
-  assert.deepEqual(["scheduler", "local-operator", "", "owner"].map(api.actorLabel), ["the nightly schedule", "an admin", "an admin", "owner"]);
+  assert.deepEqual(["scheduler", "local-operator", "", "owner", "customer:alice"].map(api.actorLabel), ["the nightly schedule", "an admin", "an admin", "owner", "alice"]);
   assert.equal(api.kindLabel.drill, "Restore test");
   assert.equal(api.resultTechnical({ step: "copy", detail: "cp: cannot create", snapshot: snapshotId }), `step: copy\ncp: cannot create\nbackup id: ${snapshotId}`);
 });

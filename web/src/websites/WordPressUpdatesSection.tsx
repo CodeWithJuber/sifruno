@@ -6,11 +6,14 @@ import { SectionHeader } from "@/components/section-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusLight } from "@/components/ui/status-light";
-import { getSiteBackups, pollIntervalMs, startWordPressUpdate, whatFailed as backupWhatFailed } from "@/lib/site-backups-api";
+import { getSiteBackups, jobFailure, pollIntervalMs, startWordPressUpdate, whatFailed as backupWhatFailed } from "@/lib/site-backups-api";
 import type { JobResult, RunningJob } from "@/lib/site-backups-api";
-import { checkingLabel, checkWordPressUpdates, newestCore, updateList, updateParts, updatesSummary, updatingLabel, whatFailed } from "@/lib/wordpress-updates-api";
+import { afterUpdateWords, checkingLabel, checkWordPressUpdates, newestCore, updateList, updateParts, updatesSummary, updatingLabel, whatFailed } from "@/lib/wordpress-updates-api";
 import type { WordPressUpdate, WordPressUpdates } from "@/lib/wordpress-updates-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
+import { hostLabel, nextStepFor, serverWordsForCustomer } from "@/lib/your-host";
+import { useShell } from "@/shell/context";
+import { usePlanToolsOff } from "./plan-tools";
 import type { Problem } from "./state";
 import { problemFrom, useHostName } from "./state";
 
@@ -20,25 +23,31 @@ import { problemFrom, useHostName } from "./state";
 // minute, so it runs only when asked, one at a time; a check still on its
 // way when the page goes is cancelled.
 //
-// An admin who may update gets "Update all" after a check: the server backs
-// the website up, updates every part the check listed, and asks for the
+// Who may update gets "Update all" after a check: the server backs the
+// website up, updates every part the check listed, and asks for the
 // home page again (sitebackups.UpdateWordPress). The job runs in the
 // website's backup slot, so the page follows it on the website's backups
 // and shows its result here; leaving the page stops only the following.
-// onEnded: the job made a backup and changed the website's files, so the
-// page reads what it shows of both again.
+// A customer, its people and its reseller have it too, where the website's
+// plan has it (canCheckWordPress); what only an admin can do is then said of
+// the host. onEnded: the job made a backup and changed the website's files,
+// so the page reads what it shows of both again.
 
 const sectionClass = "rounded-lg border border-border bg-card flex flex-col gap-3 p-4 md:p-5";
 
 export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: WebsiteDetail; canUpdate: boolean; onEnded: () => void }) {
   const ids = useId();
   const hostName = useHostName();
+  const { viewer } = useShell();
+  const restricted = viewer.restricted;
+  const canRestore = viewer.can("POST /api/v1/websites/sites/{account_id}/backups/restore") && !usePlanToolsOff().includes("backups");
+  const words = afterUpdateWords(canRestore, hostLabel(hostName));
   const [answer, setAnswer] = useState<WordPressUpdates>();
   const [problem, setProblem] = useState<Problem>();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState("");
   const running = useRef<AbortController | null>(null);
-  const update = useUpdate(site, hostName, onEnded);
+  const update = useUpdate(site, { restricted, hostName, words }, onEnded);
   useEffect(() => () => running.current?.abort(), []);
   // Another website on the same page: what was found was for the last one.
   useEffect(() => { running.current?.abort(); setAnswer(undefined); setProblem(undefined); setSaid(""); }, [site.account_id]);
@@ -56,7 +65,7 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
       setSaid(`${updatesSummary(found)}.`);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setProblem(problemFrom(error, whatFailed, false, hostName));
+      setProblem(problemFrom(error, whatFailed, restricted, hostName));
       setSaid("");
     } finally {
       if (running.current === controller) { running.current = null; setBusy(false); }
@@ -66,6 +75,8 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
   const core = answer ? newestCore(answer) : undefined;
   const due = answer !== undefined && updatesSummary(answer) !== "Up to date";
   const updating = update.phase !== "idle";
+  // Without a backup the backup itself failed, and nothing was updated.
+  const stopped = update.result?.status === "failed" && !update.result.snapshot ? jobFailure(update.result, hostLabel(hostName)) : undefined;
   return <section className={sectionClass} aria-labelledby={`${ids}-heading`} aria-busy={busy} data-testid="wordpress-updates">
     <SectionHeader id={`${ids}-heading`} title="WordPress updates" level={3} actions={<Button variant="outline" size="sm" onClick={run} disabled={busy || updating} data-testid="wordpress-updates-check">
       {busy && <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
@@ -81,9 +92,12 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
     </p>
     {update.problem && <ProblemAlert problem={update.problem} testId="wordpress-update-problem" />}
     {update.result && <div className="flex flex-col gap-2">
-      <ResultAlert result={update.result} timezone={update.timezone} testId="wordpress-update-result" />
+      <ResultAlert result={restricted ? { ...update.result, message: serverWordsForCustomer(update.result.message, hostName) } : update.result} timezone={update.timezone} testId="wordpress-update-result" />
       {update.result.status === "failed" && update.result.snapshot && <p className="text-sm text-foreground" data-testid="wordpress-update-restore">
-        The backup taken just before the update is listed first on the Backups page. Restore it there to put the website back as it was.
+        {words.failed}
+      </p>}
+      {stopped && <p className="text-sm text-foreground" data-testid="wordpress-update-next">
+        <span className="font-medium">Next step:</span> {nextStepFor(restricted, stopped.adminNext, stopped.customerNext)}
       </p>}
     </div>}
     {answer && !problem && <div className="flex flex-col gap-3" data-testid="wordpress-updates-result" data-due={String(due)}>
@@ -107,7 +121,7 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
         <ul className="m-0 flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel backs the website up first. If the backup fails, nothing is updated.</li>
           <li>Visitors may see a short maintenance message while WordPress updates.</li>
-          <li>If the home page stops answering afterwards, the panel says so, and the backup taken just before can be restored on the Backups page.</li>
+          <li>{words.dialog}</li>
         </ul>
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="outline" />} data-testid="wordpress-update-cancel">Cancel</DialogClose>
@@ -118,17 +132,16 @@ export function WordPressUpdatesSection({ site, canUpdate, onEnded }: { site: We
   </section>;
 }
 
-const lostResult: Problem = {
+const lostResult: Omit<Problem, "next"> = {
   what: "The update's result was not recorded.",
   why: "The update stopped without a result, usually because the panel restarted while it ran. Some parts may have been updated.",
-  next: "Open the website to check it, then check for updates again. The backup taken just before the update is on the Backups page.",
   technical: "GET backups: running is empty and last_update is older than the job this page started",
   status: 0,
 };
 
 // The update job: start it, then read the website's backups until the job
 // is done and its result is there.
-function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: () => void) {
+function useUpdate(site: WebsiteDetail, reader: { restricted: boolean; hostName: string | undefined; words: ReturnType<typeof afterUpdateWords> }, onEnded: () => void) {
   const [confirm, setConfirm] = useState(false);
   const [phase, setPhase] = useState<"idle" | "starting" | "running">("idle");
   const [result, setResult] = useState<JobResult>();
@@ -149,7 +162,7 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: (
       // without one (the panel restarted while it ran).
       const last = backups.last_update;
       if (last && Date.parse(last.started_at) >= Date.parse(job.started_at)) setResult(last);
-      else setProblem(lostResult);
+      else setProblem({ ...lostResult, next: reader.words.lost });
       onEnded();
       return;
     }
@@ -170,8 +183,8 @@ function useUpdate(site: WebsiteDetail, hostName: string | undefined, onEnded: (
       if (controller.signal.aborted) return;
       // Once started, the job runs on whatever this page could read.
       setProblem(started
-        ? { ...problemFrom(error, "The update's progress could not be read.", false, hostName), what: "The update's progress could not be read.", next: "The update keeps running on the server. Open the Backups page to see when it ends." }
-        : problemFrom(error, backupWhatFailed.update, false, hostName));
+        ? { ...problemFrom(error, "The update's progress could not be read.", reader.restricted, reader.hostName), what: "The update's progress could not be read.", next: reader.words.follow }
+        : problemFrom(error, backupWhatFailed.update, reader.restricted, reader.hostName));
     } finally {
       if (job.current === controller) { job.current = null; setPhase("idle"); }
     }

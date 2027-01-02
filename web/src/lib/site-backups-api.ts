@@ -588,7 +588,7 @@ export function parseOldWebsites(v: unknown): OldWebsites | undefined {
 
 // ---- Errors -----------------------------------------------------------------
 
-export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "putBack" | "exportStatus" | "export";
+export type Operation = "storage" | "saveStorage" | "openStorage" | "copyServer" | "oldWebsites" | "restoreOld" | "showPassword" | "confirmPassword" | "list" | "backup" | "drill" | "restore" | "files" | "restoreFile" | "update" | "live" | "putLive" | "putBack" | "keepAsItIs" | "exportStatus" | "export";
 
 export const whatFailed: Record<Operation, string> = {
   storage: "The backup storage settings could not be loaded.",
@@ -609,6 +609,7 @@ export const whatFailed: Record<Operation, string> = {
   live: "How putting a test copy live goes could not be read.",
   putLive: "The test copy was not put live.",
   putBack: "The website was not put back.",
+  keepAsItIs: "Nothing was written down about the website.",
   exportStatus: "The cPanel backup file's state could not be loaded.",
   export: "The cPanel backup file was not started.",
 };
@@ -647,7 +648,7 @@ function serverTechnical(problem: ObjectValue): string {
 function explain(operation: Operation, status: number, detail: string): { why: string; next: string; customerNext?: string; internal?: string } {
   const read = operation === "storage" || operation === "list" || operation === "files" || operation === "oldWebsites" || operation === "exportStatus" || operation === "live";
   // Each of these refusals says what to do about it.
-  if ((operation === "putLive" || operation === "putBack") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
+  if ((operation === "putLive" || operation === "putBack" || operation === "keepAsItIs") && detail && status >= 403 && status <= 422) return { why: detail, next: "" };
   switch (status) {
     case 401: return { why: "Your sign-in has ended.", next: "Sign in again, then try again." };
     case 403: return { why: detail || "The panel refused the request because the session or page origin did not match.", next: "Reload the page, sign in if asked, and try again." };
@@ -922,15 +923,20 @@ export type LivePhase = "checking" | "backup" | "filling" | "restoring";
 // as it was again, or it could not be put back yet and is closed to visitors, or
 // may be. live with status failed: visitors see the copy or a part of it, and the
 // message says what is wrong with it. put_back: startPutBack puts it back.
+// no_way_back: it is not whole either, and nothing here can put it back.
 export type LiveWebsite = "live" | "unchanged" | "restored" | "closed";
 // The copy is "" for a reader who does not have it.
 export interface LiveJob { phase: LivePhase; started_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat; snapshot?: string }
+// What is not back yet; none: nothing was replaced, and it only has to be opened.
+export type PutBackWhat = "both" | "files" | "database" | "none";
 export interface LiveResult {
   status: "succeeded" | "failed"; website: LiveWebsite; started_at: string; finished_at: string; copy_account_id: string; copy_domain: string; what: LiveWhat;
-  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean; put_back?: boolean;
+  snapshot?: string; version?: string; message: string; next?: string; detail?: string; update_database?: boolean; unread?: boolean; rules?: boolean;
+  put_back?: boolean; put_back_what?: PutBackWhat; only_by_hand?: boolean; no_way_back?: boolean;
 }
 export interface PutLive { configured: boolean; running: LiveJob | null; last: LiveResult | null }
 
+const putBackWhats: readonly string[] = ["both", "files", "database", "none"];
 const livePhases: readonly string[] = ["checking", "backup", "filling", "restoring"];
 const liveWebsites: readonly string[] = ["live", "unchanged", "restored", "closed"];
 const liveOf = (v: ObjectValue) => date(v.started_at) && (v.copy_account_id === "" || validAccountId(v.copy_account_id)) && text(v.copy_domain) && v.copy_domain.length <= 253
@@ -945,11 +951,12 @@ function parseLiveJob(v: unknown): LiveJob | null | undefined {
 function parseLiveResult(v: unknown): LiveResult | null | undefined {
   if (v === null || v === undefined) return null;
   if (!object(v) || !liveOf(v) || (v.status !== "succeeded" && v.status !== "failed") || !text(v.website) || !liveWebsites.includes(v.website) || v.status === "succeeded" && v.website !== "live" || !date(v.finished_at) || !text(v.message) || !v.message) return undefined;
-  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules) || !optionalBool(v.put_back)) return undefined;
+  if (!optionalText(v.version, 40) || !optionalText(v.next) || !optionalText(v.detail) || !optionalBool(v.update_database) || !optionalBool(v.unread) || !optionalBool(v.rules) || !optionalBool(v.put_back) || !optionalBool(v.only_by_hand) || !optionalBool(v.no_way_back) || v.put_back_what !== undefined && !putBackWhats.includes(v.put_back_what as string)) return undefined;
   return {
     status: v.status, website: v.website as LiveWebsite, started_at: v.started_at as string, finished_at: v.finished_at, copy_account_id: v.copy_account_id as string, copy_domain: v.copy_domain as string, what: v.what as LiveWhat,
     ...(v.snapshot ? { snapshot: v.snapshot as string } : {}), ...(v.version ? { version: v.version as string } : {}), message: v.message, ...(v.next ? { next: v.next as string } : {}), ...(v.detail ? { detail: v.detail as string } : {}),
     ...(v.update_database ? { update_database: true } : {}), ...(v.unread ? { unread: true } : {}), ...(v.rules ? { rules: true } : {}), ...(v.put_back ? { put_back: true } : {}),
+    ...(v.put_back_what ? { put_back_what: v.put_back_what as PutBackWhat } : {}), ...(v.only_by_hand ? { only_by_hand: true } : {}), ...(v.no_way_back ? { no_way_back: true } : {}),
   };
 }
 
@@ -987,16 +994,26 @@ export async function startPutLive(live: LiveSite, copy: LiveSite, what: LiveWha
 // live is the website as the page loaded it, and seen how the last result said it
 // was: one that opened since then has people on it, so the server refuses.
 export async function startPutBack(live: LiveSite, seen: LiveWebsite, typed: string, options: { signal?: AbortSignal } = {}): Promise<LiveJob> {
-  if (!validAccountId(live.account_id)) throw notAWebsite("putBack");
-  const mismatch = checkConfirmDomain(live.domain, typed);
-  if (mismatch) throw notSent("putBack", mismatch, "the typed domain is not the website's");
-  const url = `${putLiveURL(live.account_id)}-undo`;
-  const csrf = await csrfToken("putBack", options.signal);
-  const body = { confirm_domain: live.domain, expected_revision: live.revision, expected_website: seen };
-  const value = await request("putBack", url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal });
+  const { value, url } = await askPutBack("putBack", live, { expected_website: seen }, typed, options);
   const running = object(value) ? parseLiveJob(value.running) : undefined;
   if (!running) throw unexpected("putBack", `POST ${url}`);
   return running;
+}
+
+// Leaves an open website that was not put back as it is now, for good.
+export async function keepAsItIs(live: LiveSite, typed: string, options: { signal?: AbortSignal } = {}): Promise<void> {
+  const { value, url } = await askPutBack("keepAsItIs", live, { expected_website: "live", keep: true }, typed, options);
+  if (!object(value) || value.running !== null) throw unexpected("keepAsItIs", `POST ${url}`);
+}
+
+async function askPutBack(operation: "putBack" | "keepAsItIs", live: LiveSite, how: { expected_website: LiveWebsite; keep?: true }, typed: string, options: { signal?: AbortSignal }): Promise<{ value: unknown; url: string }> {
+  if (!validAccountId(live.account_id)) throw notAWebsite(operation);
+  const mismatch = checkConfirmDomain(live.domain, typed);
+  if (mismatch) throw notSent(operation, mismatch, "the typed domain is not the website's");
+  const url = `${putLiveURL(live.account_id)}-undo`;
+  const csrf = await csrfToken(operation, options.signal);
+  const body = { confirm_domain: live.domain, expected_revision: live.revision, ...how };
+  return { value: await request(operation, url, { method: "POST", body, csrf, timeoutMs: readTimeoutMs, signal: options.signal }), url };
 }
 
 // ---- Download as a cPanel backup ------------------------------------------

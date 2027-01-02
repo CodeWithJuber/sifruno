@@ -14,9 +14,9 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { dateLabel } from "@/lib/api";
 import { putLiveRoute, readPutLiveRoute, undoPutLiveRoute } from "@/lib/auth-api";
-import { afterNotes, backupAnchor, cannotGoLive, concerns, copiesToPutLive, liveSteps, liveWebsite, liveWhats, lostWith, noStorageTitle, noStorageWhy, putBackButton, putBackText, putButton, resultTechnical, resultTitle, showsResult, visitorsNow, wayBack, whatHappens } from "@/lib/put-live";
+import { afterNotes, backupAnchor, canKeep, cannotGoLive, concerns, copiesToPutLive, keepButton, keepText, liveSteps, liveWebsite, liveWhats, lostWith, notWhole, noStorageTitle, noStorageWhy, putBackButton, putBackText, putButton, resultTechnical, resultTitle, showsResult, visitorsNow, wayBack, whatHappens } from "@/lib/put-live";
 import type { Named } from "@/lib/put-live";
-import { checkConfirmDomain, getPutLive, pollIntervalMs, startPutBack, startPutLive } from "@/lib/site-backups-api";
+import { checkConfirmDomain, getPutLive, keepAsItIs, pollIntervalMs, startPutBack, startPutLive } from "@/lib/site-backups-api";
 import type { LiveJob, LiveResult, LiveWhat, PutLive } from "@/lib/site-backups-api";
 import { getWebsite } from "@/lib/websites-api";
 import type { WebsiteDetail } from "@/lib/websites-api";
@@ -42,7 +42,7 @@ export function usePutLive(site: WebsiteDetail, enabled: boolean, onEnded: () =>
   const on = enabled && viewer.can(readPutLiveRoute);
   const read = useRead<PutLive>(undefined, (signal) => getPutLive(live.account_id, { signal }), "How putting a test copy live goes could not be read.", on);
   const { text: announcement, announcer } = useAnnouncer();
-  const data = read.data, running = Boolean(data?.running), looksAgain = Boolean(data?.last?.put_back);
+  const data = read.data, running = Boolean(data?.running), looksAgain = notWhole(data?.last);
   const wasRunning = useRef(false);
   const ended = useRef(onEnded);
   ended.current = onEnded;
@@ -72,10 +72,10 @@ export function usePutLive(site: WebsiteDetail, enabled: boolean, onEnded: () =>
 export type PutLiveState = ReturnType<typeof usePutLive>;
 
 // The button, for one copy. Its words are the same on both pages; who reads the
-// page aloud hears which copy. Not while the live website can still be put back
-// from an earlier one: the result beside it has the button for that.
+// page aloud hears which copy. Not while the live website is not whole after an
+// earlier one: the result beside it says what to do about that.
 export function PutLiveButton({ copy, state, onOpen }: { copy: Named; state: PutLiveState; onOpen: (copy: Named) => void }) {
-  return <Button variant="outline" size="sm" disabled={!state.data || Boolean(state.running) || state.data.last?.website === "closed" || state.data.last?.put_back === true} focusableWhenDisabled onClick={() => onOpen(copy)} data-testid="put-live-open">
+  return <Button variant="outline" size="sm" disabled={!state.data || Boolean(state.running) || state.data.last?.website === "closed" || notWhole(state.data.last)} focusableWhenDisabled onClick={() => onOpen(copy)} data-testid="put-live-open">
     Put this copy live<span className="sr-only">: <bdi translate="no">{copy.domain}</bdi></span>
   </Button>;
 }
@@ -126,7 +126,7 @@ function Running({ job, live }: { job: LiveJob; live: string }) {
 
 function Result({ last, live, state }: { last: LiveResult; live: Named; state: PutLiveState }) {
   const { viewer } = useShell();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<"back" | "keep">();
   const hostName = useHostName();
   const noBackups = usePlanToolsOff().includes("backups");
   const words = (text: string) => viewer.restricted ? serverWordsForCustomer(text, hostName) : text;
@@ -146,36 +146,37 @@ function Result({ last, live, state }: { last: LiveResult; live: Named; state: P
         <div className="text-xs">Ended {dateLabel(last.finished_at)}.</div>
       </div>
       {ok && back && <div data-testid="put-live-back">{wayBack(live.domain)}</div>}
-      {back && (noBackups ? <div>{onlyYourHostCan(last.put_back ? "put the website back" : "restore that backup", hostName)}</div> : <div className="flex flex-wrap gap-2">
-        {last.put_back && viewer.can(undoPutLiveRoute) && <Button variant="outline" size="sm" onClick={() => setAsking(true)} data-testid="put-back-open">{putBackButton}</Button>}
-        <Link to="/websites/sites/$accountId/backups" params={{ accountId: live.account_id }} hash={backupAnchor(back)} className={linkButton("outline", "", "sm")} data-testid="put-live-open-backup">Open that backup</Link>
+      {back && (noBackups ? <div>{onlyYourHostCan(last.put_back ? "put the website back" : last.no_way_back ? "restore a backup" : "restore that backup", hostName)}</div> : <div className="flex flex-wrap gap-2">
+        {last.put_back && viewer.can(undoPutLiveRoute) && <Button variant="outline" size="sm" onClick={() => setAsking("back")} data-testid="put-back-open">{putBackButton}</Button>}
+        {canKeep(last) && viewer.can(undoPutLiveRoute) && <Button variant="outline" size="sm" onClick={() => setAsking("keep")} data-testid="keep-open">{keepButton}</Button>}
+        <Link to="/websites/sites/$accountId/backups" params={{ accountId: live.account_id }} hash={last.no_way_back ? undefined : backupAnchor(back)} className={linkButton("outline", "", "sm")} data-testid="put-live-open-backup">{last.no_way_back ? "Open its backups" : "Open that backup"}</Link>
       </div>)}
       {technical && <Disclosure label="Technical details" technical bodyClassName="bg-card">{technical}</Disclosure>}
-      <PutBackDialog open={asking} last={last} state={state} onClose={() => setAsking(false)} />
+      <PutBackDialog asking={asking} last={last} state={state} onClose={() => setAsking(undefined)} />
     </AlertDescription>
   </Alert>;
 }
 
-// Asks for the website to be put back again. The website is read when the dialog
+// Asks for the website to be put back again, or to stay as it is. The website is read when the dialog
 // opens: the page can be its copy's, and older than what a restore changed.
-function PutBackDialog({ open, last, state, onClose }: { open: boolean; last: LiveResult; state: PutLiveState; onClose: () => void }) {
+function PutBackDialog({ asking, last, state, onClose }: { asking?: "back" | "keep"; last: LiveResult; state: PutLiveState; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  return <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+  return <Dialog open={asking !== undefined} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
     <DialogContent showCloseButton={false} className="sm:max-w-lg" data-testid="put-back-dialog">
-      {open && <PutBackForm last={last} state={state} field={field} busy={busy} setBusy={setBusy} onClose={onClose} />}
+      {asking && <PutBackForm keep={asking === "keep"} last={last} state={state} field={field} busy={busy} setBusy={setBusy} onClose={onClose} />}
     </DialogContent>
   </Dialog>;
 }
 
-function PutBackForm({ last, state, field, busy, setBusy, onClose }: { last: LiveResult; state: PutLiveState; field: RefObject<HTMLInputElement | null>; busy: boolean; setBusy: (busy: boolean) => void; onClose: () => void }) {
+function PutBackForm({ keep, last, state, field, busy, setBusy, onClose }: { keep: boolean; last: LiveResult; state: PutLiveState; field: RefObject<HTMLInputElement | null>; busy: boolean; setBusy: (busy: boolean) => void; onClose: () => void }) {
   const ids = useId();
   const live = state.live;
   const read = useRead<WebsiteDetail>(undefined, (signal) => getWebsite(live.account_id, { signal }), `The website ${live.domain} could not be loaded.`);
   const change = useChange<"start">();
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string>();
-  const { lines, lost } = putBackText(last, live.domain);
+  const { lines, lost } = keep ? { lines: [keepText(live.domain)], lost: "" } : putBackText(last, live.domain);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy || !read.data) return;
@@ -183,7 +184,11 @@ function PutBackForm({ last, state, field, busy, setBusy, onClose }: { last: Liv
     if (mismatch) { setError(mismatch); field.current?.focus(); return; }
     setBusy(true);
     const target = read.data;
-    const started = await change.run("start", "The website was not put back.", () => startPutBack(target, last.website, typed), (running) => {
+    const started = keep ? await change.run("start", "Nothing was written down about the website.", () => keepAsItIs(target, typed), () => {
+      state.announcer.say("status", `${live.domain} stays as it is.`);
+      void state.retry();
+      return "";
+    }) : await change.run("start", "The website was not put back.", () => startPutBack(target, last.website, typed), (running) => {
       state.replace({ configured: state.data?.configured ?? true, running, last });
       state.announcer.say("status", `${live.domain} is being put back.`);
       return "";
@@ -194,7 +199,7 @@ function PutBackForm({ last, state, field, busy, setBusy, onClose }: { last: Liv
   const failed = change.failed("start");
   return <form className="contents" method="post" noValidate onSubmit={(event) => void submit(event)} data-testid="put-back-form">
     <DialogHeader>
-      <DialogTitle className="leading-snug wrap-anywhere">Put <bdi translate="no">{live.domain}</bdi> back</DialogTitle>
+      <DialogTitle className="leading-snug wrap-anywhere">{keep ? <>Keep <bdi translate="no">{live.domain}</bdi> as it is</> : <>Put <bdi translate="no">{live.domain}</bdi> back</>}</DialogTitle>
       <DialogDescription className="text-start wrap-anywhere">{lines.join(" ")}</DialogDescription>
     </DialogHeader>
     {lost && <Alert variant="warning" data-testid="put-back-lost">
@@ -213,7 +218,7 @@ function PutBackForm({ last, state, field, busy, setBusy, onClose }: { last: Liv
     {failed && <ProblemAlert problem={failed} testId="put-back-refused" />}
     <DialogFooter>
       <DialogClose render={<Button type="button" variant="outline" />} disabled={busy} data-testid="put-back-cancel">Not now</DialogClose>
-      <BusyButton type="submit" variant={lost ? "destructive" : "default"} busy={busy} busyLabel="Starting…" disabled={!read.data} data-testid="put-back-start">{putBackButton}</BusyButton>
+      <BusyButton type="submit" variant={lost ? "destructive" : "default"} busy={busy} busyLabel={keep ? "Saving…" : "Starting…"} disabled={!read.data} data-testid="put-back-start">{keep ? keepButton : putBackButton}</BusyButton>
     </DialogFooter>
   </form>;
 }

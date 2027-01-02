@@ -104,19 +104,22 @@ const shownForMs = 7 * 24 * 60 * 60 * 1000;
 
 // Whether the page shows how the last one ended. A website that could not be put
 // back says so for as long as that is so.
+// It is not what it was: it can be put back here, or nothing here can do that.
+export const notWhole = (last: LiveResult | null | undefined): boolean => last?.put_back === true || last?.no_way_back === true;
+
 export const showsResult = (last: LiveResult | null | undefined, now = Date.now()): boolean =>
-  Boolean(last) && (last!.website === "closed" || last!.put_back === true || now - Date.parse(last!.finished_at) < shownForMs);
+  Boolean(last) && (last!.website === "closed" || notWhole(last) || now - Date.parse(last!.finished_at) < shownForMs);
 
 // On a copy's own page only what concerns that copy, and that the live website
 // could not be put back.
-export const concerns = (last: LiveResult, site: Site): boolean => !site.copy_of || last.website === "closed" || last.put_back === true || last.copy_account_id === site.account_id;
+export const concerns = (last: LiveResult, site: Site): boolean => !site.copy_of || last.website === "closed" || notWhole(last) || last.copy_account_id === site.account_id;
 
 export function resultTitle(last: LiveResult, live: string): string {
   const copy = last.copy_domain || "The test copy";
   switch (last.website) {
     case "live":
-      if (last.put_back) return `${live} is open, and was not put back`;
-      if (last.status === "failed") return `${live} has what ${last.copy_domain || "the test copy"} had, and needs a look`;
+      if (notWhole(last)) return `${live} is open, and was not put back`;
+      if (last.status === "failed") return `${live} is open, and needs a look`;
       return last.what === "both" ? `${copy} was put live` : `The files of ${last.copy_domain || "the test copy"} were put live`;
     case "restored": return `${copy} was not put live, and ${live} was put back`;
     case "unchanged": return `${copy} was not put live, and ${live} is unchanged`;
@@ -140,14 +143,23 @@ export const wayBack = (live: string): string => `To go back, restore the backup
 
 export const putBackButton = "Put the website back";
 
-// What the dialog says. An open website has had visitors since it opened.
-export const putBackText = (last: Pick<LiveResult, "website" | "what">, live: string): { lines: string[]; lost: string } => ({
-  lines: [
-    last.what === "both" ? `Its files come from the backup made before the test copy. Its database comes back as it was when ${live} was closed.` : "Its files come from the backup made before the test copy. Its database is not touched.",
-    "Meanwhile visitors read that it is being updated. Do not change files on it.",
-  ],
-  lost: last.website === "closed" ? "" : last.what === "both" ? `Orders, comments, posts, uploads and other changes that came to ${live} since it opened again are lost.` : `Files changed on ${live} since it opened again are lost. Orders, comments and posts stay.`,
-});
+// What the dialog says: only what is not back yet is put back. An open website
+// has had visitors since it opened.
+export function putBackText(last: Pick<LiveResult, "website" | "what" | "put_back_what">, live: string): { lines: string[]; lost: string } {
+  const files = "Its files come from the backup made before the test copy.", database = `Its database comes back as it was when ${live} was closed.`;
+  const meanwhile = "Meanwhile visitors read that it is being updated. Do not change files on it.";
+  const open = last.website !== "closed";
+  switch (last.put_back_what ?? last.what) {
+    case "none": return { lines: ["Its own wp-config.php comes back, and it opens with it. Nothing else on it is changed."], lost: "" };
+    case "files": return { lines: [`${files} Its database is not touched.`, meanwhile], lost: open ? `Files changed on ${live} since it opened again are lost. Orders, comments and posts stay.` : "" };
+    case "database": return { lines: [`${database} Its files are its own already, and are not touched.`, meanwhile], lost: open ? `Orders, comments, posts and other entries that came to ${live} since it opened again are lost. Its files stay.` : "" };
+    case "both": return { lines: [`${files} ${database}`, meanwhile], lost: open ? `Orders, comments, posts, uploads and other changes that came to ${live} since it opened again are lost.` : "" };
+  }
+}
+
+export const keepButton = "Keep it as it is";
+export const canKeep = (last: LiveResult): boolean => last.website === "live" && notWhole(last);
+export const keepText = (live: string): string => `Nothing on ${live} is changed, and it stays open with what it has now. What the server kept to put it back is deleted, so it cannot be put back here afterwards. Its backups stay on its Backups page. Another test copy can be put live then.`;
 
 // The Backups page marks the backup it is opened for.
 export const shortBackup = (id: string): string => id.slice(0, 8);

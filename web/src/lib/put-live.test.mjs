@@ -52,14 +52,14 @@ test("each choice says what of the live website is lost, and since when", () => 
 });
 
 test("the answer is read, and one that is not in the agreed form is not", () => {
-  const whole = { configured: true, running: job({ snapshot }), last: last({ update_database: true, unread: true, rules: true, next: "n", detail: "d", put_back: true }) };
+  const whole = { configured: true, running: job({ snapshot }), last: last({ update_database: true, unread: true, rules: true, next: "n", detail: "d", put_back: true, put_back_what: "database", only_by_hand: true, no_way_back: true }) };
   assert.deepEqual(api.parsePutLive(whole), whole);
   assert.deepEqual(api.parsePutLive({ configured: false, running: null, last: null }), { configured: false, running: null, last: null });
   const looked = { configured: true, running: null, last: last({ status: "failed", next: "Open example.com and check it." }) };
   assert.deepEqual(api.parsePutLive(looked), looked, "a copy that is live and has something wrong with it");
   const hidden = api.parsePutLive({ configured: true, running: job({ copy_account_id: "", copy_domain: "" }), last: null });
   assert.equal(hidden.running.copy_domain, "");
-  for (const bad of [null, {}, { configured: true, running: job({ phase: "x" }), last: null }, { configured: true, running: job({ what: "database" }), last: null }, { configured: true, running: null, last: last({ website: "open" }) }, { configured: true, running: null, last: last({ status: "succeeded", website: "restored" }) }, { configured: true, running: null, last: last({ snapshot: "x" }) }, { configured: true, running: null, last: last({ put_back: "yes" }) }, { configured: true, running: null, last: last({ message: "" }) }]) assert.equal(api.parsePutLive(bad), undefined, JSON.stringify(bad));
+  for (const bad of [null, {}, { configured: true, running: job({ phase: "x" }), last: null }, { configured: true, running: job({ what: "database" }), last: null }, { configured: true, running: null, last: last({ website: "open" }) }, { configured: true, running: null, last: last({ status: "succeeded", website: "restored" }) }, { configured: true, running: null, last: last({ snapshot: "x" }) }, { configured: true, running: null, last: last({ put_back: "yes" }) }, { configured: true, running: null, last: last({ no_way_back: 1 }) }, { configured: true, running: null, last: last({ put_back_what: "all" }) }, { configured: true, running: null, last: last({ message: "" }) }]) assert.equal(api.parsePutLive(bad), undefined, JSON.stringify(bad));
 });
 
 test("the request names both websites with the revisions the page has", async () => {
@@ -106,7 +106,11 @@ test("how it ended is shown for as long as its backup is surely kept, and a clos
   assert.equal(words.showsResult(half, at(90)), true, "a website that is not whole says so for as long as it is not");
   assert.equal(words.concerns(half, other), true);
   assert.equal(words.resultTitle(half, "example.com"), "example.com is open, and was not put back");
-  assert.equal(words.resultTitle(last({ status: "failed" }), "example.com"), "example.com has what test.example.com had, and needs a look");
+  const gone = last({ status: "failed", no_way_back: true });
+  assert.equal(words.showsResult(gone, at(90)) && words.concerns(gone, other), true, "nor does one that nothing here puts back go away");
+  assert.equal(words.resultTitle(gone, "example.com"), "example.com is open, and was not put back");
+  assert.deepEqual([half, gone, { ...half, website: "closed" }, last()].map(words.canKeep), [true, true, false, false]);
+  assert.equal(words.resultTitle(last({ status: "failed" }), "example.com"), "example.com is open, and needs a look");
   assert.equal(words.resultTitle(last({ status: "failed", website: "restored", copy_domain: "" }), "example.com"), "The test copy was not put live, and example.com was put back");
   assert.equal(words.afterNotes(last({ update_database: true, unread: true, rules: true }), "example.com").length, 3);
   assert.match(words.afterNotes(last({ unread: true }), "example.com")[0], /Some files of test\.example\.com could not be read, so example\.com does not have them/);
@@ -117,9 +121,15 @@ test("putting it back again says what is lost on a website that has opened, and 
   assert.equal(words.putBackText(last({ website: "closed" }), "example.com").lost, "");
   assert.match(words.putBackText(last(), "example.com").lost, /Orders.*since it opened again are lost/);
   assert.match(words.putBackText(last({ what: "files" }), "example.com").lost, /Orders, comments and posts stay/);
+  const part = (put_back_what, website = "live") => words.putBackText(last({ put_back_what, website }), "example.com");
+  assert.match(part("database").lines[0], /^Its database comes back.*Its files are its own already/);
+  assert.match(part("database").lost, /^Orders.*Its files stay/);
+  assert.doesNotMatch(part("database").lines.join() + part("database").lost, /uploads|backup made before/);
+  assert.match(part("files").lost, /Orders, comments and posts stay/);
+  assert.deepEqual([part("none").lost, part("none").lines.length, part("database", "closed").lost], ["", 1, ""]);
   const live = { account_id: id("a"), domain: "example.com", revision: 7 };
   const original = globalThis.fetch, sent = [];
-  globalThis.fetch = async (url, options) => { sent.push([url, options]); return url === "/api/v1/session" ? json(session) : json({ running: job({ phase: "restoring" }) }, 202); };
+  globalThis.fetch = async (url, options) => { sent.push([url, options]); return url === "/api/v1/session" ? json(session) : json({ running: JSON.parse(options.body).keep ? null : job({ phase: "restoring" }) }, 202); };
   try {
     await assert.rejects(api.startPutBack(live, "closed", "example.org"), (e) => e.status === 422 && e.message === "The website was not put back.");
     assert.equal(sent.length, 0, "nothing is sent for a wrong domain");
@@ -127,15 +137,18 @@ test("putting it back again says what is lost on a website that has opened, and 
     const [url, options] = sent.at(-1);
     assert.equal(url, `/api/v1/websites/sites/${id("a")}/put-live-undo`);
     assert.deepEqual(JSON.parse(options.body), { confirm_domain: "example.com", expected_revision: 7, expected_website: "closed" });
+    await api.keepAsItIs(live, "example.com");
+    assert.deepEqual(JSON.parse(sent.at(-1)[1].body), { confirm_domain: "example.com", expected_revision: 7, expected_website: "live", keep: true });
     globalThis.fetch = async (url) => url === "/api/v1/session" ? json(session) : json({ title: "Conflict", detail: "This website opened or closed after the page loaded it. Reload the page." }, 409);
     await assert.rejects(api.startPutBack(live, "closed", "example.com"), (e) => /opened or closed/.test(e.why) && e.next === "");
+    await assert.rejects(api.keepAsItIs(live, "example.com"), (e) => e.message === "Nothing was written down about the website." && /opened or closed/.test(e.why));
   } finally { globalThis.fetch = original; }
 });
 
 test("the Backups page marks the backup that leads back", () => {
   assert.equal(words.backupAnchor(snapshot), "before-copy-ab12cd34");
   assert.match(read("../SiteBackups.tsx"), /hash === backupAnchor\(snapshot\.id\)/);
-  assert.match(read("../websites/PutLive.tsx"), /hash=\{backupAnchor\(back\)\}/);
+  assert.match(read("../websites/PutLive.tsx"), /hash=\{last\.no_way_back \? undefined : backupAnchor\(back\)\}/);
 });
 
 test("a customer may ask for the three routes, and both kinds of job are read", () => {

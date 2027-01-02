@@ -428,6 +428,9 @@ export function WebsiteOverviewTab() {
         <div className="flex min-w-0 flex-col gap-4">
           {!partly && <UsageSection resources={resources} canResources={canResources} />}
           <DetailsSection />
+          <AskHost key={site.account_id} accountId={site.account_id} domain={site.domain} />
+          {/* The menu's foot has the host's name and contact; on a phone the menu is closed. */}
+          {viewer.restricted && <HomeHostContact className="md:hidden" />}
         </div>
       </div>
     </div>
@@ -445,9 +448,6 @@ export function WebsiteOverviewTab() {
       </ol>
       {backupsReading && <div className="text-sm text-muted-foreground" aria-busy="true" data-testid="activity-reading">Reading the backup history…</div>}
     </section>
-    <AskHost key={site.account_id} accountId={site.account_id} domain={site.domain} />
-    {/* The menu's foot has the host's name and contact; on a phone the menu is closed. */}
-    {viewer.restricted && <HomeHostContact className="md:hidden" />}
   </TabBody>;
 }
 

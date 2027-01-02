@@ -43,7 +43,7 @@ export const kindHint: Record<RequestKind, string> = {
   disk: "If you know, write how much you need and what for.",
   email: "If you know, write how many mailboxes, or which mailbox needs more space.",
   php: "If you know, write which version you need.",
-  other: "Write what you need. Your host reads it as you wrote it.",
+  other: "Your host reads it as you wrote it.",
 };
 export const noPasswords = "Do not write passwords or keys here.";
 

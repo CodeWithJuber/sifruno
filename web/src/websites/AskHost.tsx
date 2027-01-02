@@ -102,7 +102,7 @@ function Requests({ accountId, domain, list, onChanged, reread, reading }: { acc
             <Words text={request.note} testId="ask-host-note" />
           </div>}
         </div>
-        {may && request.state === "open" && <Button type="button" variant="ghost" size="sm" disabled={change.busy !== undefined} onClick={() => void withdraw(request)} data-testid="ask-host-withdraw">Withdraw<span className="sr-only"> the request: {kindWords[request.kind]}</span></Button>}
+        {may && request.state === "open" && <Button type="button" variant="outline" size="sm" disabled={change.busy !== undefined} onClick={() => void withdraw(request)} data-testid="ask-host-withdraw">Withdraw<span className="sr-only"> the request: {kindWords[request.kind]}</span></Button>}
       </li>)}
     </ul>}
   </section>;

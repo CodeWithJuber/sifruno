@@ -103,6 +103,7 @@ Account       at the foot
 | Answer what a customer asks for | **Requests**: the open ones are on top, each with a link to where it is changed. Make the change there, then **Answer**: done or declined, with a note the customer reads and, if you like, an email that there is an answer |
 | Give more disk or memory | The website's Settings, Plan and limits: **Disk limit**, **Limits**, or another **Plan** |
 | See whether a website's cron jobs work | The website's **Cron jobs**: when each last ran, whether it worked, and the last lines of one that failed. The Overview names a job whose last run failed |
+| Try a cron job without waiting for its time | The website's **Cron jobs**: **Run now** on the job. The page says that it runs, and then how it went |
 | Work on a website's files, databases, domains or email | Websites > **Open panel** |
 | Get into a website's WordPress | **WordPress admin**, beside the website's name or in its row's menu: wp-admin opens in a new tab, signed in. With several administrators the panel asks which one |
 | Help a customer | View as customer, from Customers or the website's panel; **Back to admin view** returns to where it began |

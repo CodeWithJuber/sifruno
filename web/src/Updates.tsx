@@ -174,7 +174,9 @@ export function Updates() {
   const replacing = confirming === "replace";
   const justUpdated = run.kind === "succeeded" && !run.panelBehind && release.kind === "current";
   // The state first; where there is none to tell, the installed version leads.
-  const headline = running || justUpdated ? ""
+  // A release this server just took back is not announced as ready again.
+  const tookBack = run.kind === "problem" && release.kind === "available" && run.wentBack === release.tag;
+  const headline = running || justUpdated || tookBack ? ""
     : release.kind === "available" ? `Sifruno ${release.tag} is ready`
     : release.kind === "current" ? report.installed.version === release.tag ? `Sifruno ${release.tag} is the newest` : "Sifruno is up to date"
     : "";
@@ -186,7 +188,9 @@ export function Updates() {
         {headline ? <>
           <h2 className="wrap-anywhere">{headline}</h2>
           <div className="text-sm text-muted-foreground" data-testid="updates-installed">{installedSentence(report.installed)}.</div>
-        </> : <h2 data-testid="updates-installed">{installedSentence(report.installed)}</h2>}
+        </> : running && report.installed.version === run.tag ? <h2 data-testid="updates-installed">The update is not finished yet</h2>
+          // The new panel answers before the update is over, so it is not called installed.
+          : <h2 data-testid="updates-installed">{installedSentence(report.installed)}</h2>}
         {!report.installed.release && <>
           <div className="text-sm text-muted-foreground" data-testid="updates-development">{report.installed.version === "unknown"
             ? "This server runs a build that does not say which version it is, so Sifruno cannot tell whether a release is newer or older than it."
@@ -195,7 +199,8 @@ export function Updates() {
         </>}
       </div>
 
-      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged} onAskAgain={model.reload} />}
+      {run.kind === "running" && <UpdateProgress tag={run.tag} startedAt={run.startedAt} silentSince={model.silentSince} helper={helperSilent(report) ? report : undefined} gaveUp={model.gaveUp} panelChanged={model.panelChanged || report.installed.version === run.tag} onAskAgain={model.reload} />}
+      {running && model.gaveUp && recoveryGuide}
       {run.kind === "succeeded" && <Alert variant="success" role="status" data-testid="update-succeeded">
         <CircleCheck aria-hidden="true" />
         <AlertTitle>Sifruno {run.tag} is installed</AlertTitle>
@@ -211,7 +216,7 @@ export function Updates() {
       </Alert>}
       {run.kind === "problem" && <div className="flex flex-col gap-3">
         <ProblemAlert problem={run.problem} testId="update-failed" />
-        {recoveryGuide}
+        {!run.wentBack && recoveryGuide}
       </div>}
       {model.following && !model.followGaveUp && <Alert variant="info" role="status" data-testid="update-following">
         <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
@@ -226,7 +231,7 @@ export function Updates() {
       </Alert>}
       {unsure && model.gaveUp && <ProblemAlert problem={helperProblem(report, new Date(model.silentSince ?? Date.now()))} onRetry={model.reload} retrying={model.checking} retryLabel="Ask again" testId="update-helper-silent" />}
 
-      {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} />}
+      {!running && !justUpdated && !model.following && <ReleaseAction report={report} release={release} checking={model.checking} onCheck={() => void model.check()} onUpdate={() => setConfirming(release.kind === "replaceable" ? "replace" : "update")} canStart={canStart} tookBack={tookBack} />}
       {model.startProblem && !running && run.kind !== "succeeded" && <ProblemAlert problem={model.startProblem} testId="update-start-problem" />}
     </section>
 
@@ -260,7 +265,7 @@ export function Updates() {
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-foreground">
           <li>The panel restarts and may not answer for a minute or two.</li>
           <li>Websites keep running.</li>
-          <li>The release running now is kept, so you can go back to it.</li>
+          <li>The release running now is kept. If the new one does not start, the server goes back to it by itself.</li>
           <li>This page shows how the update went when the panel is back.</li>
         </ul>
         {recoveryGuide}
@@ -285,7 +290,7 @@ function CheckAgain({ checking, onCheck }: { checking: boolean; onCheck: () => v
   </Button>;
 }
 
-function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate }: { report: UpdatesReport; release: ReturnType<typeof releaseView>; checking: boolean; canStart: boolean; onCheck: () => void; onUpdate: () => void }) {
+function ReleaseAction({ report, release, checking, canStart, tookBack, onCheck, onUpdate }: { report: UpdatesReport; release: ReturnType<typeof releaseView>; checking: boolean; canStart: boolean; tookBack: boolean; onCheck: () => void; onUpdate: () => void }) {
   const checkAgain = <CheckAgain checking={checking} onCheck={onCheck} />;
   switch (release.kind) {
     case "available":
@@ -300,7 +305,7 @@ function ReleaseAction({ report, release, checking, canStart, onCheck, onUpdate 
       return <div className="flex flex-col gap-3" data-testid="updates-available">
         <div className="text-sm text-foreground">The panel restarts during the update and may not answer for a minute or two. Websites keep running, and the release running now is kept to go back to.</div>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />Update now</Button>
+          <Button type="button" variant={tookBack ? "outline" : "default"} disabled={!canStart} onClick={onUpdate} data-testid="update-now"><CircleArrowUp aria-hidden="true" data-icon="inline-start" />{tookBack ? "Try this update again" : "Update now"}</Button>
           {checkAgain}
         </div>
       </div>;

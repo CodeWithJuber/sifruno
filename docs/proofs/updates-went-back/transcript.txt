@@ -1,0 +1,25 @@
+0 failed
+PASS  back 1280: does not tell how to go back, nor calls the release ready
+PASS  back 1280: no sideways scroll, no script error
+PASS  back 1280: says it
+PASS  back 390: does not tell how to go back, nor calls the release ready
+PASS  back 390: no sideways scroll, no script error
+PASS  back 390: says it
+PASS  going 1280: does not call it installed
+PASS  going 1280: no sideways scroll, no script error
+PASS  going 1280: says it
+PASS  going 1280: the restart is behind it
+PASS  going 390: does not call it installed
+PASS  going 390: no sideways scroll, no script error
+PASS  going 390: says it
+PASS  going 390: the restart is behind it
+PASS  half 1280: no sideways scroll, no script error
+PASS  half 1280: says it
+PASS  half 390: no sideways scroll, no script error
+PASS  half 390: says it
+PASS  none 1280: no sideways scroll, no script error
+PASS  none 1280: says it
+PASS  none 1280: the question names going back by itself
+PASS  none 390: no sideways scroll, no script error
+PASS  none 390: says it
+PASS  none 390: the question names going back by itself

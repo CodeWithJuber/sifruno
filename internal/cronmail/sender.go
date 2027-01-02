@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -28,7 +29,11 @@ const (
 	startWait = time.Minute
 	// maxPause is the longest pause between two websites' reads; with many
 	// websites it is shorter, so that a round spreads over half an interval.
-	maxPause    = 2 * time.Second
+	maxPause = 2 * time.Second
+	// readShare: after a read comes a pause of at least this many times as
+	// long. The Panel helper does one thing at a time, and a read takes it
+	// longer the more websites there are.
+	readShare   = 4
 	readTimeout = 30 * time.Second
 	// quietFor: after an email about a website, the next comes no sooner.
 	quietFor = 24 * time.Hour
@@ -53,7 +58,7 @@ type Broker interface {
 // Config is what the sender needs. Jobs says which accounts are websites,
 // Owners who has one, Panel the panel's own address (empty for none), Contact
 // the host's support contact, and NoCronPage whether the customers of a
-// website on that plan cannot open its Cron jobs page.
+// website on that plan cannot open its Cron jobs page, or may not.
 type Config struct {
 	Dir        string
 	Mailer     Mailer
@@ -76,8 +81,11 @@ type Sender struct {
 	dir  string
 	wake chan struct{}
 
-	// mu orders reads and saves of the file.
+	// mu orders reads and saves of the file, and guards unrecorded.
 	mu sync.Mutex
+	// unrecorded are the websites that the last round left out because no
+	// record of how their jobs end is kept.
+	unrecorded []Unrecorded
 
 	// Only the round uses these. tries are those in a row that failed, for
 	// the account (key "") and for one website and address, and when the next
@@ -148,12 +156,19 @@ func (s *Sender) Run(ctx context.Context) {
 	}
 }
 
-// Status is the setting, and how the last emails went.
+// Status is the setting, how the last emails went, and which websites with
+// cron jobs the last look since the panel started left out.
 type Status struct {
-	Enabled  bool
-	Revision uint64
-	Sent     []Sent
+	Enabled    bool
+	Revision   uint64
+	Sent       []Sent
+	Unrecorded []Unrecorded
 }
+
+// Unrecorded is a website with cron jobs whose results are not kept: its
+// crontab is from an earlier release until the jobs are saved again, or the
+// server cannot keep them.
+type Unrecorded struct{ Website, Domain string }
 
 func (s *Sender) Status() (Status, error) {
 	s.mu.Lock()
@@ -162,7 +177,11 @@ func (s *Sender) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Enabled: r.Enabled, Revision: r.Revision, Sent: r.Sent}, nil
+	status := Status{Enabled: r.Enabled, Revision: r.Revision, Sent: r.Sent}
+	if r.Enabled {
+		status.Unrecorded = slices.Clone(s.unrecorded)
+	}
+	return status, nil
 }
 
 // Save turns the emails on or off when expected is the saved revision. Turned
@@ -179,7 +198,7 @@ func (s *Sender) Save(enabled bool, expected uint64) error {
 	}
 	if enabled && !r.Enabled {
 		for i := range r.Told {
-			r.Told[i].Jobs, r.Told[i].Refused = nil, 0
+			r.Told[i].Jobs, r.Told[i].Held, r.Told[i].Refused = nil, nil, 0
 		}
 	}
 	r.Enabled, r.Revision = enabled, r.Revision+1
@@ -216,14 +235,24 @@ func (s *Sender) update(change func(*record)) (record, error) {
 	return after, s.write(after)
 }
 
-// keeps reports whether the record can be written. What is sent and not noted
-// would be sent again after the next start.
-func (s *Sender) keeps() error {
+// keeps reports whether the record can be written, with room for an email
+// about so many jobs. What is sent and not noted would be sent again after the
+// next start.
+func (s *Sender) keeps(jobs int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, err := s.read()
 	if err != nil {
 		return err
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	// A job's hash takes 35 bytes, and what is told and sent of a website
+	// beside them less than 4 KiB.
+	if len(raw)+4096+40*jobs >= maxFileBytes {
+		return errors.New("the file that keeps it is full")
 	}
 	return s.write(r)
 }
@@ -304,17 +333,21 @@ func (s *Sender) round(ctx context.Context) {
 	between := min(maxPause, interval/2/time.Duration(len(websites)))
 	unread, sent := 0, 0
 	var unreadWhy error
+	var unrecorded []Unrecorded
+	var took time.Duration // the last read
 	for i, a := range websites {
-		if i > 0 && !s.Pause(ctx, between) || ctx.Err() != nil {
+		if i > 0 && !s.Pause(ctx, max(between, min(readShare*took, readTimeout))) || ctx.Err() != nil {
 			return
 		}
 		// An admin may have turned the emails off meanwhile.
 		if status, err := s.Status(); err != nil || !status.Enabled {
 			return
 		}
+		started := s.Now()
 		read, cancel := context.WithTimeout(ctx, readTimeout)
 		jobs, err := s.Broker.Cron(read, a.ID)
 		cancel()
+		took = s.Now().Sub(started)
 		if err != nil {
 			unread, unreadWhy = unread+1, err // what is kept of it stays
 			continue
@@ -323,14 +356,22 @@ func (s *Sender) round(ctx context.Context) {
 		if len(jobs.Jobs) == 0 {
 			s.empty[a.ID] = jobs.Account.Revision
 		}
-		// Suspended meanwhile, or no record of how its jobs end is kept.
-		if jobs.Account.State != "active" || !jobs.Recorded {
+		if jobs.Account.State != "active" {
+			continue // suspended meanwhile
+		}
+		if !jobs.Recorded {
+			if len(jobs.Jobs) > 0 {
+				unrecorded = append(unrecorded, Unrecorded{a.ID, a.Domain})
+			}
 			continue
 		}
 		if !s.website(ctx, a, jobs.Jobs, account, &sent) {
 			break
 		}
 	}
+	s.mu.Lock()
+	s.unrecorded = unrecorded
+	s.mu.Unlock()
 	if unread > 0 {
 		s.Log(fmt.Sprintf("%sthe cron jobs of %d websites could not be read, and are looked at again next time: %v", logPrefix, unread, unreadWhy))
 	}
@@ -399,20 +440,13 @@ func (s *Sender) website(ctx context.Context, a hostaccounts.Account, jobs []hos
 				continue
 			}
 			if t.Refused != 0 && t.Refused != account {
-				t.At, t.Jobs, t.Refused = time.Time{}, nil, 0
+				t.At, t.Held, t.Refused = time.Time{}, nil, 0
 			}
-			// A new slice: the record before this change is compared with.
-			var kept []string
-			for _, key := range t.Jobs {
-				if still[key] {
-					kept = append(kept, key)
-				}
-			}
-			t.Jobs = kept
+			t.Jobs, t.Held = only(t.Jobs, still), only(t.Held, still)
 			r.Told[i] = t
 		}
 		r.Told = slices.DeleteFunc(r.Told, func(t told) bool {
-			return t.Website == a.ID && len(t.Jobs) == 0 && !quiet(t.At, now, quietFor)
+			return t.Website == a.ID && len(t.Jobs) == 0 && len(t.Held) == 0 && !quiet(t.At, now, quietFor)
 		})
 		taken := map[string]bool{}
 		for _, o := range owners {
@@ -428,12 +462,14 @@ func (s *Sender) website(ctx context.Context, a hostaccounts.Account, jobs []hos
 			if quiet(last.At, now, quietFor) {
 				continue
 			}
+			news := false
 			for _, f := range failed {
 				if !slices.Contains(last.Jobs, f.key) {
 					l.jobs = append(l.jobs, f)
+					news = news || !slices.Contains(last.Held, f.key)
 				}
 			}
-			if len(l.jobs) > 0 {
+			if news {
 				due = append(due, l)
 			}
 		}
@@ -458,7 +494,7 @@ func (s *Sender) website(ctx context.Context, a hostaccounts.Account, jobs []hos
 		if s.waits(l.key()) || !slices.ContainsFunc(s.Owners(a.ID), func(o operator.WebsiteOwner) bool { return o.Email == l.owner.Email }) {
 			continue
 		}
-		if err := s.keeps(); err != nil {
+		if err := s.keeps(len(l.jobs)); err != nil {
 			s.Log(logPrefix + "nothing is sent, because what is sent could not be noted: " + err.Error())
 			return false
 		}
@@ -499,6 +535,17 @@ func (s *Sender) website(ctx context.Context, a hostaccounts.Account, jobs []hos
 	return true
 }
 
+// only is a new slice of the keys that still hold.
+func only(keys []string, still map[string]bool) []string {
+	var kept []string
+	for _, key := range keys {
+		if still[key] {
+			kept = append(kept, key)
+		}
+	}
+	return kept
+}
+
 // note keeps what telling one address came to, through the account as it is
 // saved now.
 func (r *record) note(l letter, result outmail.Result, done bool, account uint64, now time.Time) {
@@ -524,12 +571,14 @@ func (r *record) note(l letter, result outmail.Result, done bool, account uint64
 		i = len(r.Told) - 1
 	}
 	t := r.Told[i]
-	t.At, t.Refused, t.Jobs = now, 0, slices.Clone(t.Jobs)
-	for _, f := range l.jobs {
-		t.Jobs = append(t.Jobs, f.key)
+	keys := make([]string, len(l.jobs))
+	for j, f := range l.jobs {
+		keys[j] = f.key
 	}
-	if !e.Delivered && !e.Unknown {
-		t.Refused = account
+	if e.Delivered || e.Unknown {
+		t.At, t.Refused, t.Jobs, t.Held = now, 0, slices.Concat(t.Jobs, keys), nil
+	} else {
+		t.At, t.Refused, t.Held = now, account, keys
 	}
 	r.Told[i] = t
 }
@@ -599,10 +648,8 @@ func message(l letter, to, panel string, host hostcontact.Contact, noPage bool) 
 	}
 	var page string
 	switch {
-	case noPage:
-		page = "The website's plan does not include its Cron jobs page. Ask your host to look at what the job printed."
-	case !l.owner.SignsIn:
-		page = "Ask your host what the job printed."
+	case noPage || !l.owner.SignsIn:
+		page = "Your host can tell you which command it was and what it printed."
 	case panel != "":
 		page = "The website's Cron jobs page shows each command and what it printed: " + panel + "/websites/sites/" + l.website.ID + "/cron"
 	default:

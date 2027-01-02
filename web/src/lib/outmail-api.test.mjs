@@ -190,20 +190,23 @@ test("turning the emails to customers on names the revision, and a lost answer i
   await withFetch(async (url, init) => { assert.equal(url, "/api/v1/alerts/customers"); assert.equal(init.method, "GET"); return json(customers()); }, async () => assert.equal((await om.getCustomerEmails()).enabled, false));
 });
 
-const cron = (over = {}) => ({ enabled: false, account_set: true, sent: [], revision: 0, ...over });
+const cron = (over = {}) => ({ enabled: false, account_set: true, sent: [], unrecorded: [], revision: 0, ...over });
 const ran = (over = {}) => ({ at: "2027-01-02T00:00:00Z", domain: "shop.example.test", address: "a@example.test", jobs: 1, delivered: true, unknown: false, again: false, reason: "Sent.", technical: "", ...over });
 
 test("the emails about failed cron jobs are read strictly and named by website and number of jobs", () => {
-  const whole = cron({ enabled: true, sent: [ran(), ran({ jobs: 3, delivered: false, again: true, reason: "Not sent." })], revision: 2 });
+  const whole = cron({ enabled: true, sent: [ran(), ran({ jobs: 3, delivered: false, again: true, reason: "Not sent." })], unrecorded: [{ account_id: "a".repeat(32), domain: "old.example.test" }], revision: 2 });
   assert.deepEqual(om.parseCronEmails(whole), whole);
   assert.deepEqual(om.parseCronEmails({ ...whole, $schema: "x" }), whole);
-  for (const bad of [null, cron({ enabled: 1 }), cron({ percent: 80 }), cron({ sent: [ran({ jobs: -1 })] }), cron({ sent: [ran({ command: "x" })] }), cron({ sent: Array.from({ length: 201 }, () => ran()) })]) {
+  for (const bad of [null, cron({ enabled: 1 }), cron({ percent: 80 }), cron({ sent: [ran({ jobs: -1 })] }), cron({ sent: [ran({ command: "x" })] }), cron({ unrecorded: null }), cron({ unrecorded: [{ account_id: "", domain: "x.test" }] }), cron({ unrecorded: [{ account_id: "a", domain: "x.test", command: "x" }] }), cron({ sent: Array.from({ length: 201 }, () => ran()) })]) {
     assert.equal(om.parseCronEmails(bad), undefined, JSON.stringify(bad)?.slice(0, 120));
   }
   const { failed, sent } = om.cronEmailEntries(whole.sent, () => "today");
   assert.deepEqual(sent, ["shop.example.test, 1 failed cron job: to a@example.test, today."]);
   assert.deepEqual(failed.map((e) => e.headline), ["shop.example.test, 3 failed cron jobs: to a@example.test, today: not sent."]);
   assert.match(failed[0].next, /tries again/);
+  // Refused for good, a later failure is still written about.
+  const [refused] = om.cronEmailEntries([ran({ delivered: false, reason: "Not sent." })], () => "today").failed;
+  assert.match(refused.next, /next time a cron job of the website begins to fail/);
 });
 
 test("turning the cron emails on goes to their own address, and a lost answer is not claimed either way", async () => {

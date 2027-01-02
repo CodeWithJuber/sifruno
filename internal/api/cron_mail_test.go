@@ -74,6 +74,21 @@ func TestAnAdminTurnsCronEmailsOnAndOff(t *testing.T) {
 	}
 }
 
+// The panel's parser wants each of these fields, lists never null.
+func TestCronEmailsAnswerHasTheFieldsThePageReads(t *testing.T) {
+	f, _, _ := cronMailFixture(t)
+	admin, csrf := websiteSignIn(t, f)
+	w := websiteRequest(f.handler, "GET", cronMailPath, nil, admin, csrf)
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	delete(got, "$schema")
+	if len(got) != 5 || string(got["sent"]) != "[]" || string(got["unrecorded"]) != "[]" || got["enabled"] == nil || got["account_set"] == nil || got["revision"] == nil {
+		t.Fatalf("%s", w.Body)
+	}
+}
+
 func TestOnlyAnAdminReachesCronEmails(t *testing.T) {
 	f, _, site := cronMailFixture(t)
 	admin, csrf := websiteSignIn(t, f)

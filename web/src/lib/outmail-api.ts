@@ -27,8 +27,10 @@ export interface CustomerEmails { enabled: boolean; account_set: boolean; percen
 
 // Emails to customers whose website's cron job failed. sent: the last email
 // about one website to one address each; jobs is how many failed jobs it named.
+// unrecorded: the websites the last look left out, because the results of
+// their cron jobs are not kept.
 export interface CronEmail extends TestResult { domain: string; address: string; jobs: number; again: boolean }
-export interface CronEmails { enabled: boolean; account_set: boolean; sent: CronEmail[]; revision: number }
+export interface CronEmails { enabled: boolean; account_set: boolean; sent: CronEmail[]; unrecorded: { account_id: string; domain: string }[]; revision: number }
 
 export const accountURL = "/api/v1/outgoing-email";
 export const testURL = "/api/v1/outgoing-email/test";
@@ -147,16 +149,16 @@ export function customerEntries(list: readonly CustomerEmail[], when: (at: strin
 }
 
 export function cronEmailEntries(list: readonly CronEmail[], when: (at: string) => string): { failed: DeliveryEntry[]; sent: string[] } {
-  return emailEntries(list, when, (e) => `${e.domain}, ${e.jobs === 1 ? "1 failed cron job" : `${e.jobs} failed cron jobs`}`);
+  return emailEntries(list, when, (e) => `${e.domain}, ${e.jobs === 1 ? "1 failed cron job" : `${e.jobs} failed cron jobs`}`, "The panel tries this address again the next time a cron job of the website begins to fail, or after you save the email account again.");
 }
 
-function emailEntries<E extends TestResult & { address: string; again: boolean }>(list: readonly E[], when: (at: string) => string, about: (e: E) => string): { failed: DeliveryEntry[]; sent: string[] } {
+function emailEntries<E extends TestResult & { address: string; again: boolean }>(list: readonly E[], when: (at: string) => string, about: (e: E) => string, later = "The panel does not try this address again until you save the email account again."): { failed: DeliveryEntry[]; sent: string[] } {
   const failed: DeliveryEntry[] = [], sent: string[] = [];
   for (const e of list) {
     const what = `${about(e)}: to ${e.address}, ${when(e.at)}`;
     if (e.delivered) sent.push(`${what}.`);
     else failed.push({ delivered: false, headline: `${what}: ${e.unknown ? "it is not known whether it arrived" : "not sent"}.`, reason: e.reason, technical: e.technical,
-      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : "The panel does not try this address again until you save the email account again." });
+      next: e.again ? "The panel tries again by itself, less often each time, up to once an hour." : e.unknown ? "The panel does not send it again." : later });
   }
   return { failed, sent };
 }
@@ -284,12 +286,18 @@ function parseCronEmail(v: unknown): CronEmail | undefined {
 }
 
 export function parseCronEmails(v: unknown): CronEmails | undefined {
-  if (!object(v) || !keysWithin(v, ["enabled", "account_set", "sent", "revision"])) return undefined;
+  if (!object(v) || !keysWithin(v, ["enabled", "account_set", "sent", "unrecorded", "revision"])) return undefined;
   if (typeof v.enabled !== "boolean" || typeof v.account_set !== "boolean" || !count(v.revision)) return undefined;
   if (!Array.isArray(v.sent) || v.sent.length > 200) return undefined;
   const sent = v.sent.map(parseCronEmail);
   if (!sent.every((e) => e !== undefined)) return undefined;
-  return { enabled: v.enabled, account_set: v.account_set, sent, revision: v.revision as number };
+  if (!Array.isArray(v.unrecorded) || v.unrecorded.length > 10_000) return undefined;
+  const unrecorded: CronEmails["unrecorded"] = [];
+  for (const site of v.unrecorded) {
+    if (!object(site) || !keysWithin(site, ["account_id", "domain"]) || !text(site.account_id, 64) || !site.account_id || !text(site.domain, 253)) return undefined;
+    unrecorded.push({ account_id: site.account_id as string, domain: site.domain as string });
+  }
+  return { enabled: v.enabled, account_set: v.account_set, sent, unrecorded, revision: v.revision as number };
 }
 
 export function parseCustomerEmails(v: unknown): CustomerEmails | undefined {

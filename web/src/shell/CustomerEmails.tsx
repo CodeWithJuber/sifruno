@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
 import { LoaderCircle, RefreshCw } from "lucide-react";
 import { Disclosure } from "@/components/disclosure";
 import { EmailOutcome } from "@/components/email-outcome";
@@ -38,6 +39,8 @@ interface Kind<State> {
   // What is so now, beside an account to send through; "" for nothing to say.
   now: (state: State, on: boolean) => string;
   offSaid: string;
+  // Shown while it is on, after the line above.
+  more?: (state: State) => ReactNode;
   entries: (state: State) => { failed: DeliveryEntry[]; sent: string[] };
 }
 
@@ -54,7 +57,14 @@ const cron: Kind<CronState> = {
   title: "Emails to customers about failed cron jobs", id: "cron-emails", about: "emails to customers about failed cron jobs",
   load: getCronEmails, save: saveCronEmails, failure: whatFailed.cron,
   explain: () => "A customer with an email address gets an email when a cron job of a website fails, at most one a day for each website. It gives the job's schedule, when it ran and its exit code, never its command or output. A job is told of again only after it has worked or was changed. For a reseller's customers, the reseller gets it.",
-  now: (_, on) => on ? "" : "A job that is failing when you turn this on is written about too.",
+  now: (_, on) => on ? "The panel looks at the websites every 15 minutes, one after the other."
+    : "A job that is failing when you turn this on is written about too. Left out are websites whose cron jobs were saved before the panel kept their results: save those jobs again on the website's Cron jobs page.",
+  more: ({ unrecorded: left }) => left.length > 0 && <div className="flex max-w-prose flex-col gap-2 text-sm" data-testid="cron-emails-left-out">
+    <p>{left.length === 1 ? "1 website is left out: the results of its cron jobs are not kept. Its Cron jobs page says what to do." : `${left.length} websites are left out: the results of their cron jobs are not kept. Each one's Cron jobs page says what to do.`}</p>
+    <Disclosure label={left.length === 1 ? "Show the website" : "Show the websites"} testId="cron-emails-left-out-list">
+      <ul role="list" className="flex flex-col gap-1">{left.map((site) => <li key={site.account_id} className="wrap-anywhere"><Link to="/websites/sites/$accountId/cron" params={{ accountId: site.account_id }} className="font-medium text-primary underline underline-offset-4"><bdi>{site.domain}</bdi></Link></li>)}</ul>
+    </Disclosure>
+  </div>,
   offSaid: "Turned off. No customer is emailed about cron jobs.",
   entries: (data) => cronEmailEntries(data.sent, when),
 };
@@ -117,6 +127,7 @@ function EmailSwitch<State extends { enabled: boolean; account_set: boolean; rev
     </ProblemAlert>}
     <SavedLine text={change.said("on") || change.said("off")} testId={`${id}-saved`} />
     {data.enabled && canSend && kind.now(data, true) && <p className="max-w-prose text-sm text-muted-foreground" data-testid={`${id}-now`}>{kind.now(data, true)}</p>}
+    {data.enabled && canSend && kind.more?.(data)}
     {last.failed.slice(0, failedShown).map(outcome)}
     {last.failed.length > failedShown && <Disclosure label={`${last.failed.length - failedShown} more that may not have arrived`} testId={`${id}-more-failed`}>
       <div className="flex flex-col gap-3">{last.failed.slice(failedShown).map(outcome)}</div>

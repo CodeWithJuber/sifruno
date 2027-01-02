@@ -50,6 +50,8 @@ type broker struct {
 	fail     map[string]bool
 	reads    []string
 	out, max int
+	// during is run while a read is on its way.
+	during func()
 }
 
 func (b *broker) List(context.Context) ([]hostaccounts.Account, error) { return b.accounts, nil }
@@ -59,6 +61,9 @@ func (b *broker) Cron(_ context.Context, id string) (hostaccounts.CronResult, er
 	b.max = max(b.max, b.out)
 	defer func() { b.out-- }()
 	b.reads = append(b.reads, id)
+	if b.during != nil {
+		b.during()
+	}
 	if b.fail[id] {
 		return hostaccounts.CronResult{}, hostaccounts.ErrUnavailable
 	}
@@ -237,7 +242,7 @@ func TestWhereTheCustomerCannotOpenThePageNoAddressIsGiven(t *testing.T) {
 	for name, c := range map[string]struct {
 		noPage, signsIn bool
 		want            string
-	}{"the plan is without cron jobs": {true, true, "plan does not include"}, "the login is not set up": {false, false, "Ask your host what the job printed."}} {
+	}{"the plan is without cron jobs": {true, true, "Your host can tell you which command"}, "the login is not set up": {false, false, "Your host can tell you which command"}} {
 		f := newFixture(t)
 		f.noPage = c.noPage
 		f.owners[site][0].SignsIn = c.signsIn
@@ -294,8 +299,14 @@ func TestSuspendedAndUnrecordedWebsitesAreLeftOut(t *testing.T) {
 	f.broker.accounts[0].State = "active"
 	f.broker.cron[site].Recorded = false
 	f.expect("results not kept", f.after(day, failing("5 3 * * *")), 0)
+	if s, _ := f.Status(); !slices.Equal(s.Unrecorded, []Unrecorded{{site, "shop.example.com"}}) {
+		t.Fatalf("the website left out is not named: %+v", s.Unrecorded)
+	}
 	f.broker.cron[site].Recorded = true
 	f.expect("kept again: the first job is still told of", f.after(day, failing("0 3 * * *")), 0)
+	if s, _ := f.Status(); len(s.Unrecorded) != 0 {
+		t.Fatalf("named although its results are kept: %+v", s.Unrecorded)
+	}
 }
 
 func TestAFailedReadKeepsWhatIsKnownAndIsTriedAgain(t *testing.T) {
@@ -398,6 +409,59 @@ func TestAFailedSendIsTriedLaterAndARefusedAddressOnlyOnce(t *testing.T) {
 	f.expect("another account may take it", f.after(time.Hour, failing("0 3 * * *")), 1)
 }
 
+func TestAJobOfARefusedEmailIsNamedInTheNextOne(t *testing.T) {
+	refused := outmail.Result{Kind: outmail.KindRecipient, Reason: "Not sent: mailbox full."}
+	first, second, third := failing("0 3 * * *"), failing("5 3 * * *"), failing("10 3 * * *")
+	f := newFixture(t)
+	f.turn(true)
+	f.expect("the first arrives", f.after(0, first), 1)
+	f.post.answer = refused
+	f.expect("the second is refused", f.after(day, first, second), 1)
+	f.expect("alone it brings no other try", f.after(day, first, second), 0)
+	f.post.answer = delivered
+	f.expect("a third job fails", f.after(day, first, second, third), 1)
+	if text := f.last().Text; strings.Contains(text, "- Schedule 0 3 * * *") || !strings.Contains(text, "- Schedule 5 3 * * *") || !strings.Contains(text, "- Schedule 10 3 * * *") {
+		t.Fatalf("the two it was not told of are named:\n%s", text)
+	}
+	f.expect("and then all are told of", f.after(day, first, second, third), 0)
+
+	// The account saved again: only what was refused is new.
+	f = newFixture(t)
+	f.turn(true)
+	f.expect("the first arrives", f.after(0, first), 1)
+	f.post.answer = refused
+	f.expect("the second is refused", f.after(day, first, second), 1)
+	f.post.account, f.post.answer = 2, delivered
+	f.expect("through another account", f.after(time.Hour, first, second), 1)
+	if text := f.last().Text; strings.Contains(text, "- Schedule 0 3 * * *") || !strings.Contains(text, "- Schedule 5 3 * * *") {
+		t.Fatalf("only the refused one is named:\n%s", text)
+	}
+}
+
+func TestNothingIsSentThatCouldNotBeNoted(t *testing.T) {
+	f := newFixture(t)
+	f.turn(true)
+	r, err := f.read()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Another address's jobs fill the file, but for less than one more email.
+	r.Told = append(r.Told, told{Website: site, Address: "anna@example.com", At: f.now.Add(-day), Jobs: []string{strings.Repeat("x", maxFileBytes-3000)}})
+	if err := f.write(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.keeps(1); err == nil {
+		t.Fatal("a file without room passes")
+	}
+	r.Told = nil
+	if err := f.write(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.keeps(50); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAnAccountThatFailsStopsTheRoundAndBacksOff(t *testing.T) {
 	f := newFixture(t)
 	f.website(other, "other.example.com")
@@ -468,6 +532,23 @@ func TestReadsAreOneAtATimeAndSpreadOut(t *testing.T) {
 	f.after(0, working("0 3 * * *"))
 	if len(f.broker.reads) != 200 || f.broker.max != 1 || len(f.pauses) != 199 || f.pauses[0] != 2*time.Second {
 		t.Fatalf("%d reads, %d at once, %d pauses, %v", len(f.broker.reads), f.broker.max, len(f.pauses), f.pauses[:1])
+	}
+}
+
+func TestASlowReadIsFollowedByALongerPause(t *testing.T) {
+	f := newFixture(t)
+	for i := range 2 {
+		id := fmt.Sprintf("%032x", i+1)
+		f.website(id, fmt.Sprintf("w%d.example.com", i))
+		f.made = append(f.made, id)
+		f.owners[id] = f.owners[site]
+	}
+	f.turn(true)
+	took := []time.Duration{3 * time.Second, time.Millisecond, 0}
+	f.broker.during = func() { f.now, took = f.now.Add(took[0]), took[1:] }
+	f.run()
+	if !slices.Equal(f.pauses, []time.Duration{12 * time.Second, 2 * time.Second}) {
+		t.Fatalf("%v", f.pauses)
 	}
 }
 

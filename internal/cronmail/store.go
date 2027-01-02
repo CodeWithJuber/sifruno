@@ -76,6 +76,10 @@ type told struct {
 	// Jobs are the failing jobs it was told of and that have not worked
 	// since, each by the hash of its schedule and command.
 	Jobs []string `json:"jobs"`
+	// Held are the failing jobs of an email that was refused for good, by the
+	// same hash. It was not told of them: the next email names them too, but
+	// they alone bring none through the same account.
+	Held []string `json:"held,omitempty"`
 	// Refused is the revision of the email account through which the last one
 	// was refused for good; 0 when it was not. Another account, or the same
 	// one saved again, may be taken, so the address is then told after all.

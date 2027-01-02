@@ -21,7 +21,14 @@ type CronMail struct {
 	Enabled    bool           `json:"enabled"`
 	AccountSet bool           `json:"account_set" doc:"Whether an email account is saved to send through."`
 	Sent       []CronMailSent `json:"sent" doc:"The last emails, the newest first: one entry for each website and address, for 30 days."`
+	Unrecorded []CronMailSite `json:"unrecorded" doc:"The websites with cron jobs that the last look left out, because the results of their jobs are not kept. Empty while it is off and until the first look after the panel started."`
 	Revision   uint64         `json:"revision" doc:"The setting's revision, which a save names as expected_revision; 0 when never saved."`
+}
+
+// CronMailSite names a website.
+type CronMailSite struct {
+	AccountID string `json:"account_id"`
+	Domain    string `json:"domain"`
 }
 
 // CronMailSent is how the last email about one website to one address went.
@@ -56,7 +63,10 @@ func registerCronMail(a huma.API, o Options) {
 		if err != nil {
 			return nil, unreadable(err)
 		}
-		out := CronMail{Enabled: s.Enabled, Sent: []CronMailSent{}, Revision: s.Revision}
+		out := CronMail{Enabled: s.Enabled, Sent: []CronMailSent{}, Unrecorded: []CronMailSite{}, Revision: s.Revision}
+		for _, w := range s.Unrecorded {
+			out.Unrecorded = append(out.Unrecorded, CronMailSite{w.Website, w.Domain})
+		}
 		for _, e := range s.Sent {
 			out.Sent = append(out.Sent, CronMailSent{At: e.At, Domain: e.Domain, Address: e.Address, Jobs: e.Jobs, Delivered: e.Delivered, Unknown: e.Unknown, Again: e.Again, Reason: e.Reason, Technical: e.Technical})
 		}

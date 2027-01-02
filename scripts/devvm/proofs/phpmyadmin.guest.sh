@@ -10,6 +10,10 @@
 #   phpmyadmin.guest.sh check DIR USER OTHER  after the browser opened phpMyAdmin for USER's
 #                                             website: the temporary user, its grants, its
 #                                             password nowhere but phpMyAdmin's session
+#   phpmyadmin.guest.sh seed USER             fill USER's database for its download
+#   phpmyadmin.guest.sh downloaded DIR USER   load the downloaded file and compare; nothing of
+#                                             the download stays on the server
+#   phpmyadmin.guest.sh stopped               a download the browser stopped leaves nothing
 #   phpmyadmin.guest.sh opened DIR LOGIN N    LOGIN has N temporary users, on the server too
 #   phpmyadmin.guest.sh ended DIR LOGIN       LOGIN was turned off: its temporary users are
 #                                             dropped, and nobody else's
@@ -48,6 +52,8 @@ sql() { mysql --protocol=socket -uroot -N -B -r -e "$1" 2>&1; }
 AUDIT_RULE=("always,exit" -F arch=b64 -S execve -k sifruno-pma-proof)
 # The temporary users on the server, one per line.
 temp_users() { sql "SELECT User FROM mysql.user WHERE User LIKE 'SifrunoPMA\\_%' ORDER BY User"; }
+# The users of database downloads, one per line.
+dump_users() { sql "SELECT User FROM mysql.user WHERE User LIKE 'SifrunoDump\\_%' ORDER BY User"; }
 # The temporary users the panel's record in DIR has for a login, one per line.
 login_users() { python3 -I -c 'import json,sys; print("\n".join(r["user"] for r in json.load(open(sys.argv[1]))["logins"] if r.get("login") == sys.argv[2]))' "$1/state/phpmyadmin/logins.json" "$2" | sed '/^$/d'; }
 
@@ -183,6 +189,9 @@ case "${1:-}" in
     echo "  process-argument samples taken while phpMyAdmin opened: $samples; programs started, from the audit log: $execs"
     check "no process argument held the temporary user's password" bash -c "[ $samples -gt 0 ] && [ $execs -gt 0 ] && ! grep -qF -- \"\$0\" '$dir/ps-samples.txt' '$dir/execs.txt'" "$password"
     check "the panel ran the mysql client meanwhile (audit log)" grep -q -- '--defaults-extra-file=/var/lib/sifpanel/db-admin.cnf' "$dir/execs.txt"
+    dumps="$(grep '^type=EXECVE ' "$dir/execs.txt" | grep -F 'mariadb-dump')"
+    echo "  a download's program: $(head -1 <<<"$dumps" | sed 's/^.*argc=/argc=/' | cut -c1-300)"
+    check "a download's mariadb-dump got its login on a pipe: no argument names a user or a password" bash -c "grep -qF -- '--defaults-file=/dev/fd/3' <<<\"\$0\" && ! grep -qE -- 'SifrunoDump|password' <<<\"\$0\"" "$dumps"
     # The password goes to mysql in its environment, never as an argument.
     # shellcheck disable=SC2317 # called through check
     as_temp() { MYSQL_PWD="$password" mysql --protocol=socket -u "$temp" -N -B -e "$1"; }
@@ -203,6 +212,47 @@ case "${1:-}" in
     lsphp="$(ps -eo user,args | awk '$1=="sifpma" && /lsphp/ {print; exit}')"
     echo "  phpMyAdmin's PHP: ${lsphp:-not running}"
     check "phpMyAdmin's PHP runs as sifpma" test -n "$lsphp"
+    ;;
+  seed)
+    # Enough rows that a browser can stop in the middle of them.
+    db="$2_wp"
+    mysql --protocol=socket -uroot --default-character-set=utf8mb4 "$db" <<'SQL' || fail "the database is filled"
+CREATE TABLE proof_big AS SELECT seq AS id, CONCAT(MD5(RAND()), MD5(RAND()), MD5(RAND()), MD5(RAND())) AS v FROM seq_1_to_300000;
+CREATE TABLE proof_t (id INT PRIMARY KEY, name VARCHAR(50), raw BLOB) CHARACTER SET utf8mb4;
+CREATE TABLE proof_log (id INT);
+INSERT INTO proof_t VALUES (1, 'سلام', x'00FF27'), (2, 'it''s', NULL);
+CREATE VIEW proof_good AS SELECT name FROM proof_t;
+CREATE TABLE proof_gone (id INT);
+CREATE VIEW proof_broken AS SELECT id FROM proof_gone;
+DROP TABLE proof_gone;
+DELIMITER //
+CREATE TRIGGER proof_tr AFTER INSERT ON proof_t FOR EACH ROW INSERT INTO proof_log VALUES (NEW.id)//
+CREATE PROCEDURE proof_p() BEGIN SELECT 1; END//
+CREATE EVENT proof_e ON SCHEDULE EVERY 1 DAY DISABLE DO DELETE FROM proof_log//
+SQL
+    ;;
+  downloaded)
+    dir="$2"
+    db="$3_wp"
+    sql "DROP DATABASE IF EXISTS sifruno_proof_back; CREATE DATABASE sifruno_proof_back"
+    check "MariaDB loads the downloaded file" bash -c "gunzip -c '$dir/download.sql.gz' | mysql --protocol=socket -uroot sifruno_proof_back"
+    for table in proof_big proof_t; do
+      check "$table is the same, byte for byte" test "$(sql "CHECKSUM TABLE $db.$table" | cut -f2)" = "$(sql "CHECKSUM TABLE sifruno_proof_back.$table" | cut -f2)"
+    done
+    made="$(sql "SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA='sifruno_proof_back'; SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='sifruno_proof_back'; SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA='sifruno_proof_back'; SELECT COUNT(*) FROM sifruno_proof_back.proof_good" | paste -sd ' ')"
+    check "its trigger, procedure, event and view came along (1 1 1, and 2 rows)" test "$made" = "1 1 1 2"
+    check "the download's database user is gone" test -z "$(dump_users)"
+    check "no file of the download is left on the server" test -z "$(find /tmp /var/tmp /var/lib/sifpanel -name '*.sql*' -mmin -15 ! -path "$dir/download.sql.gz" -print -quit 2>/dev/null)"
+    sql "DROP DATABASE sifruno_proof_back"
+    rm -f "$dir/download.sql.gz"
+    ;;
+  stopped)
+    gone=no
+    for _ in $(seq 1 30); do
+      if [ -z "$(dump_users)" ] && ! pgrep -x mariadb-dump >/dev/null; then gone=yes; break; fi
+      sleep 1
+    done
+    check "its user and its mariadb-dump are gone within 30 seconds" test "$gone" = yes
     ;;
   opened)
     dir="$2"
@@ -242,7 +292,7 @@ case "${1:-}" in
     check "no connection of a temporary user is left" test "$(sql "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER LIKE 'SifrunoPMA\\_%'")" = 0
     ;;
   *)
-    echo "usage: phpmyadmin.guest.sh install | start DIR LOOP PANEL PMA | check DIR USER OTHER | opened DIR LOGIN N | ended DIR LOGIN | expire" >&2
+    echo "usage: phpmyadmin.guest.sh install | start DIR LOOP PANEL PMA | check DIR USER OTHER | seed USER | downloaded DIR USER | stopped | opened DIR LOGIN N | ended DIR LOGIN | expire" >&2
     exit 2
     ;;
 esac

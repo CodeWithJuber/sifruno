@@ -306,6 +306,7 @@ func build(o Options) (http.Handler, *routeMux) {
 	registerWebsiteEmail(mux, api, o)
 	registerSiteDatabases(api, o)
 	registerSiteDatabasePhpMyAdmin(api, o)
+	registerSiteDatabaseDownload(mux, api, o)
 	registerSiteBackups(api, o)
 	registerSiteExport(mux, api, o)
 	registerSiteTools(api, o)

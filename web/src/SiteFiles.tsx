@@ -22,6 +22,7 @@ import { StatusLight } from "@/components/ui/status-light";
 import type { StatusTone } from "@/components/ui/status-light";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { saveFile } from "@/lib/save-file";
 import { actionsFor, checkMove, checkName, checkText, compressFiles, copyFiles, deleteEntry, downloadURL, extractArchive, FilesApiError, folderLabel, joinPath, listFolder, makeFolder, maxTextBytes, modeLabel, modeOf, modeWords, modifiedLabel, inTrash, moveEffects, moveEntry, moveSummary, parentPath, pathTrail, permissionsOf, readText, renameEntry, saveText, setPermissions, siteFolder, sizeLabel, sortEntries, specialBits, typedFolder, typeLabel, uploadFile } from "@/lib/files-api";
 import { canExtract, extractButton, extractReplaceLabel, extractRoute, extractRules, extractSummary, extractTo, newFolderName, newFolderTaken } from "@/lib/files-extract";
 import type { ExtractChoice } from "@/lib/files-extract";
@@ -782,14 +783,6 @@ const FileRow = memo(function FileRow({ entry, path, writable, rights, mayExtrac
     </TableCell>
   </TableRow>;
 });
-
-// The same download as the row's link, from a menu item.
-function saveFile(url: string, name: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-}
 
 // ---- Several at once ----------------------------------------------------------------------
 

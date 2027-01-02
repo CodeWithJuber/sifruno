@@ -27,7 +27,6 @@
   once, and results are kept from each job's next run on. What a failed job
   printed can hold a password, and everyone who can open the page can read it.
   Going back to an earlier release keeps the jobs running and keeps no results.
-  It is tested, but it has not run on a whole server yet.
 
 ### Changed
 

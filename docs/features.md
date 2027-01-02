@@ -78,7 +78,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Deploy from Git.** A website takes its files from a branch of a public or private repository, when someone presses **Deploy now** or by itself within minutes of a new commit. [How it works](../internal/hostaccounts/README.md#deploy-from-git) | Website, Files, **Deploy from Git** | Everyone | Connect a repository on that page |
-| **Previews of pull requests.** † Each pull request from a branch of the same repository gets an address of its own behind a password. One from a fork never does. [Guide](installation.md#previews-of-pull-requests) | Website, Files, **Deploy from Git** | The admin turns it on; the customer sees them | The switch on that page |
+| **Previews of pull requests.** Each pull request from a branch of the same repository gets an address of its own behind a password. One from a fork never does. [Guide](installation.md#previews-of-pull-requests) | Website, Files, **Deploy from Git** | The admin turns it on; the customer sees them | The switch on that page |
 | **App in a container.** A program in Node.js, Python, Go or another language, from a container image, answers at a PHP website's domain. [Guide](installation.md#apps-in-containers) | Website, Settings, **App in a container** | Admin; the customer sees whether it runs and its last lines | `--containers` |
 
 ## Files

@@ -1,6 +1,6 @@
 # What Sifruno can do
 
-Every feature of release 0.9.11, sorted by the job it is for: what it does, where it is in the panel, who can use it, and whether you have to turn it on. To look at it by page and by step instead, read [Workflows](ux-workflows.md).
+Every feature of release 0.9.12, sorted by the job it is for: what it does, where it is in the panel, who can use it, and whether you have to turn it on. To look at it by page and by step instead, read [Workflows](ux-workflows.md).
 
 - [Websites](#websites)
 - [WordPress](#wordpress)
@@ -78,7 +78,7 @@ What a customer can use also depends on its website's [plan](#customers-reseller
 | Feature | Where | Who | Turn it on |
 | --- | --- | --- | --- |
 | **Deploy from Git.** A website takes its files from a branch of a public or private repository, when someone presses **Deploy now** or by itself within minutes of a new commit. [How it works](../internal/hostaccounts/README.md#deploy-from-git) | Website, Files, **Deploy from Git** | Everyone | Connect a repository on that page |
-| **Previews of pull requests.** † Each pull request from a branch of the same repository gets an address of its own behind a password. One from a fork never does. [Guide](installation.md#previews-of-pull-requests) | Website, Files, **Deploy from Git** | The admin turns it on; the customer sees them | The switch on that page |
+| **Previews of pull requests.** Each pull request from a branch of the same repository gets an address of its own behind a password. One from a fork never does. [Guide](installation.md#previews-of-pull-requests) | Website, Files, **Deploy from Git** | The admin turns it on; the customer sees them | The switch on that page |
 | **App in a container.** A program in Node.js, Python, Go or another language, from a container image, answers at a PHP website's domain. [Guide](installation.md#apps-in-containers) | Website, Settings, **App in a container** | Admin; the customer sees whether it runs and its last lines | `--containers` |
 
 ## Files
@@ -202,7 +202,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | **Traffic a month** that a plan is meant for. Alerts tell at 80% and when it is used up. Nothing is cut off. | The plan's form | Admin | On |
 | **Your business.** Your name and how to reach you. Customers read it where only you can help. | Settings, **Your business** | Admin | Fill it in |
 | **Your own brand.** † Your name, logo, support link and colour in place of Sifruno, for customers and on the sign-in page. A reseller's own brand is for its customers only. | Settings, **Brand customers see**; for a reseller, Account | Admin, reseller | Fill it in |
-| **Ask your host.** † A customer asks for more disk space, mailboxes, another PHP version or something else for one of its websites, and reads the answer there. The admin has every open request on one page, and an email for a new one while alerts by email are on; the customer can get an email that there is an answer. Not for a reseller's customers. [Guide](installation.md#what-customers-ask-you-for) | Website, Overview, **Ask your host**; the admin's **Requests** | Customer, reseller; the admin answers | On |
+| **Ask your host.** A customer asks for more disk space, mailboxes, another PHP version or something else for one of its websites, and reads the answer there. The admin has every open request on one page, and an email for a new one while alerts by email are on; the customer can get an email that there is an answer. Not for a reseller's customers. [Guide](installation.md#what-customers-ask-you-for) | Website, Overview, **Ask your host**; the admin's **Requests** | Customer, reseller; the admin answers | On |
 
 ## Alerts, notices and the status page
 
@@ -214,7 +214,7 @@ Every saved run of a move was against a stand-in for the old server, never again
 | **Emails to customers about disk space**, at 80% and when the website is full. | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
 | **Emails to customers about failed cron jobs.** One email for a website naming the jobs that began to fail, with schedule, time and exit code, never command or output; at most one a day. [Guide](installation.md#how-a-websites-cron-jobs-went) | Settings, **Alerts** | Admin | Turn it on there; needs outgoing email |
 | **Notice to customers.** A message that every customer reads in its panel, until a time you choose. | Settings, **Notice to customers** | Admin | Write one |
-| **Status page.** † Anyone can see, without signing in, whether websites, email, databases, DNS and the panel work now, and what you write about a problem or planned maintenance. [Guide](installation.md#the-status-page) | Settings, **Status page**; visitors open `/status` | Admin | Turn it on there |
+| **Status page.** Anyone can see, without signing in, whether websites, email, databases, DNS and the panel work now, and what you write about a problem or planned maintenance. [Guide](installation.md#the-status-page) | Settings, **Status page**; visitors open `/status` | Admin | Turn it on there |
 
 ## The server
 

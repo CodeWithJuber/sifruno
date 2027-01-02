@@ -1140,7 +1140,18 @@ func TestMailCopyEndsWithItsMailbox(t *testing.T) {
 				}
 				changed <- err
 			}
-			slow := func() error { go change(); time.Sleep(200 * time.Millisecond); return nil }
+			// The step goes on once the change has told the copy to end, however
+			// long a busy machine takes for that.
+			slow := func() error {
+				live := p.s.copies.running()
+				go change()
+				select {
+				case <-live.asked:
+				case <-live.ctx.Done():
+				case <-time.After(20 * time.Second):
+				}
+				return nil
+			}
 			switch step {
 			case "list":
 				p.old.list = slow

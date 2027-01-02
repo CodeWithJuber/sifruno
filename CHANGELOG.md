@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.9.12] - 2027-01-02
+
+A customer who forgot the password can choose a new one, a database can be
+downloaded, and updates and backups recover from more kinds of interruption.
+
 ### Added
 
 - **Download a database.** The menu beside each database on a website's Databases
@@ -50,6 +55,11 @@
   putting a test copy live had stopped halfway and the website was then deleted,
   every start of the Panel helper in the next eight hours kept all backups,
   restores and changes to the backup storage waiting for ten minutes.
+- **Restoring one file says why it could not look at the website.** The dialog
+  shows what the website has now beside what the backup has. When that could not
+  be read it said only "The panel could not look", until you opened it again. It
+  now asks a few more times by itself, then gives the reason and a "Look again"
+  button.
 
 ## [0.9.11] - 2027-01-02
 

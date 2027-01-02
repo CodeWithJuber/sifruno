@@ -6,7 +6,7 @@ What is planned and how far it is. [Features](features.md) says what each part i
 - **Built:** in the code, with tests, and not yet run on the dev VM, or run without a saved transcript.
 - **Now, waiting, later, not planned:** not built.
 
-The latest release is v0.9.11, of 2027-01-02. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
+The latest release is v0.9.12, of 2027-01-02. What came after it is in `main` and in the "Unreleased" part of the [changelog](../CHANGELOG.md), and reaches servers with the next release.
 
 ## Before the first paying customer
 
@@ -45,7 +45,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A lost server's websites and settings on a new one | Done: [websites](proofs/README.md#a-lost-servers-website-on-a-new-one-on-the-dev-vm), [settings](proofs/README.md#the-panels-newer-screens-against-the-real-broker-on-the-dev-vm) |
 | Taking the panel off a server with its websites kept (`sifruno-uninstall`) | Built, not yet run on the dev VM (`proof.sh uninstall`) |
 | Updates from the panel, and going back | Done: [going back](proofs/README.md#going-back-after-an-update-on-the-dev-vm), [from 0.4.0 to 0.5.0, from 0.8.0 to 0.9.0 and from 0.9.0 to 0.9.1](proofs/README.md#a-release-in-use-is-updated-on-a-new-dev-vm), and with DNS, email and an app in a container on the server from 0.8.0 and 0.9.0 to 0.9.1, from 0.9.1 to 0.9.2, from 0.9.2 to 0.9.3, from 0.9.3 to 0.9.4, from 0.9.4 to 0.9.5, from 0.9.5 to 0.9.6 and [from 0.9.7 to 0.9.9](proofs/release-0.9.9-vm/update-release.txt), [from a repaired 0.9.8 to 0.9.9](proofs/release-0.9.9-vm/repaired-0.9.8.txt), [from 0.9.9 and from a repaired 0.9.8 to the published 0.9.10](proofs/release-0.9.10-vm/published-0.9.10.txt), and [from 0.9.10 to the published 0.9.11](proofs/release-0.9.11-vm/published-0.9.11.txt) |
-| An update that does not start goes back by itself | Done: [run](proofs/release-0.9.9-vm/update-failed.txt) |
+| An update that does not start goes back by itself | Done: [run](proofs/release-0.9.12-vm/update-failed.txt) |
 | A stopped Panel helper is started from the Updates page | Done: [run](proofs/after-0.9.10-vm/helper-button.txt) |
 | An admin who lost the sign-in | Done: [run](proofs/README.md#an-admin-who-lost-the-sign-in-on-the-dev-vm) |
 | Moving a website from another Linux server | Done: [run](proofs/README.md#phase-1-on-a-real-server-2026-11-25), against stand-ins |
@@ -97,8 +97,8 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | A plan says how many mailboxes, databases and extra domains its customers can have on a website, and names its traffic for a month | Done: [run](proofs/release-0.9.7-vm/plans.txt) |
 | Your own brand in place of Sifruno: a name, logo, support link and accent colour that customers and the sign-in page show, and a reseller's own for its customers | Built, not yet run on the dev VM (`proof.sh white-label`) |
 | A notice from the admin that every customer reads in its panel, with an end | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
-| Customers ask their host for more from a website's Overview, and the admin answers on Requests, with an email to the customer if the admin likes | Built, not yet run on the dev VM (`proof.sh customer-login`) |
-| A status page that anyone can open without signing in: whether websites, email, databases, DNS and the panel work now, and what the admin writes about a problem or planned maintenance | Built, not yet run on the dev VM (`proof.sh status-page`) |
+| Customers ask their host for more from a website's Overview, and the admin answers on Requests, with an email to the customer if the admin likes | Done: [run](proofs/release-0.9.12-vm/customer-login.txt) |
+| A status page that anyone can open without signing in: whether websites, email, databases, DNS and the panel work now, and what the admin writes about a problem or planned maintenance | Done: [run](proofs/status-page-vm/status-page.txt) |
 | Disk use and traffic of each website by day and by month | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | An email to the customer whose website is almost full, off until the admin turns it on | Done: [run](proofs/README.md#a-panel-for-each-website-and-the-servers-own-on-the-dev-vm) |
 | Mail queue: the messages that wait to leave the server and why, who sends most of them, try now and remove | Built, not yet run on the dev VM (`proof.sh mail-queue`) |
@@ -111,7 +111,7 @@ Sifruno is in Phase 1 and not yet for paying customers. Two things come first, a
 | Part | State |
 | --- | --- |
 | Deploy from Git, by hand and automatically | Done: [run](proofs/git-deploy-vm/transcript.txt) |
-| Previews of pull requests: a pull request from a branch of a website's own repository gets a website of its own behind a password, kept up to date and removed with its branch. A fork's never does | Built, not yet run on the dev VM (`proof.sh git-previews`) |
+| Previews of pull requests: a pull request from a branch of a website's own repository gets a website of its own behind a password, kept up to date and removed with its branch. A fork's never does | Done: [run](proofs/git-previews-vm/git-previews.txt) |
 | CPU and memory use of each website | Done: [run](proofs/README.md#a-websites-cpu-and-memory-use-on-the-dev-vm) |
 | Websites from the command line: list, create, follow the job, back up, restore, suspend, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
 | Customers from the command line: list, add, change their websites, a new setup link, turn off, delete | Done: [run](proofs/README.md#websites-and-customers-from-the-command-line-on-the-dev-vm) |
